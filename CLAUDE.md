@@ -18,7 +18,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 用户体系、邀请关系、返利业务、会话签发全部归下游业务服务。
 
 **来源**：本工作区 fork 自简版工作区 `wx-component`（server `e6605bb`、admin `c82963b`），
-不保留原仓库提交历史。相对简版的差异：仓库名 / Go module 路径 / 包名 / 部署目录 / 默认库名统一改成 `pro`；
+不保留原仓库提交历史。相对简版的差异：仓库名 / Go module 路径 / 包名 / 部署目录统一改成 `pro`，库名 `wxcp`；
 **pro 是全新部署，不对接 Java 老服务 `fast-wx-cms`**——老库导入（`admin-cli import-legacy`）与迁移相关逻辑已删除；
 Redis key 前缀 `wxcp:`（含主键计数器 `wxcp:idseq:<表>`）、会话 Cookie `wxcp_admin_session` / `wxcp_setup_session`、
 服务端部署机 `web1` / `web2`，与简版刻意分开，同机或共用 Redis 时互不干扰。
