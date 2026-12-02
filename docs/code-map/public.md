@@ -1,7 +1,7 @@
 # 公开站代码导航 — wx-component-pro-public
 
 > **路径前缀 `wx-component-pro-public/`**（子模块；下表路径均省略该前缀）。
-> 纯静态多页站（Astro 7 `output: 'static'`），不调后端接口、不持有凭据。路由即 `src/pages/` 下的文件。
+> 纯静态多页站（Astro 6 `output: 'static'`），不调后端接口、不持有凭据。路由即 `src/pages/` 下的文件。
 
 > **当前阶段：骨架**（2026-12-02）—— 首页 + 404 页 + 部署流水线。
 
@@ -37,7 +37,7 @@
 
 | 文件 | 职责 |
 |------|------|
-| `Jenkinsfile` | 纯手动、无参数。`tools { nodejs 'node-v24.22.1' }`（与 `.nvmrc` 一致；Astro 7 要求 Node 22.23+，用不了管理端的 node-v20）；`environment` 写死 `wxc_public_host = root@nginx1`、`wxc_public_path = /web/deploy/wx-component-pro-public` |
+| `Jenkinsfile` | 纯手动、无参数。`tools { nodejs 'node-v24.22.1' }`（与 `.nvmrc` 一致；Astro 6 要求 Node 22.12+，用不了管理端的 node-v20）；`environment` 写死 `wxc_public_host = root@nginx1`、`wxc_public_path = /web/deploy/wx-component-pro-public` |
 | `scripts/deploy.sh` | 自检 Node ≥ 24 → 校验目标路径 → `npm ci` + `npm run build`（含 `astro check`）→ 写 `dist/version.json` → 两趟 rsync（先传后删，`--delete`）→ 目标机校验 `index.html` 引用的 `/_astro/*` 齐全 |
 
 Nginx 片段（`try_files $uri $uri/ =404` + `error_page 404 /404.html`、`/_astro/` 长缓存）见 `README.md`。

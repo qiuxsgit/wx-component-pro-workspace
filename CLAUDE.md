@@ -8,7 +8,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 | 目录 | 角色 | 状态 |
 |------|------|------|
-| `wx-component-pro-public/` | 公开站（面向客户的官网，Astro 7 + TS + Tailwind，纯静态） | 开发中 |
+| `wx-component-pro-public/` | 公开站（面向客户的官网，Astro 6 + TS + Tailwind，纯静态） | 开发中 |
 | `wx-component-pro-server/` | Go 服务端（Gin + database/sql 纯 SQL + MySQL + Redis） | 开发中 |
 | `wx-component-pro-admin/` | 管理端前端（React 19 + TS + Vite + Tailwind + shadcn/ui） | 开发中 |
 
@@ -144,7 +144,7 @@ Go 服务端。**完整的开发命令、架构、编码规范见 `wx-component-
 
 面向客户的官网，纯静态多页站点。**完整的开发命令与规则见 `wx-component-pro-public/CLAUDE.md`**。
 
-**Stack**: **Node 24**（与管理端的 Node 20 不同：Astro 7 要求 Node 22.23+）· Astro 7 · TypeScript 5.9 · Tailwind CSS 4
+**Stack**: **Node 24**（与管理端的 Node 20 不同：Astro 6 要求 Node 22.12+）· Astro 6 · TypeScript 5.9 · Tailwind CSS 4
 
 **Key conventions**：
 - 只写服务端已实现的能力（以 `docs/capability-inventory.md` 为准），不放「即将上线」占位
