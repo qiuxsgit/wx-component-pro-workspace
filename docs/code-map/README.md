@@ -12,6 +12,7 @@
 |------|---------|--------|
 | [`server.md`](server.md) | `wx-component-pro-server/`（Go 服务端）：HTTP 接口全表、业务域、中间件与基础设施、`pkg/`、装配顺序 | 改任何后端逻辑 / 加接口 / 找某接口实现 |
 | [`admin.md`](admin.md) | `wx-component-pro-admin/`（管理端前端）：路由与门、引导三态、`lib/` 模块、组件、视觉令牌 | 改任何前端页面 / 加路由 / 找某页面数据来源 |
+| [`public.md`](public.md) | `wx-component-pro-public/`（公开站，Astro 静态站）：页面、布局与组件、`site.ts` 配置、部署 | 改公开站页面 / 品牌与备案信息 / 部署 |
 
 > 若两端出现跨端接口契约，再按需加 `api-contract.md`。
 

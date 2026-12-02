@@ -19,10 +19,11 @@ description: 把本次需求引入的结构性代码改动同步到代码地图 
 | 改动类型 | 目标文件 |
 |---------|---------|
 | 后端接口（路由/handler）增删改、业务域增删、中间件/基础设施/pkg 变化 | `docs/code-map/server.md` |
+| 管理端页面 / 路由 / `lib/` 模块 / 组件 / 部署变化 | `docs/code-map/admin.md` |
+| 公开站页面 / 布局与组件 / `config/` / 部署变化 | `docs/code-map/public.md` |
 | 顶层使用约定、文件清单本身变化 | `docs/code-map/README.md` |
 
-> 本仓库目前是单体 Go 服务，只有一张地图。若将来分出管理后台/客户端等新端，
-> 按同样格式加 `docs/code-map/<端名>.md` 并在 README 的文件结构表补一行。
+> 若将来再分出新端，按同样格式加 `docs/code-map/<端名>.md` 并在 README 的文件结构表补一行。
 
 ## 工作流
 
@@ -34,6 +35,7 @@ description: 把本次需求引入的结构性代码改动同步到代码地图 
 ```bash
 git -C wx-component-pro-server status --short && git -C wx-component-pro-server diff --stat HEAD
 git -C wx-component-pro-admin  status --short && git -C wx-component-pro-admin  diff --stat HEAD
+git -C wx-component-pro-public status --short && git -C wx-component-pro-public diff --stat HEAD
 ```
 
 从改动中筛出**结构性**条目（新文件、删文件、改名、新路由/接口、新导出函数）。逐条对照「写入决策表」分配到目标地图文件。
