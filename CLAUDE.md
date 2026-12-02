@@ -157,7 +157,7 @@ Go 服务端。**完整的开发命令、架构、编码规范见 `wx-component-
 | 仓库 | 目标机 | 静态目录（即 Nginx root） | Jenkins NodeJS 工具 |
 |------|--------|---------------------------|---------------------|
 | `wx-component-pro-admin` | `root@nginx1` | `/web/deploy/wx-component-pro-admin` | `node-v20.19.4` |
-| `wx-component-pro-public` | `root@nginx1` | `/web/deploy/wx-component-pro-public` | `node-v24.22.3` |
+| `wx-component-pro-public` | `root@nginx1` | `/web/deploy/wx-component-pro-public` | `node-v24.22.1` |
 
 同步带 `--delete`，两个目录下都不要放别的东西。admin 是 SPA（未知路径回落 `index.html`），
 public 是多页站（未知路径回 `404.html`），Nginx 写法不同，片段见各自 `README.md`。
