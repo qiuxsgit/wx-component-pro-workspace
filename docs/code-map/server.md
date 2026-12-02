@@ -4,7 +4,7 @@
 > 🔒 需管理员会话(HttpOnly Cookie) · 🌐 公开 · 🔑 内网靠网络隔离 · 📡 非信封响应。
 > 分层恒定：每个域 `handler.go`(Gin 收发) → `service.go`(业务) → `repository.go`(纯 SQL+idgen) → `model.go`(结构体)。下表只在偏离此结构时额外注明。
 
-> **当前阶段：S0 + S1 + S2 + S3 完成**（骨架 + 回调管线 + ticket 落库 + 两种令牌签发 + 存量导入
+> **当前阶段：S0 + S1 + S2 + S3 完成**（骨架 + 回调管线 + ticket 落库 + 两种令牌签发
 > + 授权链路 + 三个授权事件 + 对账 + code2session），**管理端服务端侧（计划 A）完成**
 > （初始化向导 + 管理员会话 + `/api/admin/v1` 只读接口），
 > **代小程序开发全流程（计划 C 服务端，能力清单 §1.4）完成**
@@ -51,9 +51,6 @@
 |📡| POST | /wx/isv/callback | `callback.NewGinHandler(Registry.Pipeline, SourceComponent, log)` | 服务商全局：ticket 推送、授权事件 |
 |📡| POST | /wx/isv/app/:appid/callback | `callback.NewGinHandler(Registry.Pipeline, SourceAuthorizer, log)` | 授权方消息与事件。**代码审核结果**（`weapp_audit_success`/`fail`/`delay`）走这里；其余业务消息落到**兜底槽位**转发给该授权方配置的下游（`internal/dispatch`）|
 
-路径**无 `.do` 后缀**（那是 Java 老服务的 Spring 遗留，本服务去掉了）。老服务侧的转发契约见
-`../capability-inventory.md §3.2`。
-
 **首参是「取管线的函数」而非管线本身**：路由无条件注册，管线在**请求时**才解析——
 进程可能在未初始化状态下就已经监听端口了，那时管线还不存在。
 取到 nil 时记一条 Error 并丢弃该次回调，**仍返明文 `success`**：返别的只会让微信持续重推，
@@ -76,21 +73,19 @@
 **[重要] `/wx` 的管线解析不自愈**（`bootstrap/providers.go` 的 `Pipeline()` 只读原子指针、**不读库**，
 与 `/inner` 就绪门用的 `Ready()` 刻意不同）。多实例部署下的后果：实例 A 完成 `/setup` 后，
 实例 B 在收到第一个 `/inner`（或管理端）请求触发装配**之前**，会静默丢弃打到自己身上的授权回调。
-ticket 每 10 分钟一推可自然补齐，**授权事件不会**。**窗口不是自动有界的**：上线顺序里 Java 侧的 `use-wx-component` 最后才打开，
-在那之前根本没有 `/inner` 流量替你触发装配 —— **上线时必须逐台绕开负载均衡直接打一次 `/inner`**
-（见 `../ACCEPTANCE.md` §一.4 第 4 步）。单实例部署无影响。让 `Pipeline()` 读库的代价是每条回调都可能
+ticket 每 10 分钟一推可自然补齐，**授权事件不会**。**窗口不是自动有界的**：下游接入之前根本没有 `/inner` 流量替你触发装配 ——
+**上线时必须逐台绕开负载均衡直接打一次 `/inner`**（见 `../ACCEPTANCE.md` 上线步骤）。单实例部署无影响。让 `Pipeline()` 读库的代价是每条回调都可能
 多一次单行表查询，且这条路径不能阻塞——所以选了不自愈。
 
 **[重要] 只认 `msg_signature`，不回退 `signature`**（`callback/handler.go`）：两者算法不同，
 `msg_signature` 四元覆盖密文、`signature` 三元不覆盖。缺失时记 Error 并拒绝进管线，仍返 `success`
-（缺参数重推多少次都还是缺）。微信直推时它一定在；这条约束是当初为 Java 侧转发写的，见
-`../capability-inventory.md §3.2`。
+（缺参数重推多少次都还是缺）。微信直推时它一定在。
 
 ## 内网接口（前缀 `/inner`，无鉴权靠网络隔离）
 
 | | METHOD | 路径 | 说明 |
 |--|--------|------|------|
-|🔑| GET | /inner/component-access-token | 服务商令牌。Java 老服务已在调用，契约不可改 |
+|🔑| GET | /inner/component-access-token | 服务商令牌。下游业务服务的契约，不可改 |
 |🔑| GET | /inner/authorizer-access-token?appid= | 授权方令牌。appid 需过 `^[A-Za-z0-9_-]{1,32}$` 校验 |
 |🔑| GET | /inner/auth-url?redirect_uri=&auth_type=&kind= | 授权页链接。`kind` 只认小写 `pc`/`mobile`；先取预授权码再拼 URL |
 |🔑| POST | /inner/auth-callback | body `{auth_code}` → `data.appid`。授权码换授权信息并落库 |
@@ -112,7 +107,7 @@ ticket 每 10 分钟一推可自然补齐，**授权事件不会**。**窗口不
 **[重要] 只有 `bootstrap.ErrNotInitialized` 才回 1005**。`Ready` 还可能返回读库失败、
 或主密钥解不开密文导致的装配失败——这些回 **1003** 并记 Error 日志（含 `request_id`）。
 把它们一律说成「系统尚未初始化」且不记日志，会让「某台主密钥配错」变成
-对 Java 侧永远 1005、服务端零线索的故障。
+对下游永远 1005、服务端零线索的故障。
 
 **[重要] `/inner/authorizer` 绝不能返回 token**：它是账号信息接口，返回 token 等于开一条绕过
 令牌管理的旁路（调用方会缓存住，本服务的刷新机制管不到）。响应体**逐字段显式构造**而非序列化
@@ -170,7 +165,7 @@ ticket 每 10 分钟一推可自然补齐，**授权事件不会**。**窗口不
 |🔒| GET+POST | /authorizers/:appid/privacy | 管理员会话 | 隐私协议。POST 的 `setting_list` 为 null 时由服务端用当前配置补齐 |
 |🔒| POST | /authorizers/:appid/sync | 管理员会话 | 与微信校准审核状态（回调丢失时的补救） |
 
-> 这里的 🔒 是**会话 Cookie**（`wxc_admin_session`），不是 Bearer。
+> 这里的 🔒 是**会话 Cookie**（`wxcp_admin_session`），不是 Bearer。
 > `id` 一律以**字符串**出参：`BIGINT` 超出 JS 安全整数范围。
 
 **[重要] 🔒 分组前面还有一道就绪门，排在会话门之前**（`api.go` 的 `requireInitialized`）：
@@ -248,7 +243,7 @@ token 字段时，直接序列化会静默泄露。同理 `authorizers/:appid` �
 |--|--------|------|------|
 | | POST | /ops/token-audit/prune | 删除 `days` 天前的令牌审计流水。`days` **必传、无默认值**，范围 1–3650。回 `{deleted, truncated, before}` |
 
-标准信封 `code:200`（不是 `/inner` 的 `code:0`——它不是给 Java 老服务的兼容口，没有历史包袱）。
+标准信封 `code:200`（不是 `/inner` 的 `code:0`——它是运维口，不是给下游业务服务的契约）。
 
 **[重要] 为什么单开一组而不挂进 `/inner`**：`/inner` 是**只读取数**的业务口，无鉴权靠网络隔离；
 本组是**写删**口。挂进 `/inner` 意味着任何能触达内网的东西都能抹掉审计数据——
@@ -272,7 +267,7 @@ token 字段时，直接序列化会静默泄露。同理 `authorizers/:appid` �
 | 回调管线 | `internal/callback/` | 验签→解密→AppId 校验→两道幂等→落库→按 InfoType 路由（未命中且来源是授权方则落兜底槽位）；以及流水查询与重放 | `NewPipeline(PipelineDeps)`、`(*Pipeline).Register/RegisterEvent/`**`SetAuthorizerFallback`**`/Process/Replay`、`NewGinHandler(resolve func() *Pipeline, ...)`、`Handler`/**`ReplyingHandler`**/`EventStore` 接口、`NewRepository`、**`InsertOrReclaim`**`/MarkProcessed`/`List`/`CountByFilter`/`GetByID`、`ListFilter`、**`Result{Reply,Retriable}`**、**`Delivery`**/**`Attempt`**（`AttemptInitial`/`Retry`/`Replay`）、**`InsertMode`**（`ModeFresh`/`ModeReclaimed`/`ModeSkip`）、**`SkipError`**/**`Skip()`**、`StatusReceived`/`StatusSucceeded`/`StatusFailed`/**`StatusSkipped`**、`ErrEventNotFound`/`ErrNoHandler`。**`Insert` 已被 `InsertOrReclaim` 取代**（撞键回查而非跳过），`Process` 返回 `(Result, error)` 而非裸 `error`，`Replay` 多收 `source int8, eventID int64` |
 | 服务商 | `internal/component/` | 服务商级**运行时**凭据存取（ticket / access_token）、ticket 处理器、**令牌签发** | `NewRepository`、`Get/Upsert`/**`ClearAccessToken`**、`KindVerifyTicket`/`KindAccessToken`、`NewTicketHandler`、`NewTokenService`(**末参 `RefreshHook func(expiresAt, err)`，可为 nil**)、**`RefreshHook`**、`(*TokenService).Token`/`Invalidate`/**`ForceRefresh`**、`ErrTicketNotReady`/`ErrNotFound`。**`ClearAccessToken` 的方法名钉死 kind**，不做成 `ClearValue(kind)` 通用形态：`verify_ticket` 那行的 `updated_at` 是 ticket 停推的唯一健康信号，传错 kind 会把它刷成"刚刚收到" |
 | 授权方 | `internal/authorizer/` | 授权方令牌与账号信息存取 | `NewRepository`、`GetToken`、**五个窄写入方法**`SaveRefreshToken`/`SaveAccessToken`/**`ClearAccessToken`**/`SaveProfile`/`SetAuthStatus`、`GetProfile`/`ListProfiles`（管理端列表）、**`ListAppIDsWithRefreshToken`（凭据判据）**/`ListAppIDs`（账号信息）、`NewTokenService`(**末参 `RefreshHook func(appID, expiresAt, err)`，比 component 那个多一个 appID——本服务一个授权方一台状态机**)、**`RefreshHook`**、`(*TokenService).Token`/`Invalidate`/**`ForceRefresh`**、`ErrNeedReauth`/`ErrNotFound`。`ClearAccessToken` 同样是窄方法：**SQL 层面碰不到 `refresh_token`** —— 后者不可再生，误清就要商户重新授权 |
-| **授权链路** | `internal/authflow/` | 授权页链接、授权码换信息落库、三个授权事件处理器、**账号信息刷新** | `BuildAuthURL(kind,...)`、`KindPC`/`KindMobile`、`NewService`、`PreAuthCode`/`CompleteAuthorization`/**`RefreshProfile`**、`NewAuthorizedHandler`/`NewUpdateAuthorizedHandler`/`NewUnauthorizedHandler`、`AuthorizerStore` 接口。**`RefreshProfile` 不需要 auth_code**（只要 appid），是存量账号补账号信息与权限集的唯一路径；它只在本地状态确实不对时才写状态——无条件写会把 `authorized_at`（最近一次授权成功时刻）刷成对账时刻 |
+| **授权链路** | `internal/authflow/` | 授权页链接、授权码换信息落库、三个授权事件处理器、**账号信息刷新** | `BuildAuthURL(kind,...)`、`KindPC`/`KindMobile`、`NewService`、`PreAuthCode`/`CompleteAuthorization`/**`RefreshProfile`**、`NewAuthorizedHandler`/`NewUpdateAuthorizedHandler`/`NewUnauthorizedHandler`、`AuthorizerStore` 接口。**`RefreshProfile` 不需要 auth_code**（只要 appid），是缺账号信息的授权方补账号信息与权限集的唯一路径；它只在本地状态确实不对时才写状态——无条件写会把 `authorized_at`（最近一次授权成功时刻）刷成对账时刻 |
 | 内网接口 | `internal/innerapi/` | `/inner` 组的 handler 与错误码分流 | `New(Deps)`、`Register`、`ComponentTokenProvider`/`AuthorizerTokenProvider`/`AuthFlowProvider`/`AuthorizerProfileProvider`/`SessionProvider` 接口。`Deps` 新增 **`TokenAudit tokenaudit.Recorder`**；`Register` 把审计中间件**只挂两条令牌路由**，不挂整组——其余端点不签发令牌，给它们记「取用」会让那张表语义糊掉 |
 | **令牌审计** | `internal/tokenaudit/` | 记录「谁在什么时候申请了哪个账号的 access_token」。文件：`model.go`/`recorder.go`/`repository.go`/**`middleware.go`**（无 handler/service） | `Recorder` 接口（**只有 `Record(Record)`：不收 ctx、不返回错误**）、`Nop`、`NewAsync(store,Config,logger)`/`Start`/`Close(ctx)`/`SetClock`、`Store` 接口、`NewRepository`、`BatchInsert`/`List`/`CountByFilter`/`Prune`、`Middleware(rec,MiddlewareConfig)`、`QueryAppID`/`StaticAppID`、`CallerHeader`(`X-Caller`)、`Record`/`Item`/`ListFilter`、枚举 `CallerDownstream|Admin|System`·`TokenComponent|Authorizer`·`ActionIssue|ForceRefresh|Fetch`、`CallerUnknown`/`CallerSystemName`/`ResultCodeFetchFailed`/`ResultCodeUnknown`。**`Record` 不收 ctx 不返错**是本包的核心约束：前者因为调用方 ctx 随时可能被取消（微信 5 秒断连那类），后者在语法层面堵死「审计失败连累令牌接口」 |
 | **运维接口** | `internal/opsapi/` | `/ops` 组的鉴权中间件与 handler（单文件 `api.go`，无分层） | `New(Deps)`、`Register`、`AuditPruner` 接口（`Prune`）、`TokenHeader`(`X-Ops-Token`) |
@@ -331,15 +326,14 @@ token 字段时，直接序列化会静默泄露。同理 `authorizers/:appid` �
 看起来像授权成功了、其实用不了。
 
 **`authorized` 与 `updateauthorized` 共用同一处理器**（同一 struct 同一 `Handle`，只有 `kind` 不同），
-结构上不可能日后各自漂移。老服务把这两个事件丢进 else 分支只打日志就扔，
-导致授权方在微信侧改权限集完全感知不到——本域补上了这个缺口。
+结构上不可能日后各自漂移。两个事件都必须换信息落库，只打日志就扔会让授权方在微信侧改权限集时完全感知不到。
 
 **`unauthorized` 用事件自带的 `CreateTime` 而非本地时间**（仅 `<=0` 才回退），重放历史事件时时间才对；
 且刻意**不删除** `refresh_token`（商户可能重新授权，流水本身有审计价值）——
 其 handler 依赖被收窄成 `AuthorizerStore`，**结构上就够不到** `refresh_token`。
 
 **[重要] `SetAuthStatus` 在缺 `authorizer` 行时补建一条只有状态的最小行**，而非报 `ErrNotFound`。
-原因：存量账号只有 `authorizer_token` 行；若这里报错，管线会把取消授权事件标 failed。
+原因：授权落库时账号信息那一步失败只记 Warn，这类账号只有 `authorizer_token` 行；若这里报错，管线会把取消授权事件标 failed。
 （当初这条的后半段是「而 `/wx` 恒返 `success` + 幂等拦截 → "已取消"这个事实永远无处存放」；
 **2026-08-17 起微信会重推、幂等也允许重来，所以那个"永远"已经不成立了** ——
 但重推只有 3 次约 20 秒，一个必然失败的 `ErrNotFound` 三次都会失败，结论不变：
@@ -348,7 +342,7 @@ token 字段时，直接序列化会静默泄露。同理 `authorizers/:appid` �
 
 **[重要] 三处微信调用都有 40001 作废重取自愈（只重试一次）**：
 `ComponentTokenProvider` 因此带 `Invalidate(ctx) error`。
-不接这层的话，迁移窗口期 Java 侧换发 `component_access_token` 会让本服务缓存里的立刻作废，
+不接这层的话，其它持有同一 appsecret 的系统换发 `component_access_token` 会让本服务缓存里的立刻作废，
 这段窗口（最长约 2 小时）里到达的 `authorized` 事件会 40001 失败，
 而按上面那条"失败即终态"，**该次授权的 `refresh_token` 就永久拿不到了**。
 ⚠️ 不要改用 `pkg/wxopen/api.go` 的 `ComponentAPI` facade——它是死代码，
@@ -401,7 +395,7 @@ AppId 校验用**解密后**返回的 appid，而非外层未签名信封里的 
 上线后仍建议对 `info_type in ('authorized','updateauthorized') and status = failed` 配告警
 （现在它表示「重推三次都没成」，比以前严重得多）。
 
-**两道幂等**：Redis `SetNX`（主，`wxc:cbidem:<key>`）+ `callback_event.uk_callback_idem`（兜底）。
+**两道幂等**：Redis `SetNX`（主，`wxcp:cbidem:<key>`）+ `callback_event.uk_callback_idem`（兜底）。
 `SetNX` 失败时降级继续、由 DB 唯一键判重；它现在还多一个职责——**挡住并发重推**（微信约 5s 一次）。
 幂等键构造见 `callback/message.go` 的 `idempotencyKey()`：`msg:`/`ticket:`/`wevt:`/`evt:` 四类，
 超 128 字符转 SHA-256。
@@ -459,7 +453,7 @@ DDL 在 `sqls/develop/develop.sql`。写入一律**先查后写**（项目禁用
 | 响应助手 | `internal/httpx/` | 标准信封 `OK/Created/NoData/ErrorL/Fail` + inner 信封 `InnerOK/InnerFail` 与 1001-1005 错误码。**`InnerOK`/`InnerFail` 顺手 `c.Set` 两个键 `InnerCodeKey`/`InnerMsgKey`**，供令牌审计中间件在 `c.Next()` 之后取本次结果——`innerapi.authorizerAccessToken` 有四个返回分支，让 handler 各自 `c.Set` 迟早漏掉新增的那个 |
 | 中间件 | `internal/middleware/` | `RequestID`（透传/生成 `X-Request-ID`）、`Recovery`（panic→500 信封+堆栈）、`AccessLog`（**日志调用在 defer 里**，否则 panic 路径丢日志）、`RequireInitialized(chk, logger)`（`/inner` 就绪门：`ErrNotInitialized`→1005，其余就绪失败→1003 + Error 日志；收 `InitializedChecker` 接口而非 bootstrap 具体类型，签名里不出现具体类型） |
 | 版本信息 | `internal/version/` | `Version`/`BuildNum`/`BuildTime` 三个变量由部署脚本用 `-ldflags` 在编译期注入（`scripts/deploy-lib.sh` 的 `stamp_version`），未注入时为 `dev`/`0`/`unknown`；另出 `Info` 快照与 `DisplayBuildTime()`/进程启动时间。当前只被 `cmd/server/main.go` 的启动日志用。**不 import 任何 `internal/` 包**——它被 `cmd/` 与将来的版本端点引用，零依赖才不会在装配顺序里制造环。时区用 `time.FixedZone("CST", +8h)` 而非 `LoadLocation`：部署产物是 `CGO_ENABLED=0` 静态二进制，目标机未必有 tzdata |
-| 主键取号 | `pkg/idgen/` | `id = offset + (raw-1)*step`，key `idseq:<表名>`，只发正数（负数区间预留系统预置） |
+| 主键取号 | `pkg/idgen/` | `id = offset + (raw-1)*step`，key `wxcp:idseq:<表名>`，只发正数（负数区间预留系统预置） |
 | 微信客户端 | `pkg/wxopen/` | 裸 `Client`（token 当参数，供签发 token 自己用）+ `ComponentAPI` facade（注入 TokenProvider，40001/42001/40014 作废重取**只重试一次**）。代小程序接口在 `wxatemplate.go`（服务商级，4 个）与 `wxadev.go`（授权方级，14 个）——**两族的查询键名都是 `access_token`，只是令牌归属不同**，与 `/cgi-bin/component/*` 那族用 `component_access_token=` 刚好相反。`GetRaw` 供二维码取图片二进制（失败时微信仍回 JSON errcode，先探再当图片用）。**传输层剥离 `*url.Error` 的完整 URL**——否则 query 里的凭据会随任何网络失败进日志。`do` 统一探测响应体里的 `errcode != 0` 并返回 `*APIError`（微信失败是 HTTP 200 带 errcode，不查就会静默拿到全零值） |
 | 微信加解密 | `pkg/wxcrypto/` | `Sign`/`VerifySignature`（常数时间比较）、`New`/`Decrypt`/`Encrypt`（AES-256-CBC + PKCS7，明文 `random(16)+len(4,大端)+msg+appid`） |
 | 静态加密 | `pkg/secretbox/` | AES-256-GCM，供服务商三项密钥在 `system_config` 里静态加密。`New(hexKey)`（主密钥 32 字节 / hex 64 字符）、`Seal`（每次重取随机 nonce，同一明文两次结果必然不同）、`Open`。**任何解密失败一律返回同一个 `ErrDecrypt`**，刻意不区分「密钥错」与「密文坏」——区分等于给攻击者一个预言机。**主密钥格式错误时不 `%w` 包裹底层错误**：`hex.InvalidByteError` 的文本里带着那个非法字节本身，而入参正是根密钥。不 import 任何 `internal/` 包 |
@@ -481,7 +475,6 @@ DDL 在 `sqls/develop/develop.sql`。写入一律**先查后写**（项目禁用
 
 | 子命令 | 作用 | 关键限制 |
 |--------|------|---------|
-| `import-legacy --schema <老库> [--dry-run] [--force]` | 从老库导入存量授权方：**凭据**（`wx_authorization_info` → `authorizer_token.refresh_token`）+ **账号信息**（`wx_authorizer_info` → `authorizer`，含账号类型/昵称/主体/授权状态与时刻）两趟 | **默认跳过本地已有、可安全重跑**，`--force` 才覆盖（无条件覆盖会把全量商户的 refresh_token 打回老库陈旧值）。凭据先导：它不可再生，第二趟失败不该拖累已落地的凭据。账号信息的「已存在」判据是**昵称非空**而非「行存在」——取消授权事件补建的最小行正是该被填齐的。**`func_ids` / `raw_info` 留空**：老库 `wx_authorization_func_info` 只有 `id`+`tenant_id`+`func_info`、**没有 appid**，关联不可靠，权限集留给走微信的补拉命令 |
 | `sync-authorizers [--dry-run]` | 拉微信侧全量 appid 与本地对账 | **[重要] 能发现"微信有本地无"，但补不回凭据**——`api_get_authorizer_list` 只返回 appid 不返回 `refresh_token`。分页三条终止条件：不足一页 / 返回 0 条 / `maxPages` 安全阀（**耗尽时返回 `nil` 报错，不返回部分结果**，否则对账结论会错得离谱却看不出来） |
 
 **[重要] 对账的"本地有没有"以凭据为判据，不是以账号信息行为判据**（设计 §8）：
@@ -489,8 +482,7 @@ DDL 在 `sqls/develop/develop.sql`。写入一律**先查后写**（项目禁用
 原因：两张表本来就可能不同步——**账号信息可再生**（拉一次微信即可），**凭据不可再生**。
 用账号信息行当判据，遇到「有凭据但缺账号信息」就会误报成"需要商户重新授权"，
 而那是本项目最不该发的指令。
-`import-legacy` 现在两张表都导，但老库 `wx_authorizer_info` 里没有的账号、
-或更早版本只导过凭据的账号，仍会让 `authorizer` 表比凭据表少。**改这条前先读设计文档 §8。**
+授权落库时账号信息那一步失败只记 Warn 不中断，所以 `authorizer` 表可能比凭据表少。**改这条前先读设计文档 §8。**
 
 四类输出，前后两类**语义相反，文案刻意写死不可混**：
 

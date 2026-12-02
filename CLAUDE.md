@@ -15,16 +15,19 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 三者都是 **git submodule**，各有独立的 git 历史。**提交或推送时进对应子目录操作**。
 
 **项目定位**：只做微信服务商通道——票据与令牌、授权链路、回调收验签解密、代小程序开发。
-用户体系、邀请关系、返利业务、会话签发全部归下游业务服务。从 Java 老服务 `fast-wx-cms` 迁移而来。
+用户体系、邀请关系、返利业务、会话签发全部归下游业务服务。
 
 **来源**：本工作区 fork 自简版工作区 `wx-component`（server `e6605bb`、admin `c82963b`），
-首版代码与功能完全一致，仅把仓库名 / Go module 路径 / 包名 / 部署目录 / 默认库名统一改成 `pro`；不保留原仓库提交历史。
+不保留原仓库提交历史。相对简版的差异：仓库名 / Go module 路径 / 包名 / 部署目录 / 默认库名统一改成 `pro`；
+**pro 是全新部署，不对接 Java 老服务 `fast-wx-cms`**——老库导入（`admin-cli import-legacy`）与迁移相关逻辑已删除；
+Redis key 前缀 `wxcp:`（含主键计数器 `wxcp:idseq:<表>`）、会话 Cookie `wxcp_admin_session` / `wxcp_setup_session`、
+服务端部署机 `web1` / `web2`，与简版刻意分开，同机或共用 Redis 时互不干扰。
 
 ## 能力基线与设计文档 — [重要] 动手前先查
 
 | 文件 | 内容 |
 |------|------|
-| `docs/capability-inventory.md` | 微信服务商**能力全集与迁移阶段**（要做什么、按什么顺序做、老服务对照） |
+| `docs/capability-inventory.md` | 微信服务商**能力全集与实施阶段**（要做什么、按什么顺序做） |
 | `docs/superpowers/specs/` | 各阶段设计文档（怎么做、为什么这么定） |
 | `docs/superpowers/plans/` | 实施计划（逐任务、逐步骤） |
 

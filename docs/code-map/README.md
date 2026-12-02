@@ -19,7 +19,7 @@
 
 | 文档 | 内容 |
 |------|------|
-| `../capability-inventory.md` | 微信服务商**能力清单与迁移基线**（要做什么、按什么顺序做） |
+| `../capability-inventory.md` | 微信服务商**能力清单与实施基线**（要做什么、按什么顺序做） |
 | `../superpowers/specs/` | 各阶段设计文档 |
 | `../../CLAUDE.md` | 父仓：工作区总览、子模块设置与指针同步 |
 | `../../wx-component-pro-server/CLAUDE.md` | 服务端约定（分层、信封、凭据安全、质量门控） |
