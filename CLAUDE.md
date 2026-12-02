@@ -2,6 +2,12 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
+## P0 · 分支与工作树
+
+默认在当前仓库的当前分支和工作树内工作。未经用户明确同意，禁止新建 Git 分支或工作树，包括通过工具建立的临时分支、临时工作树。确有需要时，先说明原因和基线，征得同意后再创建。用户已明确要求创建时，按其指定范围执行。
+
+本规范适用于父仓和所有子模块。技能或工具推荐的隔离流程不能代替用户授权。
+
 ## Workspace Overview
 
 本仓库是**微信开放平台第三方平台（服务商）**项目的工作区，含三个子项目：
