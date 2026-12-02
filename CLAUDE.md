@@ -8,7 +8,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 | 目录 | 角色 | 状态 |
 |------|------|------|
-| `wx-component-pro-public/` | 公开站点（面向客户的官网页面） | 未开始（仅仓库初始化） |
+| `wx-component-pro-public/` | 公开站（面向客户的官网，Astro 7 + TS + Tailwind，纯静态） | 开发中 |
 | `wx-component-pro-server/` | Go 服务端（Gin + database/sql 纯 SQL + MySQL + Redis） | 开发中 |
 | `wx-component-pro-admin/` | 管理端前端（React 19 + TS + Vite + Tailwind + shadcn/ui） | 开发中 |
 
@@ -138,3 +138,26 @@ Go 服务端。**完整的开发命令、架构、编码规范见 `wx-component-
 - 服务端 `BIGINT` 主键在前端一律当**字符串**处理，禁止 `Number(id)`
 - 失败信息**不用会自动消失的 toast** 承载
 - 质量门控：`npm run typecheck` + `npm run lint` + `npm run test` + `npm run build`，四项通过才算完成
+
+## Public Site (wx-component-pro-public)
+
+面向客户的官网，纯静态多页站点。**完整的开发命令与规则见 `wx-component-pro-public/CLAUDE.md`**。
+
+**Stack**: **Node 24**（与管理端的 Node 20 不同：Astro 7 要求 Node 22.23+）· Astro 7 · TypeScript 5.9 · Tailwind CSS 4
+
+**Key conventions**：
+- 只写服务端已实现的能力（以 `docs/capability-inventory.md` 为准），不放「即将上线」占位
+- 品牌名 / ICP 备案号 / 联系方式只在 `src/config/site.ts` 定义，留空即不渲染；**ICP 备案号上线前必填**
+- 质量门控：`npm run typecheck` + `npm run lint` + `npm run build`，三项通过才算完成
+
+## 静态部署（admin 与 public）
+
+两者都由各自的 `Jenkinsfile`（纯手动、无参数）→ `scripts/deploy.sh` rsync 到同一台 Nginx 机：
+
+| 仓库 | 目标机 | 静态目录（即 Nginx root） | Jenkins NodeJS 工具 |
+|------|--------|---------------------------|---------------------|
+| `wx-component-pro-admin` | `root@nginx1` | `/web/deploy/wx-component-pro-admin` | `node-v20.19.4` |
+| `wx-component-pro-public` | `root@nginx1` | `/web/deploy/wx-component-pro-public` | `node-v24.22.3` |
+
+同步带 `--delete`，两个目录下都不要放别的东西。admin 是 SPA（未知路径回落 `index.html`），
+public 是多页站（未知路径回 `404.html`），Nginx 写法不同，片段见各自 `README.md`。
