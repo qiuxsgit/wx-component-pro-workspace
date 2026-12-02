@@ -161,8 +161,8 @@ Go 服务端。**完整的开发命令、架构、编码规范见 `wx-component-
 | `wx-component-pro-public` | `root@nginx1` | `/web/deploy/wx-component-pro-public` | `node-v24.22.1` |
 
 **域名**（nginx，配置中心 应用 `nginx`）：管理端 `wxcp.example.com`、公开站 `www.example.com`，
-均为 **example.com 备案期间的临时域名**。正式域名 `wxcp.example.com` / `www.example.com` 的配置已写好，
-文件名是 `servers/*.inc.pending`（不会被加载）；备案与证书就绪后改名为 `.inc` 并删掉 example.com 那两份。
+均为 **example.com 备案期间的临时域名**。正式域名 `wxcp.example.com` / `www.example.com` 已加载、证书就绪（`/etc/nginx/cert/_.example.com.*`），
+但每个 server 里一行 `return 444;` 挡住所有访问；**备案通过后删掉那行**并删掉 example.com 那两份。
 管理端域名同时承载 `/wx`（微信回调）与 `/inner`（只放行 `10.0.0.0/8`），后端 upstream `wx_component_pro`（两台 `:8097`）。
 
 同步带 `--delete`，两个目录下都不要放别的东西。admin 是 SPA（未知路径回落 `index.html`），
