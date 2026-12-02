@@ -1,0 +1,12 @@
+[submodule "wx-component-pro-public"]
+	path = wx-component-pro-public
+	url = https://gitee.com/qiuxsgit/wx-component-pro-public.git
+	branch = master
+[submodule "wx-component-pro-server"]
+	path = wx-component-pro-server
+	url = https://gitee.com/qiuxsgit/wx-component-pro-server.git
+	branch = master
+[submodule "wx-component-pro-admin"]
+	path = wx-component-pro-admin
+	url = https://gitee.com/qiuxsgit/wx-component-pro-admin.git
+	branch = master
