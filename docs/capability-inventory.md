@@ -1,11 +1,49 @@
-# 微信服务商能力清单
+# 微信服务商功能总览
 
-> **目标**：本仓库 `wx-component-pro`（Go），**仅支持单服务商模式**
-> **整理日期**：2026-08-14
+本工作区采用单服务商模式，目标是覆盖微信开放平台允许第三方平台为公众号、服务号、小程序、小游戏代实现的能力。用户体系、业务规则和会话签发由下游业务服务负责。
 
-本文件是微信服务商（微信开放平台第三方平台）的能力全集与实现进度看板。表格中的「状态」列随实现推进更新。
+## 子仓库清单
 
-> 表中的微信接口路径和 HTTP 方法记的是本服务实际的调用方式。个别接口的方法与微信文档存在出入、
+| 子仓库 | 功能清单 | 内容 |
+| --- | --- | --- |
+| 服务端 | [工作区](../wx-component-pro-server/FEATURES.md) · [Gitee](https://gitee.com/qiuxsgit/wx-component-pro-server/blob/master/FEATURES.md) | 微信接口、回调、下游接入及运维能力 |
+| 管理端 | [工作区](../wx-component-pro-admin/FEATURES.md) · [Gitee](https://gitee.com/qiuxsgit/wx-component-pro-admin/blob/master/FEATURES.md) | 管理页面、操作流程和权限提示 |
+| 公开站 | [工作区](../wx-component-pro-public/FEATURES.md) · [Gitee](https://gitee.com/qiuxsgit/wx-component-pro-public/blob/master/FEATURES.md) | 客户页面、能力说明和接入资料 |
+
+## 实施顺序
+
+| 优先级 | 范围 | 首批工作 |
+| --- | --- | --- |
+| P0 | 服务商公共基础 · 已有 | 票据、令牌、授权、权限集、对账、回调转发、审计和小程序基础发版。 |
+| P1 · 1 | 小程序 | 打通注册、基本信息、类目、认证、备案，再补域名、体验成员、灰度和审核配额。 |
+| P1 · 2 | 公众号（订阅号） | 自定义菜单、素材、草稿与发布、消息与用户管理。 |
+| P1 · 3 | 服务号 | 复用公众号通用能力，补网页授权、JS-SDK、模板消息、订阅通知和客服等，按账号类型和权限集核对。 |
+| P1 · 4 | 小游戏 | 首先验证第三方授权、账号识别、登录、回调及发版链路，再接小游戏专属接口。 |
+| P2 | 上述四类能力的后续批次 | 补齐四类账号可授权的专项能力，例如数据分析、卡券、小程序插件与云开发、小游戏开放数据和对局服务。 |
+
+四类账号的共用接口先实现一次，再按主体、认证状态和权限集验证各自适用范围。
+
+## 待定
+
+| 范围 | 状态 |
+| --- | --- |
+| 视频号 | 待定 |
+| 带货助手 | 待定 |
+| 微信小店 | 待定 |
+
+## 清单记录方式
+
+- 各子仓用 `- [x]` 标记已实现项，并记录完成日期和对应版本，用 `- [ ]` 标记计划项。涉及多个子仓的功能按各仓的交付分别勾选。
+- 服务端版本用构建可追溯的 Git 提交号，管理端和公开站用 `package.json` 版本加 Git 提交号。继承功能的日期取原项目可核验的完成记录，同时记录首次包含该能力的 pro 版本。
+- 勾选表示该子仓已实现。微信真环境的验证结果见 [验收清单](ACCEPTANCE.md)。
+
+微信官方文档 · [第三方平台 API](https://developers.weixin.qq.com/doc/oplatform/openApi/) · [公众号权限集](https://developers.weixin.qq.com/doc/oplatform/Third-party_Platforms/2.0/product/offical_account_authority.html) · [公众号开发指南](https://developers.weixin.qq.com/doc/subscription/guide/) · [服务号开发指南](https://developers.weixin.qq.com/doc/service/guide/) · [小程序权限集](https://developers.weixin.qq.com/doc/oplatform/Third-party_Platforms/2.0/product/miniprogram_authority.html) · [小游戏服务端文档](https://developers.weixin.qq.com/minigame/dev/api-backend/)
+
+---
+
+以下保留原有服务端基线、对外契约和实施阶段，供现有设计和验收文档引用。
+
+> 已实现项的微信接口路径和 HTTP 方法记录本服务实际的调用方式。个别接口的方法与微信文档存在出入、
 > 尚未在真环境确认的，登记在 `ACCEPTANCE.md` §五。
 
 ---
@@ -22,11 +60,9 @@
 
 ---
 
-## 1. 能力清单
+## 1. 服务端能力基线
 
-优先级：**P0** = 服务商地基，必须最先做；**P1** = 核心业务能力；**P2** = 可选/按需。
-
-### 1.1 服务商基础设施（P0）—— ✅ 已完成
+### 1.1 服务商基础设施 · 已完成
 
 | # | 能力 | 微信接口 | 状态 |
 |---|---|---|---|
@@ -43,7 +79,7 @@
 > 走 env 意味着换凭据必须登服务器改环境变量并重启，而管理端的价值恰恰是免掉这一步。
 > 令牌接口因此都不带服务商 appId 参数：`component_access_token` 无参，`authorizer_access_token` 只需授权方 appid。
 
-### 1.2 授权管理（P0）—— ✅ 已完成
+### 1.2 授权管理 · 已完成
 
 | # | 能力 | 微信接口 | 状态 |
 |---|---|---|---|
@@ -61,14 +97,14 @@
 > 它由 `admin-cli sync-authorizers` 与管理端「对账」页共用。**注意它只返回 appid、不返回 `refresh_token`**，
 > 能发现缺失，但补不回凭据。
 
-**其它授权相关接口**（按需实现）：
+**其它授权相关接口**（见服务端计划）：
 
 | 微信接口 | 用途 |
 |---|---|
 | `POST /cgi-bin/component/api_get_authorizer_option` | 获取授权方选项 |
 | `POST /cgi-bin/component/api_set_authorizer_option` | 设置授权方选项 |
 
-### 1.3 回调接收（P0）—— ✅ 已完成
+### 1.3 回调接收 · 已完成
 
 > 服务端在 `internal/callback`（收验签解密幂等落库路由）+ `internal/dispatch`（转发下游），
 > 管理端界面在「回调流水」页与账号区的「事件下推」页。
@@ -118,7 +154,7 @@
 且本服务是唯一消费方）· `weapp_audit_*` 下推（服务商自己要消费，已有处理器）· 全局默认接收地址 ·
 一个授权方推给多个地址（与「同步转发并返回下游回复」根本冲突：谁的回复算数）。
 
-### 1.4 代小程序开发（P1）—— ✅ 已完成
+### 1.4 代小程序基础开发 · 已完成
 
 > 服务端在 `internal/mpdev` + `pkg/wxopen/wxa*.go`，管理端界面在 `wx-component-pro-admin`
 > 的「版本与发布 / 审核记录 / 域名与隐私 / 代码模板库」四页。
@@ -152,18 +188,17 @@
 | 1.4.17 | 修改服务器域名 | `POST /wxa/modify_domain` | ✅ 已完成 |
 | 1.4.18 | 获取生效的服务器域名 | `POST /wxa/get_effective_domain` | ✅ 已完成 |
 
-### 1.5 代公众号运营（P2，暂不做）
+### 1.5 代公众号与服务号运营（计划）
 
-基于服务商能力之上的公众号运营能力。**本服务当前不做，有需求再逐条评估**；
-自动回复、关键词匹配、文章模板这类运营逻辑属业务侧，即使要做也归下游。
+以下是计划中的基础运营接口，当前拆项和优先级见[服务端功能清单](../wx-component-pro-server/FEATURES.md)。自动回复规则、关键词匹配和文章模板由下游业务服务负责。
 
-| # | 能力 | 微信接口 | 建议 |
+| # | 能力 | 微信接口 | 状态 |
 |---|---|---|---|
-| 1.5.1 | 自定义菜单创建 / 拉取 / 发布 | `POST /cgi-bin/menu/create`<br>`POST /cgi-bin/menu/get` | 按需 |
-| 1.5.2 | 用户列表拉取 / 用户信息 / 批量拉取 | `GET /cgi-bin/user/get`<br>`POST /cgi-bin/user/info`<br>`POST /cgi-bin/user/info/batchget` | 按需 |
-| 1.5.3 | 素材管理（图片上传、图文素材、批量拉取） | `POST /cgi-bin/media/uploadimg`<br>`POST /cgi-bin/material/add_material`<br>`POST /cgi-bin/material/batchget_material`<br>（前两个是 multipart 上传） | 按需 |
-| 1.5.4 | 草稿箱（新增 / 更新 / 删除 / 批量拉取） | `POST /cgi-bin/draft/add`<br>`/update` `/delete` `/batchget` | 按需 |
-| 1.5.5 | 模板消息（模板列表、发送） | `GET /cgi-bin/template/get_all_private_template`<br>`POST /cgi-bin/message/template/send` | 按需 |
+| 1.5.1 | 自定义菜单创建 / 查询 / 删除 | `/cgi-bin/menu/create` · `/cgi-bin/menu/get` · `/cgi-bin/menu/delete` | 计划 |
+| 1.5.2 | 用户列表 / 用户信息 / 批量查询 | `/cgi-bin/user/get` · `/cgi-bin/user/info` · `/cgi-bin/user/info/batchget` | 计划 |
+| 1.5.3 | 素材管理（图片上传、图文素材、批量拉取） | `/cgi-bin/media/uploadimg` · `/cgi-bin/material/add_material` · `/cgi-bin/material/batchget_material` | 计划 |
+| 1.5.4 | 草稿箱（新增 / 更新 / 删除 / 批量拉取） | `/cgi-bin/draft/add` · `/update` · `/delete` · `/batchget` | 计划 |
+| 1.5.5 | 模板消息（模板列表、发送） | `/cgi-bin/template/get_all_private_template` · `/cgi-bin/message/template/send` | 计划 |
 
 **几个微信接口的坑，实现时注意**：
 
@@ -172,11 +207,11 @@
 - `/sns/component/jscode2session` 需要额外带 `component_appid` 查询参数。
 - `/cgi-bin/media/uploadimg` 和 `/cgi-bin/material/add_material` 是 multipart 上传，走独立的请求构造路径。
 
-### 1.6 网页授权 / 粉丝授权（P2）
+### 1.6 网页授权 / 粉丝授权（计划）
 
 | 能力 | 微信接口 | 状态 |
 |---|---|---|
-| 服务商代公众号网页授权换 token | `GET /sns/oauth2/component/access_token?grant_type=authorization_code` | 未实现（按需） |
+| 服务商代公众号网页授权换 token | `GET /sns/oauth2/component/access_token?grant_type=authorization_code` | 计划 |
 
 ---
 
