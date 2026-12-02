@@ -61,7 +61,7 @@ SELECT * FROM callback_event WHERE info_type IN ('authorized','updateauthorized'
      启动即失败（日志：`setup.Prepare 装配已初始化的系统失败（主密钥是否变更？）`）。
    - **丢失则 `system_config` 里的密文永久不可解**，只能清空该表重走 `/setup`（服务商四件套要重填一遍）。
    - 它属于机器级密钥：**不进仓库、不进任何入库文档**，只在各机 `.env`（gitignored）里。
-1. **建库并执行 DDL**：建库 `wx_component_pro`（utf8mb4），先跑 `sqls/release/` 下的全量建表脚本
+1. **建库并执行 DDL**：建库 `wxcp`（utf8mb4，库名与 配置中心 生产配置的 `DB_NAME` 一致），先跑 `sqls/release/` 下的全量建表脚本
    （当前是 `v0.0.10.sql`），再跑 `sqls/develop/develop.sql`（上次归档之后新增的增量）。
    **部署流水线从不执行 DDL**，这一步由人在目标库上做。
 2. 部署本服务；**首次部署后必须走一遍 `/setup`**：
