@@ -1,0 +1,18 @@
+{
+  "mcpServers": {
+    "tasks": {
+      "type": "http",
+      "url": "https://mcp.example.com/mcp",
+      "headers": {
+        "Authorization": "Bearer ${WXCP_TASKS_MCP_TOKEN}"
+      }
+    },
+    "config-center": {
+      "type": "http",
+      "url": "https://config.example.com/mcp",
+      "headers": {
+        "Authorization": "Bearer ${WXCP_CONFIG_MCP_TOKEN}"
+      }
+    }
+  }
+}
