@@ -498,7 +498,7 @@ DDL 三个目录：`sqls/develop/develop.sql`（未归档增量，新 DDL 只追
 | 文件 | 职责 |
 |------|------|
 | CI 部署流水线 | 支持单独只跑 admin-cli（对应 `ONLY_ADMIN`）。配置下发可选从配置中心拉取已发布的最新 `.env` 到工作区外临时目录，构建结束即删；也可以手工指定 `wxc_env_file`。流水线本身不进这个仓库，由各自的部署环境维护 |
-| `scripts/deploy.sh` | 入口：`check_env_file`（构建前查配置含主密钥）→ 构建 server + admin-cli → `deploy_all` |
-| `scripts/deploy-lib.sh` | `stamp_version` / `build_*` / `parse_hosts` / `deploy_to_host` / `deploy_all`；**`sync_env_file`**：重启前 rsync `.env`（0600），**目标机已有主密钥且不同则拒绝覆盖**（比 sha256，`wxc_allow_key_change=1` 放行）；成功后写 `.deployed-rev` 与 `.deployed-config-version` |
+| `scripts/deploy.sh` | 入口：`check_env_file` / `check_config_dir`（构建前查配置含主密钥）→ 构建 server + admin-cli → `deploy_all` |
+| `scripts/deploy-lib.sh` | `stamp_version` / `build_*` / `parse_hosts` / `deploy_to_host` / `deploy_all`；**`sync_env_file`**：重启前 rsync `.env`（0600）；**`sync_config_dir`**：`wxc_config_dir`（与 `wxc_env_file` 二选一）的顶层文件逐个 rsync 到部署目录（0600，不 `--delete`），`check_config_dir` 构建前校验（只收普通文件、须含 `.env`、拒绝保留名与 `.env.host`）；两者共用 **`guard_master_key`**：**目标机已有主密钥且不同则拒绝覆盖**（比 sha256，`wxc_allow_key_change=1` 放行）；成功后写 `.deployed-rev` 与 `.deployed-config-version` |
 | `scripts/server.sh` | 目标机控制脚本（start/stop/restart/status）。启动前 source `.env` 再 source **`.env.host`**（本机专属，如 `GOMEMLIMIT`，部署从不碰）。发布摘流量**可选**，只读本机 **`.lb.conf`**（`LB_CONF_FILE` 可覆盖；不存在即不摘）。未初始化时提示去 `LOG_FILE`（未配则 nohup 日志）grep 初始 token |
 | `Dockerfile` / `.dockerignore` | 多阶段构建：`/app/bin/server`（ENTRYPOINT）+ `/app/bin/admin-cli`，非 root，日志走 stdout，数据卷 `/app/data`（初始 token 落这里），`HEALTHCHECK` 探 `/health`。工作区根 `docker-compose.yml` 用它起体验环境 |

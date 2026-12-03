@@ -142,7 +142,7 @@ CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags='-s -w' -o bin
 ├── scripts/server.sh                      控制脚本
 ├── .env                                   共用配置，权限 0600
 ├── .env.host                              本机专属（GOMEMLIMIT），部署从不覆盖
-├── .lb.conf                               可选，发布时摘流量，部署从不覆盖
+├── .lb.conf                               可选，发布时摘流量；只随 wxc_config_dir 下发时覆盖
 ├── logs/
 │   ├── app.log                            应用日志（LOG_FILE）
 │   ├── server.log                         进程的 stdout/stderr
@@ -192,24 +192,25 @@ wxc_deploy_path=/web/deploy/wx-component-pro-server \
 bash scripts/deploy.sh
 ```
 
-对每台目标机，它依次：创建 `bin` `scripts` `logs` `run` `data` 目录 → rsync `server` 与 `admin-cli` → rsync `server.sh` → 按需下发 `.env` → `server.sh restart` → 写 `.deployed-rev`。一台失败不影响其余各台，结束时报告失败台数并以非零退出。
+对每台目标机，它依次：创建 `bin` `scripts` `logs` `run` `data` 目录 → rsync `server` 与 `admin-cli` → rsync `server.sh` → 按需下发 `.env` 或整个配置目录 → `server.sh restart` → 写 `.deployed-rev`。一台失败不影响其余各台，结束时报告失败台数并以非零退出。
 
 | 变量 | 说明 |
 |------|------|
 | `wxc_server_host` | **必填**。ssh 目标，逗号分隔，如 `root@web1,root@web2` |
 | `wxc_deploy_path` | **必填**。目标机上的部署目录绝对路径 |
 | `wxc_env_file` | 可选。构建机上一份准备好的 `.env`，重启前同步到每台的 `$APP_DIR/.env`（权限 0600）。不给则沿用目标机现有的 `.env` |
+| `wxc_config_dir` | 可选，与 `wxc_env_file` 二选一。构建机上的一个配置目录（如 `.env` 加 `.lb.conf`），重启前把顶层文件逐个同步到每台的 `$APP_DIR/`（权限 0600），**不删**目标机上目录里没有的文件。目录必须含 `.env`（且有 `CONFIG_ENCRYPTION_KEY`），只收普通文件，拒绝子目录、符号链接，以及 `bin` `scripts` `logs` `run` `data` `.env.host` `.deployed-*` 这些部署自己管的名字。构建前就校验 |
 | `wxc_config_version` | 可选。配置的版本标识（任意字符串，如 `v3`），下发成功后写进 `.deployed-config-version`，只作记录 |
 | `wxc_allow_key_change` | 设为 `1` 才允许新配置的 `CONFIG_ENCRYPTION_KEY` 与目标机现有值不同 |
 | `ONLY_ADMIN` | 设为 `1` 时只构建并部署 `admin-cli`，不动 `server`、不下发配置、不重启。用于先在目标机上跑 `sync-authorizers` 这类命令 |
 | `GOOS` / `GOARCH` | 交叉编译目标，默认 `linux` / `amd64` |
 | `SSH_OPTS` | 附加 ssh 参数，默认 `-o BatchMode=yes` |
 
-`deploy.sh` 不碰 `.env.host` 和 `.lb.conf`，也不执行任何 DDL。
+`deploy.sh` 从不碰 `.env.host`；`.lb.conf` 只在 `wxc_config_dir` 里带了它时才会被覆盖。它也不执行任何 DDL。
 
 ### 4.5 发布时摘流量（可选）
 
-多实例部署时，可以让 `server.sh stop` 先把本机从负载均衡里摘掉，`start` 健康后再放回。没有 `$APP_DIR/.lb.conf` 就不摘。需要时在每台机上写这个文件：
+多实例部署时，可以让 `server.sh stop` 先把本机从负载均衡里摘掉，`start` 健康后再放回。没有 `$APP_DIR/.lb.conf` 就不摘。需要时在每台机上写这个文件（也可以放进 `wxc_config_dir` 随配置下发，各台拿到同一份）：
 
 ```bash
 LB_NAT=on
