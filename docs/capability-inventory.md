@@ -6,9 +6,9 @@
 
 | 子仓库 | 功能清单 | 内容 |
 | --- | --- | --- |
-| 服务端 | [工作区](../wx-component-pro-server/FEATURES.md) · [Gitee](https://gitee.com/qiuxsgit/wx-component-pro-server/blob/master/FEATURES.md) | 微信接口、回调、下游接入及运维能力 |
-| 管理端 | [工作区](../wx-component-pro-admin/FEATURES.md) · [Gitee](https://gitee.com/qiuxsgit/wx-component-pro-admin/blob/master/FEATURES.md) | 管理页面、操作流程和权限提示 |
-| 公开站 | [工作区](../wx-component-pro-public/FEATURES.md) · [Gitee](https://gitee.com/qiuxsgit/wx-component-pro-public/blob/master/FEATURES.md) | 客户页面、能力说明和接入资料 |
+| 服务端 | [GitHub](https://github.com/qiuxsgit/wx-component-pro-server/blob/master/FEATURES.md) · [Gitee](https://gitee.com/qiuxsgit/wx-component-pro-server/blob/master/FEATURES.md) | 微信接口、回调、下游接入及运维能力 |
+| 管理端 | [GitHub](https://github.com/qiuxsgit/wx-component-pro-admin/blob/master/FEATURES.md) · [Gitee](https://gitee.com/qiuxsgit/wx-component-pro-admin/blob/master/FEATURES.md) | 管理页面、操作流程和权限提示 |
+| 公开站 | [GitHub](https://github.com/qiuxsgit/wx-component-pro-public/blob/master/FEATURES.md) · [Gitee](https://gitee.com/qiuxsgit/wx-component-pro-public/blob/master/FEATURES.md) | 客户页面、能力说明和接入资料 |
 
 ## 实施顺序
 
