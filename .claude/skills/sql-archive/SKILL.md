@@ -1,6 +1,6 @@
 ---
 name: sql-archive
-description: 把 wx-component-pro 服务端开发期累积的 DDL 冻结成一份带版本号的归档脚本。流程只有 SQL：`sqls/develop/develop.sql` → `sqls/release/v<版本>.sql`，develop.sql 重置为占位，提交并推送子模块与父仓指针。**不碰代码、不合并分支、不打 tag**——本仓库固定发 master 的 HEAD。版本号从 `sqls/release/` 下已有文件名推导（patch 升到下一个 10 的倍数），首次归档需传 `--version`。当用户提到"归档 sql""冻结 sql""sql 归档""整理 sql""develop.sql 太长了""分不清哪些 sql 要执行""sql 分版本"时使用本技能。不用于发布部署，也不用于升级依赖版本。
+description: 把 wx-component-pro 服务端开发期累积的 DDL 冻结成一份带版本号的归档脚本。流程只有 SQL：`sqls/develop/develop.sql` → `sqls/release/v<版本>.sql`，同时生成 `sqls/full/v<版本>.sql`（上一版完整脚本 + 本版增量，新装用），develop.sql 重置为占位，提交并推送子模块与父仓指针。**不碰代码、不合并分支、不打 tag**——本仓库固定发 master 的 HEAD。版本号从 `sqls/release/` 下已有文件名推导（patch 升到下一个 10 的倍数），首次归档需传 `--version`。当用户提到"归档 sql""冻结 sql""sql 归档""整理 sql""develop.sql 太长了""分不清哪些 sql 要执行""sql 分版本"时使用本技能。不用于发布部署，也不用于升级依赖版本。
 ---
 
 # SQL Archive（wx-component-pro 服务端 DDL 归档）
@@ -34,6 +34,7 @@ description: 把 wx-component-pro 服务端开发期累积的 DDL 冻结成一�
 | 预留号段 | `X1`~`X9` 留给热修时的临时归档，不占用下一个正式号 |
 | 开发期文件 | `sqls/develop/develop.sql`——**只放上次归档之后新增的 DDL**，对存量库整份跑即可 |
 | 冻结产物 | `sqls/release/v<版本>.sql`，**固化后永不修改** |
+| 完整版产物 | `sqls/full/v<版本>.sql` = 上一版完整脚本 + 本版增量，由脚本拼接生成，**新装用**，固化后永不手改 |
 | 分支 | 固定 `master`（本仓库自 2026-08-16 起单分支，远端 `develop` 已停滞） |
 | 提交范围 | **只 `git add sqls/`**，绝不 `-A` / `.`——归档常在需求收尾时跑，工作树多半还挂着别的改动 |
 
@@ -79,7 +80,7 @@ bash .claude/skills/sql-archive/scripts/archive-sql.sh --execute
 
 ### 步骤 4 — 汇报
 
-简洁汇报：归档版本、产物路径与行数、`develop.sql` 现状、两处推送结果。
+简洁汇报：归档版本、产物路径与行数、完整版路径与行数、`develop.sql` 现状、两处推送结果。
 **并明确提醒：归档不等于已上线**，让用户确认目标库是否已执行过其中的语句
 （`SHOW TABLES;` 是最快的核对方式）。
 

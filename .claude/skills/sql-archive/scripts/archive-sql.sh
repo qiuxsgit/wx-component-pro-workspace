@@ -15,7 +15,7 @@
 #     （本仓库不打 tag）。patch 升到严格大于当前值的下一个 10 的倍数：
 #     0.0.10 -> 0.0.20、0.0.23 -> 0.0.30。预留 X1..X9 给热修时的临时归档。
 #   - 开发期 DDL 唯一累积文件：sqls/develop/develop.sql。归档后它被重置为占位，
-#     继续承载下一轮。
+#     继续承载下一轮。同时生成 sqls/full/v<版本>.sql = 上一版完整脚本 + 本版增量。
 set -euo pipefail
 
 REPO=""
@@ -87,6 +87,9 @@ else
 fi
 
 REL_SQL="sqls/release/v$VER.sql"
+FULL_SQL="sqls/full/v$VER.sql"
+PREV_FULL=""
+if [ -n "$LAST_VER" ]; then PREV_FULL="sqls/full/v$LAST_VER.sql"; fi
 
 # --- 前置检查 ---------------------------------------------------------------
 BRANCH=$(git -C "$REPO" rev-parse --abbrev-ref HEAD)
@@ -95,6 +98,10 @@ errs=()
 [ "$BRANCH" = "master" ] || errs+=("不在 master 分支（当前: '$BRANCH'）")
 [ -f "$REPO/$DEV_SQL" ] || errs+=("找不到开发期脚本: $DEV_SQL")
 [ ! -f "$REPO/$REL_SQL" ] || errs+=("目标已存在: $REL_SQL")
+[ ! -f "$REPO/$FULL_SQL" ] || errs+=("目标已存在: $FULL_SQL")
+if [ -n "$PREV_FULL" ] && [ ! -f "$REPO/$PREV_FULL" ]; then
+  errs+=("找不到上一版完整脚本: ${PREV_FULL}（完整版是逐版拼接的，缺一版就接不上）")
+fi
 
 # 工作区必须干净 —— 但只看 sqls/，别的目录有并行改动不关本脚本的事。
 # （CLAUDE.md「并行改动隔离」：本脚本只 add sqls/，绝不 add -A。）
@@ -128,6 +135,11 @@ if [ "$HAS_DDL" -eq 1 ]; then
   echo "              （含 $STMT_COUNT 条表级语句；随后 develop.sql 重置为占位）"
 else
   echo "冻结        : (无 —— develop.sql 里没有待归档的 DDL)"
+fi
+if [ "$HAS_DDL" -eq 1 ]; then
+  FULL_BASE="$PREV_FULL"
+  [ -n "$FULL_BASE" ] || FULL_BASE="首个基线"
+  echo "完整版      : $FULL_SQL  （= $FULL_BASE + ${REL_SQL}）"
 fi
 if [ -n "$WORKSPACE" ]; then
   echo "父仓指针    : $WORKSPACE  (git add $REPO_NAME 后提交)"
@@ -173,16 +185,36 @@ read -r -d '' DEV_PLACEHOLDER <<SQL || true
 SQL
 
 echo ""
-echo ">> [1/4] 冻结 $DEV_SQL -> ${REL_SQL}，并把 develop.sql 重置为占位"
+echo ">> [1/4] 冻结 $DEV_SQL -> ${REL_SQL}，生成 ${FULL_SQL}，并把 develop.sql 重置为占位"
 mkdir -p "$REPO/sqls/release"
 cp "$REPO/$DEV_SQL" "$REPO/$REL_SQL"
+
+mkdir -p "$REPO/sqls/full"
+{
+  echo "-- full/v$VER.sql — wx-component-pro 服务端 v$VER 完整 schema（新装用；存量库升级用 release/ 下的增量）"
+  if [ -n "$PREV_FULL" ]; then
+    echo "-- 生成方式：full/v$LAST_VER.sql + release/v$VER.sql，由 /sql-archive 拼接。"
+  else
+    echo "-- 生成方式：首个基线，等同 release/v$VER.sql。"
+  fi
+  echo "-- [重要] 本文件由归档脚本生成，永不手改。"
+  echo "--"
+  if [ -n "$PREV_FULL" ]; then
+    # 去掉上一版的 4 行生成头（到第一行单独的 "--" 为止），只留正文
+    sed '1,/^--$/d' "$REPO/$PREV_FULL"
+    echo ""
+    echo "-- ===== v$VER 增量（release/v$VER.sql）====="
+  fi
+  cat "$REPO/$REL_SQL"
+} > "$REPO/$FULL_SQL"
+
 printf '%s\n' "$DEV_PLACEHOLDER" > "$REPO/$DEV_SQL"
 
 echo ">> [2/4] 提交（只 add sqls/）"
-git -C "$REPO" add "$REL_SQL" "$DEV_SQL"
+git -C "$REPO" add "$REL_SQL" "$FULL_SQL" "$DEV_SQL"
 git -C "$REPO" commit -m "chore(sqls): 冻结 develop.sql 为 release/v$VER.sql
 
-$STMT_COUNT 条表级语句固化为已发布脚本，develop.sql 重置为占位承载下一轮。"
+$STMT_COUNT 条表级语句固化为已发布脚本，develop.sql 重置为占位承载下一轮。同时生成完整版 full/v$VER.sql。"
 
 if [ "$NO_PUSH" -eq 1 ]; then
   echo ">> [3/4] 跳过推送（--no-push）"
@@ -203,5 +235,6 @@ fi
 
 echo ""
 echo "DONE: 已归档 v${VER} -> ${REL_SQL}"
+echo "完整版：${FULL_SQL}（新装用）"
 echo "该文件是**已冻结**脚本，之后不要再改；新的 DDL 一律追加到 ${DEV_SQL}。"
 echo "提醒：归档不等于已上线。确认目标库是否已执行过其中的语句。"
