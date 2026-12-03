@@ -964,7 +964,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 - Modify: `apply-replacements.py` 改到的父仓文件（`CLAUDE.md` `docs/ACCEPTANCE.md` `docs/code-map/*.md` `docs/superpowers/{specs,plans}/*.md` `.claude/skills/commit-code/SKILL.md` 等）
 - Modify: `$WS/CLAUDE.md`（部署与来源相关段落改写）、`$WS/.gitignore`（加 `.mcp.json`）
 - Untrack: `$WS/.mcp.json`（`git rm --cached`，本地文件保留）
-- Create: `~/.claude/projects/<project-dir>/memory/pro-private-infra.md`，并在同目录 `MEMORY.md` 加一行索引
+- Create: `<Claude 项目记忆目录>/pro-private-infra.md`，并在同目录 `MEMORY.md` 加一行索引
 
 - [ ] **Step 1: 先把私有信息写进记忆（改写 CLAUDE.md 之前）**
 
@@ -1523,6 +1523,10 @@ Expected:
 
 说明将要做的事：四个仓库 `git push --force origin master`；删除三个子仓远端停滞的 `develop` 分支。得到明确同意再继续。
 
+- [ ] **Step 1b: 冻结检查（防止并行改动丢失）**
+
+Task 13 建裸仓库时记下四个仓库 `master` 的 SHA（写进 `$B/rewrite/frozen-shas.txt`）。推送前与 Step 3 的 `reset --hard` 前各检查一次：每个仓库的 `master` 仍等于记下的 SHA，且 `git status --porcelain` 只有 `??` 行。任一不符就停下，重新从 Task 13 开始。另外清理只指向旧历史的本地引用（父仓 `refs/codex/*`、public 的 `public-site-redesign` 分支），先经用户同意；推送一律按分支名，不用 `--all` / `--mirror`。
+
 - [ ] **Step 2: 强推（子仓在前，父仓最后）**
 
 ```bash
@@ -1571,7 +1575,7 @@ Expected: `Jenkinsfile successfully validated.` 与 `wx-component-pro-server 已
 
 - [ ] **Step 5: 交给用户的操作清单（只在对话里给，不写进仓库）**
 
-1. **下次发布服务端之前**，在两台服务端部署机上创建 `$APP_DIR/.lb.conf`，写入原 `server.sh` 里的四个摘流量值（值见记忆 `pro-private-infra`），用用户惯用的 `s web "<cmd>"` 批量执行；不建这个文件，部署照常但不再摘流量。
+1. **下次发布服务端之前**，在两台服务端部署机上创建 `$APP_DIR/.lb.conf`，写入原 `server.sh` 里的四个摘流量值（值见记忆 `pro-private-infra`），用维护者惯用的批量 ssh 命令执行；不建这个文件，部署照常但不再摘流量。
 2. Gitee：四个仓库「管理 → 仓库设置」设为公开；新建 Issue 页确认两个 Issue 模板可选（不认目录形式时，把两份合并回单文件 `.gitee/ISSUE_TEMPLATE.zh-CN.md`）。
 3. GitHub：建四个同名空仓库；在 Gitee 每个仓库「管理 → 仓库镜像管理 → 添加镜像 → Push」，填 GitHub 地址与 GitHub 私人令牌。
 4. 第一次手动构建三个 Jenkins job 时留意「检出」阶段。
