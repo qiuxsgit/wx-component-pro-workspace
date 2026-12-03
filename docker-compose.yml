@@ -1,0 +1,74 @@
+# wx-component-pro 一键体验环境：MySQL + Redis + 服务端 + 管理端 + 公开站。
+# 用法见 README「快速上手」。生产部署见 docs/deployment.md。
+name: wx-component-pro
+
+services:
+  mysql:
+    image: mysql:8.0
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-wxcp-dev}
+      MYSQL_DATABASE: ${DB_NAME:-wxcp}
+    command: ["--character-set-server=utf8mb4", "--collation-server=utf8mb4_unicode_ci"]
+    volumes:
+      - mysql-data:/var/lib/mysql
+      - ./scripts/docker/mysql-init.sh:/docker-entrypoint-initdb.d/10-schema.sh:ro
+      - ./wx-component-pro-server/sqls:/schema:ro
+    healthcheck:
+      # 走 TCP：初始化期间的临时实例只开 socket，TCP 通了才算建库完成
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p\"$$MYSQL_ROOT_PASSWORD\" --silent"]
+      interval: 5s
+      timeout: 3s
+      retries: 60
+
+  redis:
+    image: redis:7-alpine
+    # 主键计数器在 Redis 里，必须持久化：计数器归零会让新 INSERT 撞上已有主键
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+
+  server:
+    build: ./wx-component-pro-server
+    environment:
+      DB_HOST: mysql
+      DB_PORT: "3306"
+      DB_USER: root
+      DB_PASSWORD: ${MYSQL_ROOT_PASSWORD:-wxcp-dev}
+      DB_NAME: ${DB_NAME:-wxcp}
+      MC_TYPE: redis
+      REDIS_ADDR: redis:6379
+      CONFIG_ENCRYPTION_KEY: ${CONFIG_ENCRYPTION_KEY:?请先在 .env 里设置 CONFIG_ENCRYPTION_KEY（openssl rand -hex 32）}
+      OPS_TOKEN: ${OPS_TOKEN:-}
+    volumes:
+      - server-data:/app/data
+    ports:
+      - "127.0.0.1:8080:8080"
+    depends_on:
+      mysql:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  admin:
+    build: ./wx-component-pro-admin
+    environment:
+      API_UPSTREAM: http://server:8080
+    ports:
+      - "127.0.0.1:8081:80"
+    depends_on:
+      - server
+
+  public:
+    build: ./wx-component-pro-public
+    ports:
+      - "127.0.0.1:8082:80"
+
+volumes:
+  mysql-data:
+  redis-data:
+  server-data:
