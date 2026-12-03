@@ -130,3 +130,5 @@ npm run typecheck && npm run lint && npm run build
 ## 关于 `CLAUDE.md` 与 `.claude/`
 
 各仓库里的 `CLAUDE.md` 与 `.claude/` 目录是给 AI 编码助手读的规则，工作区根目录的 `AGENTS.md` 是 `CLAUDE.md` 的链接。它们记录的分层约定、编码规范、凭据安全要求同样适用于人类贡献者，可以当作编码规范阅读。服务端的细则在 `wx-component-pro-server/.claude/rules/`：`coding/go.md`、`coding/database.md`、`coding/config.md`。
+
+根目录的 `.mcp.json.example` 是 MCP 配置示例；需要时复制为 `.mcp.json` 并改成你自己的 MCP 服务，可选（`.mcp.json` 已被 git 忽略）。

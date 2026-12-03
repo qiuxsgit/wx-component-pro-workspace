@@ -45,7 +45,7 @@ cd wx-component-pro-server
 DB_HOST=127.0.0.1 DB_USER=root DB_NAME=wxcp
 
 mysql -h "$DB_HOST" -u "$DB_USER" -p -e "CREATE DATABASE $DB_NAME DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci"
-ls sqls/full/    # 找版本号最大的一份，下面以 v0.0.10 为例
+ls sqls/full/ | sort -V | tail -n 1    # 找版本号最大的一份，下面以 v0.0.10 为例（直接按文件名排序会把 v0.0.9 排在 v0.0.10 后面，要用 sort -V）
 mysql -h "$DB_HOST" -u "$DB_USER" -p "$DB_NAME" < sqls/full/v0.0.10.sql
 mysql -h "$DB_HOST" -u "$DB_USER" -p "$DB_NAME" < sqls/develop/develop.sql
 ```
@@ -261,7 +261,7 @@ docker run -d --name wxcp-server \
 根目录的 `docker-compose.yml` 可以作为编排参考，但它是本地体验环境，用于生产时要改：
 
 - MySQL 与 Redis 换成生产实例，按第 2 节手工建库。compose 里的建表脚本只在数据卷首次创建时执行，不处理升级。
-- 在管理端容器前加一层 HTTPS 终结（外层 Nginx、负载均衡或网关）。管理端容器本身只提供 HTTP。
+- 在管理端容器前加一层 HTTPS 终结（外层 Nginx、负载均衡或网关）。管理端容器本身只提供 HTTP。这层外部终结必须用覆盖写法设置 `X-Forwarded-For: $remote_addr`，不能用追加写法——管理端容器自己也会往这个头上追加一段，原因见第 6 节末尾关于 `X-Forwarded-For` 的说明。
 - 管理端容器不转发 `/inner/` 与 `/ops/`。下游业务服务与定时任务要在内网直接访问服务端容器的 8080 端口，或由外层代理按第 6 节的规则转发。
 - 服务端的 8080 端口不能对公网开放，原因见第 6 节。
 
@@ -334,6 +334,7 @@ server {
     }
 
     # 内网接口：没有鉴权，只允许内网来源
+    # 下面三段是示例网段，生产环境要收紧成下游业务服务实际所在的网段，不要照抄整段私有地址空间。
     location /inner/ {
         allow 10.0.0.0/8;
         allow 172.16.0.0/12;
@@ -354,7 +355,7 @@ server {
 
 几点说明：
 
-- **`/inner/*` 没有鉴权**，安全完全依赖网络隔离。`allow` 只写下游业务服务所在的网段。服务端监听所有网卡，所以服务端端口（默认 8080）本身也必须用防火墙或安全组挡住公网访问，否则绕过 Nginx 就能直接调用。下游也可以在内网直连服务端端口，不经过 Nginx。
+- **`/inner/*` 没有鉴权**，安全完全依赖网络隔离。`allow` 只写下游业务服务所在的网段。服务端监听所有网卡，所以服务端端口（默认 8080）本身也必须用防火墙或安全组挡住公网访问，否则绕过 Nginx 就能直接调用。下游也可以在内网直连服务端端口，不经过 Nginx。`allow`/`deny` 认的是 `$remote_addr`，要先确认这个值就是真实来源 IP：如果 Nginx 跑在 Docker 里且走了 NAT，公网客户端在 Nginx 看到的 `$remote_addr` 可能是容器网关这个私有地址，而不是客户端真实 IP，这种情况下 `allow` 私有网段会放行所有公网请求，必须先核实再上线。
 - **`/ops/*` 的安全性取决于 `OPS_TOKEN`**。它每天只该被调用一次，限速 6 次/分钟足够；定时任务出口 IP 固定的话，打开 `allow`/`deny` 两行。服务端没配 `OPS_TOKEN` 时 `/ops` 整组不注册，这里会得到 404，这是正常的。
 - **`X-Forwarded-For` 用覆盖写法**：服务端取客户端 IP 时信任 `X-Forwarded-For` 的最左一项，管理端登录失败限速按这个 IP 计。最外层的 Nginx 用 `$proxy_add_x_forwarded_for` 追加的话，客户端可以自己伪造这一项。如果 Nginx 前面还有一层你信任的负载均衡，按那一层的做法透传真实 IP。
 - **`proxy_next_upstream`**：Nginx 默认不把已经发出的 POST 请求重试到下一台。用 `.lb.conf` 摘流量时，被摘的那台返回 502，要加 `http_502 non_idempotent` 才会把 `/wx` 回调与管理端写操作转给另一台。代价是与上游连接中途出错的 POST 也可能被重发一次；`/wx` 回调有幂等保护，管理端的写操作不保证幂等。不摘流量就不必打开。
@@ -514,7 +515,7 @@ DELETE FROM callback_event WHERE received_at < NOW() - INTERVAL 90 DAY LIMIT 500
 下面三条 SQL 可以直接用于定时巡检：
 
 ```sql
--- 1) 下游不可用：授权方消息转发持续失败（微信已重推三次仍未成功）
+-- 1) 下游不可用：授权方消息处理失败（可能仍在等待微信重推）
 SELECT authorizer_appid, COUNT(*), MAX(received_at)
 FROM callback_event
 WHERE source = 2 AND process_status = 2 AND received_at > NOW() - INTERVAL 10 MINUTE
