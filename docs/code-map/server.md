@@ -140,6 +140,11 @@ ticket 每 10 分钟一推可自然补齐，**授权事件不会**。**窗口不
 |🔒| GET | /auth/me | 管理员会话 | `{username}` |
 |🔒| GET / POST | /admin-users | 管理员会话 | 管理员账号列表、新建 `{username,password}` |
 |🔒| PATCH | /admin-users/:id | 管理员会话 | 提交 `{status}` 或 `{password}`。不能停用自己或最后一个正常账号 |
+|🔒| GET / POST | /tenants | 管理员会话 | 分页以 `q` 搜索租户名或 owner 手机号，按 `status` 筛选。平台代建提交 `{name,owner_phone}`，不占自助创建额度 |
+|🔒| GET / PATCH | /tenants/:tid | 管理员会话 | 租户详情含成员、授权方和两类角色权限。修改 `{status}` 在停用和启用之间切换 |
+|🔒| GET | /accounts | 管理员会话 | 租户账号分页，`phone` 按手机号前缀筛选 |
+|🔒| PATCH | /accounts/:id | 管理员会话 | 修改 `{status}` 或 `{tenant_quota}`，`tenant_quota: null` 恢复平台默认值 |
+|🔒| GET / PUT | /platform/settings | 管理员会话 | 读取或整组更新 `{tenant_quota_default,sms_daily_limit}` |
 |🔒| GET | /authorizers | 管理员会话 | 授权方列表（摘要字段） |
 |🔒| GET | /authorizers/:appid | 管理员会话 | 授权方详情。`appid` 过 `^[A-Za-z0-9_-]{1,32}$` |
 |🔒| GET | /authorizers/:appid/funcinfo | 管理员会话 | `{appid, func_ids}`，`func_ids` 为空时给 `[]` 不给 `null` |
@@ -348,9 +353,10 @@ token 字段时，直接序列化会静默泄露。同理 `authorizers/:appid` �
 | 租户侧接口 | `internal/userapi/` | 租户登录、会话、成员、邀请、角色权限、分配和审计查询 | `api.go` 注册入口，`scope.go` 权限链，`management.go` 租户管理，`operation_log.go` 审计查询 |
 | 图形验证码 | `internal/captcha/` | 生成 base64 PNG，校验时原子消费挑战 | `Verifier`、`Challenge`、`NewImage`、`ErrInvalid` |
 | 短信验证码 | `internal/sms/` | 发送限频与额度、按场景保存和消费验证码、阿里云发送适配 | `Sender`、`NewService`、`Send`/`Verify`、`NewAliyun` |
-| 租户会话 | `internal/usersession/` | Redis 滑动会话、账号会话索引与密码版本校验，Cookie 为 `wxcp_user_session` | `NewStore`、`Create`/`Resolve`/`Destroy`/`DestroyAll`、`MatchesCredential`、`SetCookie`/`ClearCookie` |
+| 租户会话 | `internal/usersession/` | Redis 原子续期，按账号和会话版本索引，鉴权核对数据库中的状态、版本和密码绑定。Cookie 为 `wxcp_user_session` | `NewStore`、`Create`/`Resolve`/`Destroy`/`DestroyVersion`、`MatchesCredential`、`SetCookie`/`ClearCookie` |
 | 租户账号 | `internal/account/` | 按手机号管理租户侧全局账号、密码哈希、独立额度和登录记录 | `NewRepository`、`Create`/`GetByID`/`GetByPhone`/`GetOrCreateByPhone`、`UpdatePassword`/`SetStatus`/`SetTenantQuota`/`TouchLogin`/`List`、`ValidPhone`/`MaskPhone` |
 | 租户与成员 | `internal/tenant/` | 租户创建与注销、owner 转让、成员管理和角色权限 | `repository.go` 负责创建与查询、`members.go` 提供 `Delete`/`TransferOwner`/`Leave`/`SetMemberRole`/`RemoveMember` |
+| 平台租户与账号 | `internal/adminapi/platform_tenants.go`、`platform_accounts.go` | 平台代建、租户详情、状态和额度调整、全局设置 | `registerTenantOperations`，平台租户查询用 `tenant.Repository.List` |
 | 租户邀请 | `internal/tenant/invitations.go` | 查待办邀请、发出或撤回邀请、按手机号加入租户 | `ListInvitations`/`ListPendingInvitations`、`Invite`/`RevokeInvitation`/`RespondInvitation` |
 | 授权方分配 | `internal/tenant/assignments.go` | 查询 user 的授权方分配并整组替换 | `ListMemberAuthorizers`/`ReplaceMemberAuthorizers`/`HasMemberAuthorizer` |
 | 租户权限清单 | `internal/tenantperm/perm.go` | owner、admin、user 角色与 15 个可配置权限点，校验角色授予上限 | `Role`、`Key`、`ParseRole`、`Catalog`/`Lookup`/`Grantable`/`Defaults`/`Normalize` |
@@ -521,7 +527,7 @@ AppId 校验用**解密后**返回的 appid，而非外层未签名信封里的 
 | `mp_version` | `internal/mpversion/repository.go` | 小程序版本流水。一行 = 一次 commit 产生的版本尝试，`stage` 随流程推进。**体验版必须本地记账**：微信有 `POST /wxa/commit` 却**没有**把体验版信息查回来的接口。**刻意不加 `(appid,user_version)` 唯一键**——微信允许用同一版本号反复 commit 覆盖体验版。索引用 `created_at` 而非设计稿写的 `id`（Redis INCR 不保证单调）。`committed` + `audit_id≠0` 表示**审核被撤回后退回体验版**，没有第七个 stage |
 | `token_audit` | `internal/tokenaudit/repository.go` | 令牌申请审计流水。**append-only、无唯一键、不参与幂等**，因此「先查后写」那条禁令在这里没有适用场景。**绝不落 token 值本身**——与 `callback_event.payload` 的差异要分清：那张表有意存明文是为了支撑**重放**，审计没有重放需求，存了就是纯增加泄露面。`target_appid` 一列通吃两类令牌（服务商令牌填服务商自身 appid），靠 `token_kind` 区分归属，于是「按账号查」不必 union。**刻意不给 `caller` 建索引**：写多读少的表，每条二级索引都摊在每次 INSERT 上，而 caller 基数极低、选择性差。`Prune` 是唯一的删除入口，分批 `DELETE ... LIMIT` 避免大事务锁表（**全仓第二处允许用 `RowsAffected` 的地方**：DELETE 的已变更行数就是已删行数，不存在「已匹配 vs 已变更」的歧义） |
 | `admin_user` | `internal/adminuser/repository.go` | 管理端运维账号，bcrypt cost 12。`status` 默认正常，改密或变更状态时递增 `session_version`，旧会话随即失效 |
-| `account` | `internal/account/repository.go` | 租户全局账号。手机号唯一，`tenant_quota` 为 NULL 时使用平台默认值 |
+| `account` | `internal/account/repository.go` | 租户全局账号。手机号唯一，`tenant_quota` 为 NULL 时使用平台默认值。状态变化时递增 `session_version` |
 | `tenant` | `internal/tenant/repository.go` | 租户、owner 与创建者。自助创建占额度，注销释放额度 |
 | `tenant_member` | `internal/tenant/repository.go` | 账号与租户间的成员关系，记录 owner、admin、user 角色 |
 | `tenant_role_permission` | `internal/tenant/repository.go` | 每租户一份 admin 和 user 的角色配置，一行一个权限点 |

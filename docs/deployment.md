@@ -206,7 +206,7 @@ bash scripts/deploy.sh
 
 迁移使用本次下发的 `.env`，配置沿用场景下使用首台机已有的 `.env`，再按服务启动顺序加载首台机的 `.env.host`。滚动部署的实例须共用同一个数据库。SQL 失败会中止部署，已成功的 MySQL DDL 可能保留。排除错误后可重跑同一个 tag。`.lb.conf` 随配置目录按需同步。
 
-首次发布平台管理员会话版本时，先执行新增的 `admin_user.session_version` DDL。升级期间将 `/api/admin/v1` 只路由到已升级实例。共用 upstream 且无法单独切换后台路由时，暂停后台 API，等全部服务端实例升级后恢复。管理端在完成切换后统一校验会话版本，停用和改密可使旧会话失效。
+首次发布多租户会话版本时，先执行新增 `admin_user.session_version` 和 `account.session_version` 的 DDL。升级期间将 `/api/admin/v1` 和 `/api/v1` 路由到已升级实例。共用 upstream 且无法单独切换时，暂停这两组 API，等全部服务端实例升级后恢复。切换后统一校验会话版本，停用或改密会使旧会话失效。
 
 ### 4.5 发布时摘流量（可选）
 
