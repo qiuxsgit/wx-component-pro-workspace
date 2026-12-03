@@ -255,6 +255,25 @@ token 字段时，直接序列化会静默泄露。同理 `authorizers/:appid` �
 | 🔒 | GET | /auth/me | `internal/userapi/auth.go` | 当前账号及密码设置状态 |
 | 🔒 | GET | /tenants | `internal/userapi/tenants.go` | 当前账号的租户成员关系 |
 | 🔒 | POST | /tenants | `internal/userapi/tenants.go` | 按平台默认额度或账号覆盖值自助建租户 |
+| 🔒 | GET | /invitations | `internal/userapi/management.go` | 查当前账号待办邀请 |
+| 🔒 | POST | /invitations/:id/accept、/invitations/:id/decline | `internal/userapi/management.go` | 接受或拒绝发给当前账号的邀请 |
+
+### 租户管理（再加前缀 `/tenants/:tid`）
+
+`internal/userapi/scope.go` 的 `reg` 统一注册权限和审计，按账号、租户、成员、状态、授权方归属与分配的顺序检查，再判定操作权限。
+
+| METHOD | 路径 | 文件 | 权限或职责 |
+|------|------|------|------|
+| GET / PATCH / DELETE | / | `internal/userapi/management.go` | 成员查看，`tenant.update` 改名，owner 注销 |
+| POST | /transfer、/leave | `internal/userapi/management.go` | owner 转让，成员退出 |
+| GET | /members | `internal/userapi/management.go` | 成员列表，手机号脱敏 |
+| PATCH / DELETE | /members/:account_id | `internal/userapi/management.go` | owner 改角色，`member.manage` 与目标角色共同决定能否移除 |
+| GET / POST | /invitations | `internal/userapi/management.go` | `member.manage` 查邀请、创建邀请，邀请 admin 需 owner |
+| DELETE | /invitations/:id | `internal/userapi/management.go` | `member.manage` 撤回，撤回 admin 邀请需 owner |
+| GET / PUT | /members/:account_id/authorizers | `internal/userapi/management.go` | `member.assign` 查询或覆盖 user 的授权方分配 |
+| GET | /permission-catalog | `internal/userapi/management.go` | 权限点清单 |
+| GET / PUT | /roles/:role/permissions | `internal/userapi/management.go` | 成员查看，owner 整组覆盖 |
+| GET | /oplog | `internal/userapi/operation_log.go` | `oplog.view` 查看本租户操作审计 |
 
 ## 运维接口（前缀 `/ops`，共享密钥头鉴权）
 
@@ -297,7 +316,7 @@ token 字段时，直接序列化会静默泄露。同理 `authorizers/:appid` �
 | **服务商配置** | `internal/systemconfig/` | `system_config` 单行表读写；**`system_config` 的加解密边界**（自 2026-08-17 不再是全仓唯一一处，见 `internal/dispatch`） | `NewRepository`、`NewService(store,box)`、`Load`（→ `config.ComponentConfig` + `initializedAt`）、**`Init`（首次初始化，insert-only，撞唯一键即 `ErrAlreadyInitialized`）**、`Save`（覆盖写，留给将来的改凭据端点）、`Store` 接口、`ErrNotInitialized`/`ErrAlreadyInitialized`。无 handler。**两条写路径刻意分开**：初始化时「谁先谁后」必须由 `uk_system_config_singleton` 裁决，覆盖写会让并发的两次初始化交错成「库里 A、某实例内存 B」且永不自愈 |
 | **管理员账号** | `internal/adminuser/` | `admin_user` 表 + bcrypt（cost 12） | `NewRepository`、`GetByUsername`/`Create`/`TouchLogin`/`UpdatePassword`、`HashPassword`/`VerifyPassword`、`MinPasswordLen`/`MaxPasswordLen`（**6–72，数的是字节：一个汉字 3 字节**；下限是防手滑兜底，上限是 bcrypt 硬约束）、`ErrNotFound`/`ErrUserExists`/`ErrPasswordTooShort`/`ErrPasswordTooLong`/`ErrBadCredentials`。无 handler/service |
 | **管理端会话** | `internal/adminsession/` | 缓存存储的会话 + Cookie 鉴权中间件 | `NewStore(mc,prefix,ttl)`、`Create`/`Resolve`（滑动续期）/`Destroy`、`SetCookie`/`ClearCookie`、`Require(store,cookieName)`、`Subject(c)`、`CookieAdmin`/`CookieSetup`、`TTLAdmin`(7d)/`TTLSetup`(15m) |
-| 租户侧接口 | `internal/userapi/` | 租户侧登录、会话认证、自助建租户与成员关系列表 | `New(Deps)`/`Register`、`AccountStore`/`TenantStore`/`SettingStore`/`SMSCodes` |
+| 租户侧接口 | `internal/userapi/` | 租户登录、会话、成员、邀请、角色权限、分配和审计查询 | `api.go` 注册入口，`scope.go` 权限链，`management.go` 租户管理，`operation_log.go` 审计查询 |
 | 图形验证码 | `internal/captcha/` | 生成 base64 PNG，校验时原子消费挑战 | `Verifier`、`Challenge`、`NewImage`、`ErrInvalid` |
 | 短信验证码 | `internal/sms/` | 发送限频与额度、按场景保存和消费验证码、阿里云发送适配 | `Sender`、`NewService`、`Send`/`Verify`、`NewAliyun` |
 | 租户会话 | `internal/usersession/` | Redis 滑动会话、账号会话索引与密码版本校验，Cookie 为 `wxcp_user_session` | `NewStore`、`Create`/`Resolve`/`Destroy`/`DestroyAll`、`MatchesCredential`、`SetCookie`/`ClearCookie` |
