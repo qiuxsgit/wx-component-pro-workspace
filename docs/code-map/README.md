@@ -32,6 +32,7 @@
 |------|------|
 | `docker-compose.yml` / `.env.example` | 一键体验环境：MySQL 8 + Redis + 三个子模块的镜像。admin `127.0.0.1:8081`、public `127.0.0.1:8082`、server 只在 `127.0.0.1:8080`。`CONFIG_ENCRYPTION_KEY` 缺失时 compose 直接报错 |
 | `scripts/docker/mysql-init.sh` | 首次建库时执行 `sqls/full/` 下版本号最大的完整脚本，再执行 `sqls/develop/develop.sql`；数据卷已有数据时不再跑 |
+| `scripts/server-release.sh` | 服务端发版命令。默认预览，`--execute` 按本版归档 SQL、创建并推送注解 tag，再同步父仓指针 |
 | `.mcp.json.example` | MCP 配置示例；复制为 `.mcp.json`（已 gitignore）后按需修改 |
 | `README.md` / `CONTRIBUTING.md` / `SECURITY.md` / `CODE_OF_CONDUCT.md` | 开源入口与社区文件 |
 | `docs/deployment.md` / `docs/wechat-platform-setup.md` / `docs/integration.md` | 面向使用者：生产部署、微信开放平台配置、下游接入（`/inner` 契约与事件下推） |

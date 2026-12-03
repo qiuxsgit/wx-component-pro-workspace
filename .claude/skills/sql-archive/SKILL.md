@@ -1,6 +1,6 @@
 ---
 name: sql-archive
-description: 把 wx-component-pro 服务端开发期累积的 DDL 冻结成一份带版本号的归档脚本。流程只有 SQL：`sqls/develop/develop.sql` → `sqls/release/v<版本>.sql`，同时生成 `sqls/full/v<版本>.sql`（上一版完整脚本 + 本版增量，新装用），develop.sql 重置为占位，提交并推送子模块与父仓指针。**不碰代码、不合并分支、不打 tag**——本仓库固定发 master 的 HEAD。版本号从 `sqls/release/` 下已有文件名推导（patch 升到下一个 10 的倍数），首次归档需传 `--version`。当用户提到"归档 sql""冻结 sql""sql 归档""整理 sql""develop.sql 太长了""分不清哪些 sql 要执行""sql 分版本"时使用本技能。不用于发布部署，也不用于升级依赖版本。
+description: 单独归档 wx-component-pro 服务端的 DDL，生成版本增量和完整 schema。用于明确只归档 SQL 的请求。正式发版使用工作区的 `scripts/server-release.sh`，由发版命令传入版本并复用归档逻辑。
 ---
 
 # SQL Archive（wx-component-pro 服务端 DDL 归档）
@@ -15,8 +15,7 @@ description: 把 wx-component-pro 服务端开发期累积的 DDL 冻结成一�
 ## 适用与边界
 
 - **只针对** `wx-component-pro-server` 的 `sqls/` 目录。
-- **只动 SQL**：不合并分支、不打 tag、不改任何代码、不部署。
-  本仓库固定发 master 的 HEAD（Jenkinsfile 已无 `RELEASE_TAG` 参数），归档与发布是两件独立的事。
+- 本技能只处理 SQL 归档。正式发版运行 `bash scripts/server-release.sh`，它会按发布版本完成归档后创建 tag。
 - 不处理管理端前端 `wx-component-pro-admin`（它没有 DDL）。
 
 ### [重要] 归档 ≠ 已上线
@@ -29,7 +28,7 @@ description: 把 wx-component-pro 服务端开发期累积的 DDL 冻结成一�
 
 | 项 | 约定 |
 |----|------|
-| 版本号来源 | `sqls/release/` 下已有的 `v<X.Y.Z>.sql` **文件名**，**不是 git tag**（本仓库不打 tag）。取最大的那个，patch 升到严格大于它的下一个 10 的倍数：`0.0.10 → 0.0.20`、`0.0.23 → 0.0.30` |
+| 版本号来源 | 单独归档时，从 `sqls/release/` 下最大的版本号推导，patch 升到下一个 10 的倍数。随发版归档时，发版命令传入版本 |
 | 首次归档 | `release/` 为空时须传 `--version X.Y.Z` |
 | 预留号段 | `X1`~`X9` 留给热修时的临时归档，不占用下一个正式号 |
 | 开发期文件 | `sqls/develop/develop.sql`——**只放上次归档之后新增的 DDL**，对存量库整份跑即可 |

@@ -466,6 +466,7 @@ DDL 三个目录：`sqls/develop/develop.sql`（未归档增量，新 DDL 只追
 |------|------|------|
 | 配置 | `internal/config/` | `Load()` 读全部 env，读之前先由 `dotenv.go` 的 `loadDotEnv()` 把 `.env` 补进环境（`ENV_FILE` → 可执行文件上一级 → 当前目录，**已有环境变量优先**，坏行报错并只报行号不回显内容）。**服务商四件套不在这里**——只校验 `DB_NAME` 与 `CONFIG_ENCRYPTION_KEY`（必填、hex、64 字符，启动期就校验，否则故障点离病根很远）。`ComponentConfig` 类型仍在本包，但值来自 `system_config`。`DispatchConfig.Timeout` 来自 **`DISPATCH_TIMEOUT_MS`**（默认 3500，**须在 1..5000，越界启动失败**——微信只给 5 秒，配到那之后每条回调都白等一场）。**`AuditConfig`**（`TOKEN_AUDIT_ENABLED`/`_QUEUE_SIZE`(256..65536)/`_BATCH_SIZE`(1..1000 且 ≤ QUEUE_SIZE)/`_FLUSH_MS`(100..10000)，**越界启动失败**——把 QUEUE_SIZE 打错成 40 时兜底会让它安静地跑着并大量丢记录）与 **`OpsConfig`**（`OPS_TOKEN`，**留空即 `/ops` 整组不注册**）。`NewLogger()` slog + lumberjack 轮转，文件不可写时告警回退 stdout |
 | 数据库 | `internal/database/` | `Open()` 连接池 + 5s ping；`IsDuplicateKey(err, indexName)` **必须比对索引名**（1062 不区分 PRIMARY 与业务键） |
+| 发布 SQL | `internal/sqlscript/` | `Split` 切分 SQL，`Execute` 用同一 MySQL 会话持锁并逐条执行。只跳过单次新增列或索引的对应重复错误。 |
 | 缓存 | `internal/cache/` | `Cache` 接口（Get/Set/Del/SetNX/ReleaseLock/Incr/Ping）+ Local/Redis 实现 + `New(ctx, cfg)` 工厂（**启动期 Ping 探测**，配错即启动失败）。锁释放用 Lua 保证原子 |
 | 响应助手 | `internal/httpx/envelope.go`、`subcode.go`、`inner.go` | 标准信封入口 `OK`/`Created`/`NoData`/`ErrorL`/`ErrorS`/`Fail`。通用错误子码由 `code*100` 计算，具体子码集中在 `subcode.go`。`InnerOK`/`InnerFail` 写兼容信封，并在 Gin 上下文设置 `InnerCodeKey`/`InnerMsgKey` 供令牌审计读取 |
 | 集成测试库 | `internal/testdb/testdb.go` | `Open` 读取 `WXC_TEST_DSN` 并锁住共享测试库，`IDGen` 为测试构造本地取号器，`Exec` 执行造数与清理 |
@@ -481,7 +482,7 @@ DDL 三个目录：`sqls/develop/develop.sql`（未归档增量，新 DDL 只追
 | 二进制 | 目录 | 说明 |
 |--------|------|------|
 | `server` | `cmd/server/` | HTTP 服务。装配顺序：config → logger → DB → cache → idgen → secretbox → systemconfig → **tokenaudit（`newTokenAuditRecorder`）** → `bootstrap.New` → `setup.Prepare` → innerapi → adminapi → **opsapi（`newOpsAPI`，未配 `OPS_TOKEN` 返 nil）** → router。**凭据相关的组件不在 main 里构造**，全部收在 `bootstrap.build`。含 SIGINT/SIGTERM 优雅关闭；**审计 recorder 的 `Close` 排在 `srv.Shutdown` 返回之后**并复用同一个 10 秒预算——那时才没有请求还在往队列里写，drain 才收得干净 |
-| `admin-cli` | `cmd/admin-cli/` | 运维 CLI。所有一次性脚本进这里，禁止新建独立二进制。**服务商凭据从 `system_config` 读出并解密**（与 server 同一条路径）；未初始化时直接退出并提示先走 `/setup`——CLI 没有初始化向导，装配不出任何要打微信的东西 |
+| `admin-cli` | `cmd/admin-cli/` | 运维 CLI。`sync-authorizers` 从 `system_config` 读服务商凭据，需要完成 `/setup`。`execute-sql` 只装配数据库配置。 |
 
 **[重要] `setup.Prepare` 只在「已初始化但装配失败」时让进程启动失败**（典型原因：`CONFIG_ENCRYPTION_KEY`
 被换过，`system_config` 里的密文解不开）。**不能静默降级成未初始化**——那会诱使运维重走 `/setup`，
@@ -493,6 +494,7 @@ DDL 三个目录：`sqls/develop/develop.sql`（未归档增量，新 DDL 只追
 
 | 子命令 | 作用 | 关键限制 |
 |--------|------|---------|
+| `execute-sql --file PATH [--count]` | 执行指定的发布 SQL，记录操作、行号和 MySQL 错误码 | 复用服务的数据库配置。`--count` 仅统计语句数。 |
 | `sync-authorizers [--dry-run]` | 拉微信侧全量 appid 与本地对账 | **[重要] 能发现"微信有本地无"，但补不回凭据**——`api_get_authorizer_list` 只返回 appid 不返回 `refresh_token`。分页三条终止条件：不足一页 / 返回 0 条 / `maxPages` 安全阀（**耗尽时返回 `nil` 报错，不返回部分结果**，否则对账结论会错得离谱却看不出来） |
 
 **[重要] 对账的"本地有没有"以凭据为判据，不是以账号信息行为判据**（设计 §8）：
@@ -515,8 +517,8 @@ DDL 三个目录：`sqls/develop/develop.sql`（未归档增量，新 DDL 只追
 
 | 文件 | 职责 |
 |------|------|
-| CI 部署流水线 | 支持单独只跑 admin-cli（对应 `ONLY_ADMIN`）。配置下发可选从配置中心拉取已发布的最新 `.env` 到工作区外临时目录，构建结束即删；也可以手工指定 `wxc_env_file`。流水线本身不进这个仓库，由各自的部署环境维护 |
-| `scripts/deploy.sh` | 入口：`check_env_file` / `check_config_dir`（构建前查配置含主密钥）→ 构建 server + admin-cli → `deploy_all` |
+| CI 部署流水线 | 检出 `RELEASE_TAG` 指定的注解 tag，配置下发到构建临时目录。`ONLY_ADMIN` 只部署 CLI。流水线由部署环境维护。 |
+| `scripts/deploy.sh` | 校验 `wxc_tag` 指向 `HEAD` → 校验配置 → 构建 server 与 admin-cli → `deploy_release_sql` → `deploy_all`。增量取自该 tag，在首台机执行成功后再部署。 |
 | `scripts/deploy-lib.sh` | `stamp_version` / `build_*` / `parse_hosts` / `deploy_to_host` / `deploy_all`；**`sync_env_file`**：重启前 rsync `.env`（0600）；**`sync_config_dir`**：`wxc_config_dir`（与 `wxc_env_file` 二选一）的顶层文件逐个 rsync 到部署目录（0600，不 `--delete`），`check_config_dir` 构建前校验（只收普通文件、须含 `.env`、拒绝保留名与 `.env.host`）；两者共用 **`guard_master_key`**：**目标机已有主密钥且不同则拒绝覆盖**（比 sha256，`wxc_allow_key_change=1` 放行）；成功后写 `.deployed-rev` 与 `.deployed-config-version` |
 | `scripts/server.sh` | 目标机控制脚本（start/stop/restart/status）。启动前 source `.env` 再 source **`.env.host`**（本机专属，如 `GOMEMLIMIT`，部署从不碰）。发布摘流量**可选**，只读本机 **`.lb.conf`**（`LB_CONF_FILE` 可覆盖；不存在即不摘）。未初始化时提示去 `LOG_FILE`（未配则 nohup 日志）grep 初始 token |
 | `Dockerfile` / `.dockerignore` | 多阶段构建：`/app/bin/server`（ENTRYPOINT）+ `/app/bin/admin-cli`，非 root，日志走 stdout，数据卷 `/app/data`（初始 token 落这里），`HEALTHCHECK` 探 `/health`。工作区根 `docker-compose.yml` 用它起体验环境 |

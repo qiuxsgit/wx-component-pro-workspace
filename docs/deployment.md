@@ -36,7 +36,7 @@
 | `sqls/release/v<版本>.sql` | 该版本相对上一版的增量，**升级**用。已冻结，不再修改 |
 | `sqls/develop/develop.sql` | 上次归档之后新增、还没归档的 DDL |
 
-部署脚本与服务端都**不会**执行 DDL，建库和升级由人在目标库上完成。
+新装时先建库。按 tag 发布时，部署脚本在启动新版服务前用 `admin-cli` 执行本版增量。
 
 ### 2.1 新装
 
@@ -59,10 +59,7 @@ mysql -h "$DB_HOST" -u "$DB_USER" -p "$DB_NAME" < sqls/develop/develop.sql
 3. 执行 `sqls/develop/develop.sql` 中还没执行过的语句。
 4. 先执行 DDL，再部署新版本的服务端。DDL 只做向后兼容的改动（加表、加带默认值的列），旧代码在新 schema 上照常运行。
 
-两个容易出错的地方：
-
-- **执行过的 `develop.sql` 会被归档进下一个 `release/` 文件。** 例如新装时跑过的 `develop.sql`，下次归档后会出现在 `release/v<下一版>.sql` 里。升级到那一版时要跳过已执行的部分，否则对已存在的表再跑 `CREATE TABLE` 会报错。
-- **归档不等于已上线。** 某个版本出现在 `release/` 里，只说明它被冻结了，不代表任何库执行过它。每次升级前都要确认目标库的实际状态。
+首次切到自动发布或跨过版本升级时，先按版本顺序补齐目标库缺少的历史增量。仍在开发的 DDL 要设计成可重跑，便于安装后按 tag 发布或在失败后重跑同一版。
 
 ## 3. 配置
 
@@ -198,6 +195,7 @@ bash scripts/deploy.sh
 |------|------|
 | `wxc_server_host` | **必填**。ssh 目标，逗号分隔，如 `root@web1,root@web2` |
 | `wxc_deploy_path` | **必填**。目标机上的部署目录绝对路径 |
+| `wxc_tag` | 已检出的 `vX.Y.Z-YYYYMMDD` 注解 tag。若 tag 含对应版本的增量文件，在首台目标机执行一次再进行滚动部署。手工执行且省略 tag 时，按 2.2 节处理 DDL |
 | `wxc_env_file` | 可选。构建机上一份准备好的 `.env`，重启前同步到每台的 `$APP_DIR/.env`（权限 0600）。不给则沿用目标机现有的 `.env` |
 | `wxc_config_dir` | 可选，与 `wxc_env_file` 二选一。构建机上的一个配置目录（如 `.env` 加 `.lb.conf`），重启前把顶层文件逐个同步到每台的 `$APP_DIR/`（权限 0600），**不删**目标机上目录里没有的文件。目录必须含 `.env`（且有 `CONFIG_ENCRYPTION_KEY`），只收普通文件，拒绝子目录、符号链接，以及 `bin` `scripts` `logs` `run` `data` `.env.host` `.deployed-*` 这些部署自己管的名字。构建前就校验 |
 | `wxc_config_version` | 可选。配置的版本标识（任意字符串，如 `v3`），下发成功后写进 `.deployed-config-version`，只作记录 |
@@ -206,7 +204,7 @@ bash scripts/deploy.sh
 | `GOOS` / `GOARCH` | 交叉编译目标，默认 `linux` / `amd64` |
 | `SSH_OPTS` | 附加 ssh 参数，默认 `-o BatchMode=yes` |
 
-`deploy.sh` 从不碰 `.env.host`；`.lb.conf` 只在 `wxc_config_dir` 里带了它时才会被覆盖。它也不执行任何 DDL。
+迁移使用本次下发的 `.env`，配置沿用场景下使用首台机已有的 `.env`，再按服务启动顺序加载首台机的 `.env.host`。滚动部署的实例须共用同一个数据库。SQL 失败会中止部署，已成功的 MySQL DDL 可能保留。排除错误后可重跑同一个 tag。`.lb.conf` 随配置目录按需同步。
 
 ### 4.5 发布时摘流量（可选）
 
@@ -540,7 +538,7 @@ WHERE process_status = 0 AND received_at < NOW() - INTERVAL 5 MINUTE;
 
 ### 8.6 发布新版本
 
-1. 拉取新代码：`git pull`，再 `git submodule update --init`。
-2. 按 2.2 节对比并执行新增的 DDL。
-3. 重新部署服务端（`deploy.sh` 或手工替换二进制后 `server.sh restart`），再发布管理端与公开站的静态文件。
-4. 每台执行 `server.sh status`，确认健康且「已初始化」。
+1. 在父仓执行 `bash scripts/server-release.sh` 查看计划。首发显式传 `--version X.Y.Z`，本仓 `v0.0.10` 已作为历史基线，例如可从 `--version 0.0.20` 开始。
+2. 加 `--execute` 后，命令归档本次待发布 SQL，创建并推送注解 tag，再同步父仓指针。纯代码版也打 tag。
+3. 在 Jenkins 构建参数中填写输出的 `RELEASE_TAG`。流水线使用本版 `admin-cli` 执行对应增量，再部署服务。`ONLY_ADMIN` 从指定 tag 只部署 CLI。手工部署或首次补历史增量见 2.2 节。
+4. 每台执行 `server.sh status`，确认健康且「已初始化」，再发布管理端与公开站的静态文件。

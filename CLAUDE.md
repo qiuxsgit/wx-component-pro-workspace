@@ -67,10 +67,10 @@ Redis key 前缀 `wxcp:`（含主键计数器 `wxcp:idseq:<表>`）、会话 Coo
 改的原因是实际提交早已落在 `master` 上，而 `.gitmodules` 还写着 `develop`——
 两者不一致时 `git submodule update --remote` 会把子模块**回退**到落后的 `develop`。
 远端 `develop` 分支**仍然存在但已停滞**（pro 各仓的 `develop` 停在 Gitee 建仓时的 Initial commit）。
-**单分支模式已于 2026-09-13 定案**：不再合并分支、不打 tag，流水线固定发 master 的 HEAD
-（部署流水线已去掉 `RELEASE_TAG` 参数）。原先那个既冻结 SQL
-又合并打 tag 的 `/server-release` 技能已按此收窄并改名为 **`/sql-archive`**——只归档 SQL，
-不碰代码。远端 `develop` 就让它停在那儿，不要再往上合。
+**服务端正式发布**：在 `master` 上运行 `bash scripts/server-release.sh` 查看计划，确认后加
+`--execute`。发版命令归档本版 SQL、创建并推送 `vX.Y.Z-YYYYMMDD` 注解 tag。
+Jenkins 通过 `RELEASE_TAG` 检出指定版本，构建后先执行本版增量 SQL，再部署服务。
+远端 `develop` 继续保留在原处。
 
 ```bash
 git config submodule.recurse true

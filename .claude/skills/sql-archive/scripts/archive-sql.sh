@@ -9,10 +9,9 @@
 #   archive-sql.sh --no-push             # 只提交不推送
 #
 # 约定（见 SKILL.md）：
-#   - 本脚本**只管 SQL**。不合并分支、不打 tag、不碰任何代码 ——
-#     本仓库固定发 master 的 HEAD，不按 tag 发布（Jenkinsfile 已无 RELEASE_TAG 参数）。
-#   - 版本号源 = sqls/release/ 下已有的 v<X.Y.Z>.sql 文件名，**不是 git tag**
-#     （本仓库不打 tag）。patch 升到严格大于当前值的下一个 10 的倍数：
+#   - 本脚本只负责 SQL 归档。正式发版由 scripts/server-release.sh 带版本调用。
+#   - 单独归档时从 sqls/release/ 下已有的 v<X.Y.Z>.sql 文件名推导。
+#     patch 升到严格大于当前值的下一个 10 的倍数：
 #     0.0.10 -> 0.0.20、0.0.23 -> 0.0.30。预留 X1..X9 给热修时的临时归档。
 #   - 开发期 DDL 唯一累积文件：sqls/develop/develop.sql。归档后它被重置为占位，
 #     继续承载下一轮。同时生成 sqls/full/v<版本>.sql = 上一版完整脚本 + 本版增量。
@@ -60,7 +59,7 @@ REPO_NAME=$(basename "$REPO")
 DEV_SQL="sqls/develop/develop.sql"
 
 # --- 解析本次归档版本号 ------------------------------------------------------
-# 版本号从 sqls/release/ 已有文件名推导，**不读 git tag**：本仓库不打 tag。
+# 已有归档决定 full 脚本的基线，发布命令通过 --version 指定本次版本。
 LAST_VER=""
 if [ -d "$REPO/sqls/release" ]; then
   LAST_VER=$(ls -1 "$REPO/sqls/release" 2>/dev/null \
@@ -109,9 +108,26 @@ DIRTY_SQL=$(git -C "$REPO" status --porcelain -- sqls | head -20 || true)
 [ -z "$DIRTY_SQL" ] || errs+=("sqls/ 下有未提交改动，先提交或 stash：
 $(printf '%s' "$DIRTY_SQL" | sed 's/^/      /')")
 
-# develop.sql 里有没有真正要归档的东西
+# 跳过空语句和普通注释，即使块注释与第一条 SQL 写在同一行。
 HAS_DDL=0
-if [ -f "$REPO/$DEV_SQL" ] && grep -qiE '^[[:space:]]*(CREATE|ALTER|DROP|INSERT|UPDATE|DELETE|RENAME|TRUNCATE)\b' "$REPO/$DEV_SQL"; then
+if [ -f "$REPO/$DEV_SQL" ] && awk '
+  {
+    while (1) {
+      if (block) {
+        end = index($0, "*/")
+        if (!end) break
+        $0 = substr($0, end + 2)
+        block = 0
+      }
+      sub(/^[[:space:];]+/, "")
+      if ($0 == "" || $0 ~ /^(--([[:space:]]|$)|#)/) break
+      if ($0 !~ /^\/\*/ || $0 ~ /^\/\*[!+]/) { found = 1; exit }
+      $0 = substr($0, 3)
+      block = 1
+    }
+  }
+  END { exit !(found || block) }
+' "$REPO/$DEV_SQL"; then
   HAS_DDL=1
 fi
 
@@ -214,7 +230,7 @@ echo ">> [2/4] 提交（只 add sqls/）"
 git -C "$REPO" add "$REL_SQL" "$FULL_SQL" "$DEV_SQL"
 git -C "$REPO" commit -m "chore(sqls): 冻结 develop.sql 为 release/v$VER.sql
 
-$STMT_COUNT 条表级语句固化为已发布脚本，develop.sql 重置为占位承载下一轮。同时生成完整版 full/v$VER.sql。"
+$STMT_COUNT 条表级语句固化为已发布脚本，develop.sql 重置为占位承载下一轮。同时生成完整版 full/v$VER.sql。" --only -- "$REL_SQL" "$FULL_SQL" "$DEV_SQL"
 
 if [ "$NO_PUSH" -eq 1 ]; then
   echo ">> [3/4] 跳过推送（--no-push）"
