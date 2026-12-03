@@ -27,7 +27,7 @@ pro 版从「单服务商、单运维账号」改为面向多租户：华翠仍�
 | 代码模板 | 本地记录可见性：通用（所有租户可见）或专用（只对分配的租户可见）；微信侧新出现的模板默认专用、不分配 |
 | `/inner` | 从 pro 中整组删除，**作为独立任务**，不在本设计的实施范围内。租户 API 密钥不做 |
 | 隔离方式 | 在 API 层统一校验租户、归属、分配和权限，业务层 service 不感知租户（方案一） |
-| 信封 | 沿用现有标准信封（`code:200`、HTTP 语义码、HTTP 状态恒 200），`/api/v1` 与 `/api/admin/v1` 一致，不改动现有接口 |
+| 信封 | 沿用现有标准信封（`code:200`、HTTP 语义码、HTTP 状态恒 200）。错误信封新增可选字段 `subCode`（5 位，前三位等于 `code`）区分具体业务原因；没有子码时不输出，现有接口响应不变 |
 
 ## 范围
 
@@ -120,12 +120,12 @@ pro 尚未初始化、库里没有业务数据，本次不涉及存量数据迁�
 
 一次租户请求按顺序检查，任何一步不通过即返回，不继续往下：
 
-1. 已登录且账号未停用 → 否则 `401`。
-2. `:tid` 对应的租户存在且未注销，当前账号是其成员 → 否则 `404`（不区分「租户不存在」和「你不是成员」）。
-3. 租户未停用 → 否则 `403`。
-4. 授权方级接口：`:appid` 的 `authorizer.tenant_id` 等于 `:tid` → 否则 `404`。
-5. 授权方级接口且角色是 user：`member_authorizer` 里有这条分配 → 否则 `404`。未分配的授权方对 user 来说等同于不存在。
-6. 接口声明的权限：owner 直接通过；`owner` 专属接口对非 owner 返回 `403`；可配置权限点查 `tenant_role_permission` → 否则 `403`。
+1. 已登录且账号未停用 → 否则 `40101`。
+2. `:tid` 对应的租户存在且未注销，当前账号是其成员 → 否则 `40401`（不区分「租户不存在」和「你不是成员」）。
+3. 租户未停用 → 否则 `40302`。
+4. 授权方级接口：`:appid` 的 `authorizer.tenant_id` 等于 `:tid` → 否则 `40401`。
+5. 授权方级接口且角色是 user：`member_authorizer` 里有这条分配 → 否则 `40401`。未分配的授权方对 user 来说等同于不存在。
+6. 接口声明的权限：owner 直接通过；`owner` 专属接口对非 owner 返回 `40301`；可配置权限点查 `tenant_role_permission` → 否则 `40301`。
 
 **每次请求都查库**，第一版不加缓存。移除成员、改权限、停用租户、迁移归属都在下一次请求时生效。
 
@@ -134,7 +134,7 @@ pro 尚未初始化、库里没有业务数据，本次不涉及存量数据迁�
 `PUT /tenants/:tid/roles/:role/permissions` 只有 owner 能调，body `{permissions: [...]}` 整组覆盖。服务端校验：
 
 - `role` 只能是 `admin` 或 `user`。
-- 每个 key 必须在清单里，且授予上限允许授给这个角色；任何一项不合法则整个请求返回 `400`，不做部分保存。
+- 每个 key 必须在清单里，且授予上限允许授给这个角色；任何一项不合法则整个请求返回 `40004`，不做部分保存。
 - 在一个事务里删除该角色的旧行并插入新行。
 
 ### 2.6 成员与角色的约束
@@ -146,21 +146,51 @@ pro 尚未初始化、库里没有业务数据，本次不涉及存量数据迁�
 
 ## 3. 信封
 
-**沿用现有标准信封，不做任何改动。** 新的 `/api/v1` 与 `/api/admin/v1` 用同一套 `internal/httpx` 助手：成功 `{code:200,data}`，创建 `{code:201,data}`，失败 `{code:<HTTP 语义码>,message,requestId}`，HTTP 状态恒为 200。4xx 用 `httpx.ErrorL`，500 用 `httpx.Fail` 并传入真实 err。不新增错误码，具体原因写在 `message` 里。
+沿用现有标准信封，HTTP 状态恒为 200。**错误信封新增一个可选字段 `subCode`**，用来在同一个 `code` 下区分具体的业务原因：
 
-本设计用到的码和场景：
+```json
+{"code":403,"subCode":40302,"message":"租户已停用","requestId":"..."}
+```
 
-| code | 场景 |
-|------|------|
-| `400` | 参数错误；图形验证码或短信验证码错误、已过期；授权链接 state 无效或已过期；保存角色权限时有超出授予上限的权限点；分配的 appid 不属于本租户 |
-| `401` | 未登录或会话已过期；手机号或密码错误（未注册、没设过密码也返回这个） |
-| `403` | 没有权限；租户已停用；账号已停用；系统尚未初始化（与管理端现有写法一致） |
-| `404` | 资源不存在。**其他租户的租户 ID、appid、流水 ID，以及 user 未被分配的授权方，一律返回 `404`**，不让人借此探测别人的数据。对本租户不可见的模板也返回 `404` |
-| `409` | 状态冲突：达到可创建租户数上限；名下仍有授权方不能注销；owner 不能退出；邀请已过期或已处理；该手机号已是成员或已有待处理邀请；授权方已被其他租户管理；不能停用自己或最后一个平台账号；以及现有的「没有可提审的体验版」等 |
-| `429` | 请求过于频繁：图形验证码限频、短信发送冷却与各级上限、今日全平台短信额度已用完、密码错误次数过多被锁定 |
-| `500` | 服务内部错误 |
+- `subCode` 是 5 位整数，**前三位等于 `code`**，后两位是序号，如 `40301`、`40302`。
+- 新增助手 `httpx.ErrorS(c, subCode, message)`，`code` 由 `subCode / 100` 推出，调用方只传一个数，结构上不会写出前后不一致的一对。
+- 没有子码的错误照旧用 `httpx.ErrorL`，`subCode` 字段不输出（`omitempty`）。**现有接口的响应一个字节都不变**，属于向后兼容的加字段。成功响应不带 `subCode`。
+- 子码常量集中定义在 `internal/httpx/subcode.go`，一个码只有一处定义，避免两个包各自占用同一个号。业务代码不写裸数字。
+- 前端判断时先看 `code` 做大类处理（如 `401` 跳登录），需要区分时再看 `subCode`。
 
-微信接口返回错误时沿用 `adminapi/mp.go` 的 `mpFail` 和 `tokens.go` 的 `tokenFailStatus`：`400` 并在 `message` 里带 `errcode` 和 `errmsg`；ticket 未就绪、缺 `refresh_token` 是 `409`。这两个函数现在是 `adminapi` 包内私有的，实施时把它们挪到一个 `adminapi` 和 `userapi` 都能引用的小包里，两边共用，不另写一套。
+### 3.1 子码表
+
+| subCode | 含义 |
+|---------|------|
+| `40001` | 图形验证码错误或已过期 |
+| `40002` | 短信验证码错误或已过期 |
+| `40003` | 授权链接已失效，请重新发起授权（state 无效、过期或不属于本租户） |
+| `40004` | 权限点超出该角色的授予上限 |
+| `40101` | 未登录或会话已过期 |
+| `40102` | 手机号或密码错误（未注册、没设过密码也返回这个） |
+| `40301` | 没有权限 |
+| `40302` | 租户已停用 |
+| `40303` | 账号已停用 |
+| `40304` | 系统尚未初始化 |
+| `40401` | 资源不存在。**其他租户的租户 ID、appid、流水 ID，user 未被分配的授权方，对本租户不可见的模板，一律返回这个码**，不让人借此探测别人的数据 |
+| `40901` | 已达到可创建租户数上限 |
+| `40902` | 租户名下仍有授权方，不能注销 |
+| `40903` | owner 不能退出租户，请先转让 |
+| `40904` | 邀请已过期或已处理 |
+| `40905` | 该手机号已是本租户成员 |
+| `40906` | 该手机号已有待处理的邀请 |
+| `40907` | 授权方已被其他租户管理 |
+| `40908` | 不能停用自己，或不能停用最后一个可用的平台账号 |
+| `42901` | 请求过于频繁（图形验证码按 IP 限频） |
+| `42902` | 短信发送过于频繁（手机号冷却、每日上限、IP 上限） |
+| `42903` | 今日短信额度已用完（全平台 `sms_daily_limit`） |
+| `42904` | 密码错误次数过多，已锁定 1 小时 |
+
+一般性的参数校验失败仍是不带子码的 `400`；`500` 一律走 `httpx.Fail`，不带子码。
+
+### 3.2 微信接口错误
+
+沿用 `adminapi/mp.go` 的 `mpFail` 和 `tokens.go` 的 `tokenFailStatus`：`400` 并在 `message` 里带 `errcode` 和 `errmsg`；ticket 未就绪、缺 `refresh_token` 是 `409`。这两个函数现在是 `adminapi` 包内私有的，实施时挪到一个 `adminapi` 和 `userapi` 都能引用的小包里，两边共用，行为不变，暂不加子码。
 
 ## 4. 租户接口（前缀 `/api/v1`）
 
@@ -173,14 +203,14 @@ pro 尚未初始化、库里没有业务数据，本次不涉及存量数据迁�
 | GET | `/auth/captcha` | 无 | `{provider, captcha_id, image}`，见 §6.2 |
 | POST | `/auth/sms-code` | 无 | body `{phone, scene, captcha_id, captcha_value}`，`scene` 取 `login` 或 `reset_password` |
 | POST | `/auth/login/sms` | 无 | body `{phone, code}`。手机号未注册时**自动注册**，不单独做注册接口 |
-| POST | `/auth/login/password` | 无 | body `{phone, password}`。未注册、没设过密码、密码错误一律 `401` |
+| POST | `/auth/login/password` | 无 | body `{phone, password}`。未注册、没设过密码、密码错误一律 `40102` |
 | POST | `/auth/password` | 无 | body `{phone, code, new_password}`，用 `reset_password` 场景的验证码设置或重置密码。成功后销毁该账号所有会话 |
 | POST | `/auth/logout` | 登录 | |
 | GET | `/auth/me` | 登录 | `{account_id, phone, has_password}` |
 | GET | `/tenants` | 登录 | 我加入的租户：`{tenant_id, name, status, role}` |
 | POST | `/tenants` | 登录 | body `{name}`。按 §6.4 检查额度；创建者成为 owner，同时写入 admin、user 的默认权限 |
 | GET | `/invitations` | 登录 | 发给我这个手机号、待处理且未过期的邀请 |
-| POST | `/invitations/:id/accept`、`/invitations/:id/decline` | 登录 | 邀请的 `phone` 必须等于当前账号手机号，否则 `404` |
+| POST | `/invitations/:id/accept`、`/invitations/:id/decline` | 登录 | 邀请的 `phone` 必须等于当前账号手机号，否则 `40401` |
 
 ### 4.2 租户级（前缀 `/tenants/:tid`）
 
@@ -188,14 +218,14 @@ pro 尚未初始化、库里没有业务数据，本次不涉及存量数据迁�
 |--------|------|------|------|
 | GET | `` | 成员 | 租户信息，外加**我的角色和我拥有的权限点列表**，前端据此决定显示哪些按钮 |
 | PATCH | `` | `tenant.update` | body `{name}` |
-| DELETE | `` | owner | 注销。名下仍有授权方时返回 `409`。成功后 `status=2`，删除成员、角色权限、邀请、`template_tenant` 行；`operation_log` 保留 |
+| DELETE | `` | owner | 注销。名下仍有授权方时返回 `40902`。成功后 `status=2`，删除成员、角色权限、邀请、`template_tenant` 行；`operation_log` 保留 |
 | POST | `/transfer` | owner | body `{account_id}` |
-| POST | `/leave` | 成员 | owner 调用返回 `409` |
+| POST | `/leave` | 成员 | owner 调用返回 `40903` |
 | GET | `/members` | 成员 | |
 | PATCH | `/members/:account_id` | owner | body `{role}` |
 | DELETE | `/members/:account_id` | 见 §2.6 | 目标是 user 需 `member.manage`，目标是 admin 需 owner。同时删除其 `member_authorizer` 行 |
 | GET | `/invitations` | `member.manage` | |
-| POST | `/invitations` | 见 §2.6 | body `{phone, role}`。`role=admin` 需 owner。已是成员 `409`，已有待处理邀请 `409` |
+| POST | `/invitations` | 见 §2.6 | body `{phone, role}`。`role=admin` 需 owner。已是成员 `40905`，已有待处理邀请 `40906` |
 | DELETE | `/invitations/:id` | 见 §2.6 | 撤回 |
 | GET / PUT | `/members/:account_id/authorizers` | `member.assign` | PUT body `{appids: []}` 整组覆盖。目标必须是 user；每个 appid 必须属于本租户，否则 `400` |
 | GET | `/permission-catalog` | 成员 | 权限点清单：key、名称、授予上限 |
@@ -216,7 +246,7 @@ pro 尚未初始化、库里没有业务数据，本次不涉及存量数据迁�
 |------|------|
 | GET ``、`/funcinfo`、`/slots`、`/versions`、`/audits`、`/history-versions`、`/qrcode`，GET `/domain`、`/privacy` | 成员（受 §2.4 的归属与分配检查） |
 | GET `/endpoint` | `dispatch.manage`。`secret_masked` 恒为掩码 |
-| POST `/commit` | `mp.code.commit`。服务端校验模板对本租户可见，否则 `404` |
+| POST `/commit` | `mp.code.commit`。服务端校验模板对本租户可见，否则 `40401` |
 | POST、DELETE `/audit`，POST `/sync` | `mp.audit` |
 | POST `/release`、`/revert` | `mp.release` |
 | POST `/domain` | `mp.domain` |
@@ -238,7 +268,7 @@ pro 尚未初始化、库里没有业务数据，本次不涉及存量数据迁�
 2. 授权方管理员扫码确认。微信同时做两件事：浏览器跳回 `redirect_uri?state=...&auth_code=...`；服务商回调推送 `authorized` 事件。两者到达的先后不确定。
 3. `authorized` 事件处理器照旧用事件里的 `AuthorizationCode` 换授权信息并落库，**不碰 `tenant_id`**。新增一步：把 `sha256(auth_code) → appid` 写入 `wxcp:authcode:*`。
 4. 前端回跳页调 `POST /tenants/:tid/authorizers/claim`（平台侧调 `POST /api/admin/v1/platform/authorizers/claim`），body `{state, auth_code}`：
-   - 用 `GETDEL` 取出 state；不存在、或 state 里的 `tenant_id` 与路径不符，返回 `400`。平台侧的 state 记录的 `tenant_id` 可以为空，表示「不归属任何租户」，此时认领只确认授权完成、不写归属。
+   - 用 `GETDEL` 取出 state；不存在、或 state 里的 `tenant_id` 与路径不符，返回 `40003`。平台侧的 state 记录的 `tenant_id` 可以为空，表示「不归属任何租户」，此时认领只确认授权完成、不写归属。
    - 先查 `wxcp:authcode:*` 得到 appid；查不到（事件还没到），就调 `CompleteAuthorization` 用 `auth_code` 换授权信息并落库，从结果里取 appid。
    - 按 §5.2 判定后，在一个事务里写 `authorizer.tenant_id` 和 `tenant_bound_at`。
 
@@ -253,11 +283,11 @@ pro 尚未初始化、库里没有业务数据，本次不涉及存量数据迁�
 | NULL（未归属） | 归属 B |
 | 等于 B | 允许，刷新 `tenant_bound_at` |
 | 是租户 A，且 `unauthorized_at > tenant_bound_at`（A 建立归属之后发生过取消授权） | 归属失效，改为 B，并按 §5.3 清理 |
-| 是租户 A，其他情况 | 返回 `409`「该账号已被其他租户管理，请联系平台」，归属不变 |
+| 是租户 A，其他情况 | 返回 `40907`「该账号已被其他租户管理，请联系平台」，归属不变 |
 
 第三行用时间比较而不是看 `auth_status`：到 B 认领时，`authorized` 事件很可能已经把 `auth_status` 改回 1 了。
 
-平台侧认领遇到第四行同样返回 `409`，平台要迁移请走 §8.3 的迁移接口，这样迁移总有一条明确的审计记录。
+平台侧认领遇到第四行同样返回 `40907`，平台要迁移请走 §8.3 的迁移接口，这样迁移总有一条明确的审计记录。
 
 ### 5.3 归属变更时的清理
 
@@ -273,7 +303,7 @@ pro 尚未初始化、库里没有业务数据，本次不涉及存量数据迁�
 
 - 租户用户会话存 Redis，7 天滑动续期，Cookie `wxcp_user_session` 设 `HttpOnly`、`Secure`、`SameSite=Lax`。新包 `internal/usersession`，结构参照 `internal/adminsession`。
 - 每个会话 ID 同时加入 `wxcp:usess:idx:<account_id>`，账号停用或重置密码时据此销毁该账号全部会话。
-- 密码 bcrypt cost 12，长度 6–72 字节，与平台侧一致。同一手机号密码连续错 10 次锁定 1 小时（`429`）；短信登录成功不清除这个计数，锁定只影响密码登录。
+- 密码 bcrypt cost 12，长度 6–72 字节，与平台侧一致。同一手机号密码连续错 10 次锁定 1 小时（`42904`）；短信登录成功不清除这个计数，锁定只影响密码登录。
 - 手机号只接受中国大陆 11 位手机号（`^1[3-9]\d{9}$`），入库前不做格式变换。
 
 ### 6.2 人机验证（`internal/captcha`）
@@ -290,18 +320,18 @@ type Verifier interface {
 - 由环境变量 `CAPTCHA_PROVIDER` 选择实现，第一版只有 `image`。测试用假实现。
 - `GET /auth/captcha` 返回 `{provider:"image", captcha_id, image}`，`image` 是 base64 PNG。以后接入阿里云验证码 2.0 时返回 `{provider:"aliyun", ...}`，`/auth/sms-code` 的 `captcha_value` 改放 SDK 凭证、`captcha_id` 留空，接口形状不变。
 - 图形验证码：4 位，字符集去掉 `0 O 1 l I`，不区分大小写。候选库 `github.com/mojocn/base64Captcha`，实施时确认维护状态。答案存 `wxcp:captcha:<id>`，2 分钟过期，**校验一次即删除，不论对错**。
-- `GET /auth/captcha` 按 IP 每分钟最多 30 次（`429`），防止塞满 Redis。
+- `GET /auth/captcha` 按 IP 每分钟最多 30 次（`42901`），防止塞满 Redis。
 
 ### 6.3 短信（`internal/sms`）
 
 - `Sender` 接口 + 阿里云实现，测试用假实现。`ALIYUN_SMS_ACCESS_KEY_ID`、`ALIYUN_SMS_ACCESS_KEY_SECRET`、`ALIYUN_SMS_SIGN_NAME`、`ALIYUN_SMS_TEMPLATE_CODE` 从环境变量读（经 `internal/config`），不进 git、不打日志。
-- `POST /auth/sms-code` 的检查顺序：参数 → 人机验证（`400`）→ 手机号冷却 60 秒、每天 10 次、IP 每小时 20 次（`429`）→ 全平台当日计数是否达到 `sms_daily_limit`（`429`，同时记一条 Error 日志）→ 调阿里云 → 成功后才累加计数并写入验证码。
+- `POST /auth/sms-code` 的检查顺序：参数 → 人机验证（`40001`）→ 手机号冷却 60 秒、每天 10 次、IP 每小时 20 次（`42902`）→ 全平台当日计数是否达到 `sms_daily_limit`（`42903`，同时记一条 Error 日志）→ 调阿里云 → 成功后才累加计数并写入验证码。
 - 验证码 6 位数字，5 分钟有效，**输错 5 次作废**，校验成功即删除。`login` 与 `reset_password` 两个场景的验证码互不通用。
 - `reset_password` 场景下手机号未注册时，接口照常返回成功但不发短信，不透露手机号是否注册过。
 
 ### 6.4 租户创建额度
 
-用户可创建的租户数 = `account.tenant_quota`（非 NULL 时）否则 `platform_setting.tenant_quota_default`。已创建数 = `tenant` 中 `creator_account_id` 为该账号且 `status` 不为 2 的行数。已创建数 ≥ 额度时返回 `409`；额度为 0 即只能由平台代建。计数与插入在同一事务里，对 `account` 行加 `SELECT ... FOR UPDATE` 防止并发超额。
+用户可创建的租户数 = `account.tenant_quota`（非 NULL 时）否则 `platform_setting.tenant_quota_default`。已创建数 = `tenant` 中 `creator_account_id` 为该账号且 `status` 不为 2 的行数。已创建数 ≥ 额度时返回 `40901`；额度为 0 即只能由平台代建。计数与插入在同一事务里，对 `account` 行加 `SELECT ... FOR UPDATE` 防止并发超额。
 
 ## 7. 审计（`operation_log`）
 
@@ -321,9 +351,9 @@ type Verifier interface {
 | METHOD | 路径 | 说明 |
 |--------|------|------|
 | GET / POST | `/admin-users` | 列表、新建 `{username, password}` |
-| PATCH | `/admin-users/:id` | `{status}` 或 `{password}`。不能停用自己、不能停用最后一个可用账号（`409`）；停用时销毁其全部会话 |
+| PATCH | `/admin-users/:id` | `{status}` 或 `{password}`。不能停用自己、不能停用最后一个可用账号（`40908`）；停用时销毁其全部会话 |
 
-`/setup` 向导仍创建第一个平台账号，流程不变。登录时 `status=0` 的账号返回 `403`。
+`/setup` 向导仍创建第一个平台账号，流程不变。登录时 `status=0` 的账号返回 `40303`。
 
 ### 8.2 租户与账号
 
@@ -351,7 +381,7 @@ type Verifier interface {
 
 ### 8.5 停用的影响范围
 
-租户停用：租户级接口返回 `403`，`GET /tenants` 列表里仍能看到它。账号停用：无法登录，已有会话失效。两种情况下，名下授权方的令牌刷新、回调接收、事件下推都**照常运行**，平台代操作也照常可用。
+租户停用：租户级接口返回 `40302`，`GET /tenants` 列表里仍能看到它。账号停用：无法登录，已有会话失效。两种情况下，名下授权方的令牌刷新、回调接收、事件下推都**照常运行**，平台代操作也照常可用。
 
 ## 9. 对现有业务域的改动
 
@@ -371,14 +401,14 @@ type Verifier interface {
 ## 10. 测试
 
 - **越权矩阵**：三种角色 × 每个权限点 × 已分配 / 未分配 × 本租户 / 其他租户的 appid，断言返回码。用表驱动测试，从权限清单和路由注册表自动生成用例，新增接口自动进入矩阵。
-- **全路由跨租户扫描**：遍历 `reg` 注册的所有授权方级路由，用其他租户的 appid 请求，断言都是 `404`。
+- **全路由跨租户扫描**：遍历 `reg` 注册的所有授权方级路由，用其他租户的 appid 请求，断言都是 `40401`。
 - **路由注册**：`perm` 为空或不在清单里时 panic。
-- **角色权限保存**：给 user 配 `member.manage` 返回 `400` 且不做部分保存；非 owner 调用返回 `403`。
-- **成员约束**：admin 邀请 admin、移除 admin、改角色均返回 `403`；owner 退出返回 `409`；转让后原 owner 变 admin。
-- **归属判定**：§5.2 四种情况；事件先到与认领先到两种顺序；state 重复使用、跨租户使用返回 `400`；迁移后旧租户的成员分配与下推配置被删除、新租户查不到旧流水。
+- **角色权限保存**：给 user 配 `member.manage` 返回 `40004` 且不做部分保存；非 owner 调用返回 `40301`。
+- **成员约束**：admin 邀请 admin、移除 admin、改角色均返回 `40301`；owner 退出返回 `40903`；转让后原 owner 变 admin。
+- **归属判定**：§5.2 四种情况；事件先到与认领先到两种顺序；state 重复使用、跨租户使用返回 `40003`；迁移后旧租户的成员分配与下推配置被删除、新租户查不到旧流水。
 - **短信与验证码**：图形验证码只能用一次；短信冷却、每日、IP、全平台额度四种拒绝；验证码输错 5 次作废；两个场景的验证码不互通；`reset_password` 对未注册手机号不发短信。
 - **额度**：全局值、按账号覆盖、额度 0、并发创建不超额。
-- **会话**：账号停用、重置密码后旧会话失效；租户停用后租户接口返回 `403`、令牌与回调不受影响。
+- **会话**：账号停用、重置密码后旧会话失效；租户停用后租户接口返回 `40302`、令牌与回调不受影响。
 - **审计**：写接口成功和失败都有记录；`detail` 不含密钥；审计写入失败不影响响应。
 - **现有接口回归**：`/api/admin/v1` 现有测试全部保持通过，信封与错误码不变。
 - 服务端质量门控 `gofmt -l .`、`go vet ./...`、`golangci-lint run`。
