@@ -216,12 +216,12 @@ print(job, "已切为内联脚本")
 
 - [ ] **Step 3: 先用声明式校验接口检查三份脚本语法**
 
-`__REPO_URL__` 这种占位不影响语法校验。
+`__REPO_URL__` 这种占位不影响语法校验。必须用 urlencoded 表单：该 Jenkins 前面的反代对 multipart（`-F`）返回 500。
 
 ```bash
 for r in server admin public; do
   curl -s -u "$JENKINS_USER:$JENKINS_TOKEN" -X POST \
-    -F "jenkinsfile=<$B/jenkins/wx-component-pro-$r.groovy" \
+    --data-urlencode "jenkinsfile@$B/jenkins/wx-component-pro-$r.groovy" \
     "${JENKINS_URL%/}/pipeline-model-converter/validate"; echo
 done
 ```
@@ -1563,7 +1563,7 @@ assert n == 1
 s = s.replace("  // 开源版 deploy-lib.sh 读这个名字；强推后删掉上一行", "")
 p.write_text(s, encoding="utf-8")
 PY
-curl -s -u "$JENKINS_USER:$JENKINS_TOKEN" -X POST -F "jenkinsfile=<$B/jenkins/wx-component-pro-server.groovy" "${JENKINS_URL%/}/pipeline-model-converter/validate"; echo
+curl -s -u "$JENKINS_USER:$JENKINS_TOKEN" -X POST --data-urlencode "jenkinsfile@$B/jenkins/wx-component-pro-server.groovy" "${JENKINS_URL%/}/pipeline-model-converter/validate"; echo
 python3 $B/jenkins-inline.py wx-component-pro-server $B/jenkins/wx-component-pro-server.groovy
 ```
 
