@@ -27,7 +27,7 @@ pro 版从「单服务商、单运维账号」改为面向多租户：华翠仍�
 | 代码模板 | 本地记录可见性：通用（所有租户可见）或专用（只对分配的租户可见）；微信侧新出现的模板默认专用、不分配 |
 | `/inner` | 从 pro 中整组删除，**作为独立任务**，不在本设计的实施范围内。租户 API 密钥不做 |
 | 隔离方式 | 在 API 层统一校验租户、归属、分配和权限，业务层 service 不感知租户（方案一） |
-| 信封 | 沿用现有标准信封（`code:200`、HTTP 语义码、HTTP 状态恒 200）。错误信封新增可选字段 `subCode`（5 位，前三位等于 `code`）区分具体业务原因；没有子码时不输出，现有接口响应不变 |
+| 信封 | 沿用现有标准信封（`code:200`、HTTP 语义码、HTTP 状态恒 200）。**所有错误响应都带 `subCode`**（5 位，前三位等于 `code`，`xx00` 为通用码）；现有接口只加字段、`code` 不变 |
 
 ## 范围
 
@@ -146,19 +146,23 @@ pro 尚未初始化、库里没有业务数据，本次不涉及存量数据迁�
 
 ## 3. 信封
 
-沿用现有标准信封，HTTP 状态恒为 200。**错误信封新增一个可选字段 `subCode`**，用来在同一个 `code` 下区分具体的业务原因：
+沿用现有标准信封，HTTP 状态恒为 200。**所有错误响应都带 `subCode`**，用来在同一个 `code` 下区分具体原因。成功响应不变，不带 `subCode`。
 
 ```json
 {"code":403,"subCode":40302,"message":"租户已停用","requestId":"..."}
 ```
 
-- `subCode` 是 5 位整数，**前三位等于 `code`**，后两位是序号，如 `40301`、`40302`。
-- 新增助手 `httpx.ErrorS(c, subCode, message)`，`code` 由 `subCode / 100` 推出，调用方只传一个数，结构上不会写出前后不一致的一对。
-- 没有子码的错误照旧用 `httpx.ErrorL`，`subCode` 字段不输出（`omitempty`）。**现有接口的响应一个字节都不变**，属于向后兼容的加字段。成功响应不带 `subCode`。
-- 子码常量集中定义在 `internal/httpx/subcode.go`，一个码只有一处定义，避免两个包各自占用同一个号。业务代码不写裸数字。
-- 前端判断时先看 `code` 做大类处理（如 `401` 跳登录），需要区分时再看 `subCode`。
+- `subCode` 是 5 位整数，**前三位等于 `code`**，后两位是序号。**`xx00` 是该大类的通用码**（`40000` 参数错误、`40100` 未认证、`40300` 禁止访问、`40400` 不存在、`40900` 状态冲突、`42900` 过于频繁、`50000` 服务内部错误），`01` 起是具体原因。
+- 新增 `httpx.ErrorS(c, subCode, message)`，`code` 由 `subCode / 100` 推出，调用方只传一个数，不会写出前后不一致的一对。
+- 现有的 `httpx.ErrorL(c, code, message)` 和 `httpx.Fail(c, code, message, err)` 签名不变，自动填 `code × 100` 作为 `subCode`。所以**一个调用点都不改，所有现有错误也立刻带上通用子码**；需要具体原因的地方改用 `ErrorS`。
+- `subCode` 字段不加 `omitempty`，错误响应里恒有。对现有接口这是只加字段、不改 `code` 的向后兼容改动；管理端前端不读它，不受影响。断言整段 JSON 的现有测试要补上这个字段。
+- 子码常量集中定义在 `internal/httpx/subcode.go`，一个码只有一处定义，业务代码不写裸数字。
+- 前端先看 `code` 做大类处理（如 `401` 跳登录），需要区分时再看 `subCode`。
+- 范围：`/api/admin/v1`、`/api/v1`、`/ops` 共用 `internal/httpx`，三组一起生效。`/wx`、`/health` 不变；`/inner` 另行删除，不处理。
 
 ### 3.1 子码表
+
+**新功能**
 
 | subCode | 含义 |
 |---------|------|
@@ -167,10 +171,10 @@ pro 尚未初始化、库里没有业务数据，本次不涉及存量数据迁�
 | `40003` | 授权链接已失效，请重新发起授权（state 无效、过期或不属于本租户） |
 | `40004` | 权限点超出该角色的授予上限 |
 | `40101` | 未登录或会话已过期 |
-| `40102` | 手机号或密码错误（未注册、没设过密码也返回这个） |
+| `40102` | 用户名、手机号或密码错误（租户侧未注册、没设过密码也返回这个） |
 | `40301` | 没有权限 |
 | `40302` | 租户已停用 |
-| `40303` | 账号已停用 |
+| `40303` | 账号已停用（租户账号和平台账号共用） |
 | `40304` | 系统尚未初始化 |
 | `40401` | 资源不存在。**其他租户的租户 ID、appid、流水 ID，user 未被分配的授权方，对本租户不可见的模板，一律返回这个码**，不让人借此探测别人的数据 |
 | `40901` | 已达到可创建租户数上限 |
@@ -181,16 +185,28 @@ pro 尚未初始化、库里没有业务数据，本次不涉及存量数据迁�
 | `40906` | 该手机号已有待处理的邀请 |
 | `40907` | 授权方已被其他租户管理 |
 | `40908` | 不能停用自己，或不能停用最后一个可用的平台账号 |
-| `42901` | 请求过于频繁（图形验证码按 IP 限频） |
+| `42901` | 请求过于频繁（图形验证码按 IP 限频、平台登录限频） |
 | `42902` | 短信发送过于频繁（手机号冷却、每日上限、IP 上限） |
 | `42903` | 今日短信额度已用完（全平台 `sms_daily_limit`） |
 | `42904` | 密码错误次数过多，已锁定 1 小时 |
 
-一般性的参数校验失败仍是不带子码的 `400`；`500` 一律走 `httpx.Fail`，不带子码。
+**现有接口细化**（`code` 和 `message` 都不变，只是把通用子码换成具体子码）
 
-### 3.2 微信接口错误
+| subCode | 含义 | 现在的位置 |
+|---------|------|-----------|
+| `40005` | 微信接口返回错误，`message` 带 `errcode` 和 `errmsg` | `mpFail`、`tokenFailStatus` 等处的 `*wxopen.APIError` 分支 |
+| `40006` | 该授权方不是小程序 | `mpFail` |
+| `40101`、`40102`、`42901` | 会话无效；用户名或密码错误；登录尝试过于频繁 | 管理员会话门、`adminapi/auth.go` |
+| `40304` | 系统尚未初始化 | `adminapi/api.go` 就绪门、`mpFail`、`tokenFailStatus` |
+| `40909` | 尚未收到 `component_verify_ticket`，暂时签不出服务商令牌 | `tokenFailStatus` |
+| `40910` | 本地缺少该授权方的 `refresh_token`，需商户重新授权 | `tokenFailStatus` |
+| `40911` | 尚未上传过代码，没有可提审的体验版 | `mpFail` |
+| `40912` | 已有进行中的审核 | `mpFail` |
+| `40913` | 当前没有进行中的审核 | `mpFail` |
+| `40914` | 没有审核通过待发布的版本 | `mpFail` |
+| `40915` | 该流水无法重放（未保存密文、系统未初始化、重放失败） | `adminapi/platform.go` |
 
-沿用 `adminapi/mp.go` 的 `mpFail` 和 `tokens.go` 的 `tokenFailStatus`：`400` 并在 `message` 里带 `errcode` 和 `errmsg`；ticket 未就绪、缺 `refresh_token` 是 `409`。这两个函数现在是 `adminapi` 包内私有的，实施时挪到一个 `adminapi` 和 `userapi` 都能引用的小包里，两边共用，行为不变，暂不加子码。
+其余现有错误（一般参数校验、`404`、`500` 等）使用通用码 `xx00`。`mpFail` 和 `tokenFailStatus` 现在是 `adminapi` 包内私有的，实施时挪到 `adminapi` 和 `userapi` 都能引用的小包里，两边共用。
 
 ## 4. 租户接口（前缀 `/api/v1`）
 
@@ -394,7 +410,8 @@ type Verifier interface {
 | `internal/authflow` | `authorized` 处理器增加 `wxcp:authcode` 映射写入；新增认领逻辑（§5.1、§5.2） |
 | `internal/mpdev` | 新增模板可见性的 repository 与查询；`commit` 前的可见性校验放在 `userapi` 层，`mpdev` 本身不感知租户 |
 | `internal/adminuser` | 支持多账号与 `status` |
-| `internal/adminapi` | `mpFail`、`tokenFailStatus` 挪到共享小包，供 `userapi` 复用（§3）；行为不变 |
+| `internal/httpx` | `ErrorL`、`Fail` 自动填通用子码；新增 `ErrorS` 与 `subcode.go`（§3） |
+| `internal/adminapi` | `mpFail`、`tokenFailStatus` 挪到共享小包供 `userapi` 复用，并按 §3.1 换成具体子码；会话门、登录、就绪门、重放的错误换成具体子码。`code` 与 `message` 不变 |
 
 新包：`tenant`（租户、成员、邀请、角色权限的数据访问）、`tenantperm`（权限清单与判定）、`account`、`usersession`、`userapi`、`captcha`、`sms`、`oplog`、`platformsetting`。各包按现有 `handler/service/repository/model` 分层，只有 API 层的 `userapi` 不带 repository。
 
@@ -410,7 +427,8 @@ type Verifier interface {
 - **额度**：全局值、按账号覆盖、额度 0、并发创建不超额。
 - **会话**：账号停用、重置密码后旧会话失效；租户停用后租户接口返回 `40302`、令牌与回调不受影响。
 - **审计**：写接口成功和失败都有记录；`detail` 不含密钥；审计写入失败不影响响应。
-- **现有接口回归**：`/api/admin/v1` 现有测试全部保持通过，信封与错误码不变。
+- **信封**：每个错误响应都有 `subCode` 且 `subCode / 100 == code`（对 `httpx` 三个助手做单测，再对 `adminapi`、`userapi` 的路由抽样断言）。
+- **现有接口回归**：`/api/admin/v1` 现有测试全部通过，`code` 与 `message` 不变；断言整段 JSON 的用例补上 `subCode`。
 - 服务端质量门控 `gofmt -l .`、`go vet ./...`、`golangci-lint run`。
 
 ## 11. 需要同步修改的文档
