@@ -44,6 +44,7 @@ services:
       REDIS_ADDR: redis:6379
       CONFIG_ENCRYPTION_KEY: ${CONFIG_ENCRYPTION_KEY:?请先在 .env 里设置 CONFIG_ENCRYPTION_KEY（openssl rand -hex 32）}
       OPS_TOKEN: ${OPS_TOKEN:-}
+      USER_AUTH_REDIRECT_HOSTS: ${USER_AUTH_REDIRECT_HOSTS:-}
     volumes:
       - server-data:/app/data
     ports:

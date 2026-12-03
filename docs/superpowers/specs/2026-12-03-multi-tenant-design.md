@@ -273,6 +273,8 @@ pro 尚未初始化、库里没有业务数据，本次不涉及存量数据迁�
 | POST `/token/refresh` | `token.refresh` |
 | DELETE `/ownership` | `authorizer.unbind`。见 §5.4 |
 
+租户保存的下推地址使用公网策略，转发器在实际连接时校验解析出的目的地址。平台普通编辑沿用原策略，显式提交 `allow_private: true` 时可放宽租户设置的限制，供运维配置批准的内网地址。
+
 ### 4.4 路由注册约束
 
 租户路由组不用 Gin 原生的 `GET`/`POST`，统一走 `reg(method, path, perm, handler)`。`perm` 必须是清单里的 key，或特殊值 `PermMember`、`PermOwner`、`PermCustom`（由 handler 自己按 §2.6 判定，如移除成员、邀请）。传空值或不存在的 key **在启动时 panic**。`reg` 同时决定这个接口挂哪些检查（账号级、租户级、授权方级）和是否写审计（§7）。
@@ -285,11 +287,11 @@ pro 尚未初始化、库里没有业务数据，本次不涉及存量数据迁�
 2. 授权方管理员扫码确认。微信同时做两件事：浏览器跳回 `redirect_uri?state=...&auth_code=...`；服务商回调推送 `authorized` 事件。两者到达的先后不确定。
 3. `authorized` 事件处理器照旧用事件里的 `AuthorizationCode` 换授权信息并落库，**不碰 `tenant_id`**。新增一步：把 `sha256(auth_code) → appid` 写入 `wxcp:authcode:*`。
 4. 前端回跳页调 `POST /tenants/:tid/authorizers/claim`（平台侧调 `POST /api/admin/v1/platform/authorizers/claim`），body `{state, auth_code}`：
-   - 用 `GETDEL` 取出 state；不存在、或 state 里的 `tenant_id` 与路径不符，返回 `40003`。平台侧的 state 记录的 `tenant_id` 可以为空，表示「不归属任何租户」，此时认领只确认授权完成、不写归属。
+   - 用 `GETDEL` 取出 state。state 不存在，或租户、操作人类型、操作人 ID 任一不符，返回 `40003`。平台侧的 state 记录的 `tenant_id` 可以为空，此时认领只确认授权完成，保留当前归属。
    - 先查 `wxcp:authcode:*` 得到 appid；查不到（事件还没到），就调 `CompleteAuthorization` 用 `auth_code` 换授权信息并落库，从结果里取 appid。
    - 按 §5.2 判定后，在一个事务里写 `authorizer.tenant_id` 和 `tenant_bound_at`。
 
-> 实施时先验证同一个 `auth_code` 能否重复调 `api_query_auth`。`wxcp:authcode` 映射保证事件先到时认领不需要再换一次；事件后到时，事件处理器会再换一次，如果微信不允许重复使用，该事件会失败重推，最终标 failed。这种情况下 `refresh_token` 已经由认领那一步落好，不影响使用，但要在实现里把这种失败识别出来、标成 `3 skipped` 并写明原因，免得触发「授权事件失败」告警。
+授权事件和认领共用授权码映射，并按授权码摘要串行兑换。映射命中时直接使用已落库的授权结果。签名回调初次协调时遇到 Redis 故障，可继续由数据库幂等兜底；刷新凭据已落库时，缓存写入失败只记日志。联调用拒绝重复兑换的微信替身覆盖两种到达顺序、并发和缓存故障。真实微信对同一 `auth_code` 的重复兑换行为单列验收。
 
 ### 5.2 冲突判定
 
@@ -309,6 +311,8 @@ pro 尚未初始化、库里没有业务数据，本次不涉及存量数据迁�
 ### 5.3 归属变更时的清理
 
 归属从 A 变为 B、或变为 NULL 时，在同一事务里删除该授权方的 `member_authorizer` 行和 `authorizer_endpoint` 配置。`callback_event` 和 `operation_log` 不动，它们记录的是写入时的租户。
+
+租户修改、删除下推配置或重置密钥时，持有同一授权方行锁并复核当前租户，防止已通过 API 校验的旧请求在归属变更后写回配置。
 
 ### 5.4 租户解除归属
 
