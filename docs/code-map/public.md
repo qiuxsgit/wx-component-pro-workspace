@@ -37,7 +37,7 @@
 
 | 文件 | 职责 |
 |------|------|
-| `Jenkinsfile` | 纯手动、无参数。`tools { nodejs 'node-v24.22.1' }`（与 `.nvmrc` 一致；Astro 6 要求 Node 22.12+，用不了管理端的 node-v20）；`environment` 写死 `wxc_public_host = root@nginx1`、`wxc_public_path = /web/deploy/wx-component-pro-public` |
+| CI 部署流水线 | 纯手动、无参数。Node ≥ 22.12（Astro 6 要求，用不了管理端的 Node 20）；目标机与静态目录由 `wxc_public_host` / `wxc_public_path` 指定。流水线本身不进这个仓库，由各自的部署环境维护 |
 | `scripts/deploy.sh` | 自检 Node ≥ 24 → 校验目标路径 → `npm ci` + `npm run build`（含 `astro check`）→ 写 `dist/version.json` → 两趟 rsync（先传后删，`--delete`）→ 目标机校验 `index.html` 引用的 `/_astro/*` 齐全 |
 
 Nginx 片段（`try_files $uri $uri/ =404` + `error_page 404 /404.html`、`/_astro/` 长缓存）见 `README.md`。

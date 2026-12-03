@@ -26,8 +26,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 **来源**：本工作区 fork 自简版工作区 `wx-component`（server `e6605bb`、admin `c82963b`），
 不保留原仓库提交历史。相对简版的差异：仓库名 / Go module 路径 / 包名 / 部署目录统一改成 `pro`，库名 `wxcp`；
 **pro 是全新部署，不对接 Java 老服务 `fast-wx-cms`**——老库导入（`admin-cli import-legacy`）与迁移相关逻辑已删除；
-Redis key 前缀 `wxcp:`（含主键计数器 `wxcp:idseq:<表>`）、会话 Cookie `wxcp_admin_session` / `wxcp_setup_session`、
-服务端部署机 `web1` / `web2`，与简版刻意分开，同机或共用 Redis 时互不干扰。
+Redis key 前缀 `wxcp:`（含主键计数器 `wxcp:idseq:<表>`）、会话 Cookie `wxcp_admin_session` / `wxcp_setup_session`，
+与简版刻意分开，同机或共用 Redis 时互不干扰。
 
 ## 能力基线与设计文档 — [重要] 动手前先查
 
@@ -68,7 +68,7 @@ Redis key 前缀 `wxcp:`（含主键计数器 `wxcp:idseq:<表>`）、会话 Coo
 两者不一致时 `git submodule update --remote` 会把子模块**回退**到落后的 `develop`。
 远端 `develop` 分支**仍然存在但已停滞**（pro 各仓的 `develop` 停在 Gitee 建仓时的 Initial commit）。
 **单分支模式已于 2026-09-13 定案**：不再合并分支、不打 tag，流水线固定发 master 的 HEAD
-（`wx-component-pro-server/Jenkinsfile` 已去掉 `RELEASE_TAG` 参数）。原先那个既冻结 SQL
+（部署流水线已去掉 `RELEASE_TAG` 参数）。原先那个既冻结 SQL
 又合并打 tag 的 `/server-release` 技能已按此收窄并改名为 **`/sql-archive`**——只归档 SQL，
 不碰代码。远端 `develop` 就让它停在那儿，不要再往上合。
 
@@ -159,17 +159,19 @@ Go 服务端。**完整的开发命令、架构、编码规范见 `wx-component-
 
 ## 静态部署（admin 与 public）
 
-两者都由各自的 `Jenkinsfile`（纯手动、无参数）→ `scripts/deploy.sh` rsync 到同一台 Nginx 机：
+两者都由 CI 调用各自的 `scripts/deploy.sh`（纯手动触发、无参数）rsync 到 Nginx 的静态目录；
+目标机与路径由环境变量指定（admin: `wxc_admin_host` / `wxc_admin_path`；public: `wxc_public_host` / `wxc_public_path`）：
 
-| 仓库 | 目标机 | 静态目录（即 Nginx root） | Jenkins NodeJS 工具 |
+| 仓库 | 目标机示例 | 静态目录示例（即 Nginx root） | Node 版本 |
 |------|--------|---------------------------|---------------------|
-| `wx-component-pro-admin` | `root@nginx1` | `/web/deploy/wx-component-pro-admin` | `node-v20.19.4` |
-| `wx-component-pro-public` | `root@nginx1` | `/web/deploy/wx-component-pro-public` | `node-v24.22.1` |
-
-**域名**（nginx，配置中心 应用 `nginx`）：管理端 `wxcp.example.com`、公开站 `www.example.com`，
-均为 **example.com 备案期间的临时域名**。正式域名 `wxcp.example.com` / `www.example.com` 已加载、证书就绪（`/etc/nginx/cert/_.example.com.*`），
-但每个 server 里一行 `return 444;` 挡住所有访问；**备案通过后删掉那行**并删掉 example.com 那两份。
-管理端域名同时承载 `/wx`（微信回调）与 `/inner`（只放行 `10.0.0.0/8`），后端 upstream `wx_component_pro`（两台 `:8097`）。
+| `wx-component-pro-admin` | `root@nginx1` | `/web/deploy/wx-component-pro-admin` | `20` |
+| `wx-component-pro-public` | `root@nginx1` | `/web/deploy/wx-component-pro-public` | `24` |
 
 同步带 `--delete`，两个目录下都不要放别的东西。admin 是 SPA（未知路径回落 `index.html`），
 public 是多页站（未知路径回 `404.html`），Nginx 写法不同，片段见各自 `README.md`。
+
+三个子模块各自都带 `Dockerfile`，也可以用容器方式部署（server/admin/public 各一个镜像）；
+工作区根目录的 `docker-compose.yml` + `.env.example` 是一键跑起 MySQL + Redis + 三端的本地体验环境，
+用法见各自 `README.md`。
+
+生产环境的真实域名、主机与流水线配置不在仓库里，见维护者本地记录。

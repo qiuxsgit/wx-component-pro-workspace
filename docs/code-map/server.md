@@ -497,7 +497,7 @@ DDL 在 `sqls/develop/develop.sql`。写入一律**先查后写**（项目禁用
 
 | 文件 | 职责 |
 |------|------|
-| `Jenkinsfile` | 纯手动，唯一参数 `ONLY_ADMIN`。目标 `root@web1,root@web2:/web/deploy/wx-component-pro-server`。「拉取 配置中心 配置」阶段（`ONLY_ADMIN` 时跳过）用 `config-pull` 拉 `wxcp/prod/.env` 的**已发布最新版**到工作区外临时目录（`post.always` 删除），经 `parseConfigResult` 校验后导出 `wxc_env_file` / `wxc_config_version` |
+| CI 部署流水线 | 支持单独只跑 admin-cli（对应 `ONLY_ADMIN`）。配置下发可选从配置中心拉取已发布的最新 `.env` 到工作区外临时目录，构建结束即删；也可以手工指定 `wxc_env_file`。流水线本身不进这个仓库，由各自的部署环境维护 |
 | `scripts/deploy.sh` | 入口：`check_env_file`（构建前查配置含主密钥）→ 构建 server + admin-cli → `deploy_all` |
 | `scripts/deploy-lib.sh` | `stamp_version` / `build_*` / `parse_hosts` / `deploy_to_host` / `deploy_all`；**`sync_env_file`**：重启前 rsync `.env`（0600），**目标机已有主密钥且不同则拒绝覆盖**（比 sha256，`wxc_allow_key_change=1` 放行）；成功后写 `.deployed-rev` 与 `.deployed-config-version` |
 | `scripts/server.sh` | 目标机控制脚本（start/stop/restart/status）。启动前 source `.env` 再 source **`.env.host`**（本机专属，如 `GOMEMLIMIT`，部署从不碰） |

@@ -124,7 +124,7 @@ Tailwind 4 的 `@theme inline` 把它们映射成工具类：
 
 ## 命令
 
-Node 20.19.4（`.nvmrc`，与 Jenkins 全局工具同版本）。质量门控四项：
+Node 20.19.4（`.nvmrc`，与部署环境的 CI 工具同版本）。质量门控四项：
 
 ```bash
 npm run typecheck && npm run lint && npm run test && npm run build
@@ -136,11 +136,11 @@ npm run typecheck && npm run lint && npm run test && npm run build
 
 | 文件 | 职责 |
 |------|------|
-| `Jenkinsfile` | 手动触发的部署流水线，**无参数**（点 Build 即发）。目标机 `root@nginx1`、静态目录 `/web/deploy/wx-component-pro-admin` 写死在 `environment`（`wxc_admin_host` / `wxc_admin_path`）；`agent any`；**不跑 typecheck / lint / test**。Node 由 `tools { nodejs 'node-v20.19.4' }` 从 Jenkins 全局工具取，与 `.nvmrc` 同一补丁版本 |
+| CI 部署流水线 | 手动触发、无参数。目标机与静态目录由 `wxc_admin_host` / `wxc_admin_path` 指定；**不跑 typecheck / lint / test**（那些是 `scripts/deploy.sh` 内部的质量门控步骤）。Node 版本与 `.nvmrc` 对齐。流水线本身不进这个仓库，由各自的部署环境维护 |
 | `scripts/deploy.sh` | `npm ci` → 质量门控 → `npm run build` → 写 `version.json` → rsync 到目标机 |
 
 前端是**纯静态文件**：没有进程、不重启、不碰数据库，所以这条流水线没有服务端那条的
-「SQL 变更检测 / 人工确认 DDL」两步。
+「SQL 变更检测 / 人工确认 DDL」两步（server 部署还要处理数据库迁移，admin/public 只是复制静态文件）。
 
 **同步分两趟且带 `--delete`**：第一趟只上传（保证新 index.html 引用的 asset 已经在），
 第二趟才清旧文件。结束时在目标机上校验 index.html 引用的每个 asset 真的存在 ——

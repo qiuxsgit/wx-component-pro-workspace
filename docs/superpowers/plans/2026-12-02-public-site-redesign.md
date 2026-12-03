@@ -1,5 +1,7 @@
 # 公开站重设计 Implementation Plan
 
+> 开源版已移除客户案例区块（2026-12-03），案例改由管理后台维护。
+
 > **For agentic workers:** Use the executing-plans and test-driven-development skills. Begin implementation after Claude approves this design and plan. Mark the checklist from verification evidence.
 
 **目标** 将定稿实现为 Astro 静态公开站，并保持真实站点值和品牌素材由构建注入。
