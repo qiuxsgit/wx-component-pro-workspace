@@ -1,0 +1,114 @@
+# 微信开放平台配置
+
+本文说明如何在微信开放平台创建第三方平台、开发资料里每个字段怎么填，以及它们与本服务 `/setup` 向导的对应关系。
+
+微信后台的页面名称可能调整，以实际显示为准。字段规则以微信官方文档为准：[创建与配置第三方平台准备工作](https://developers.weixin.qq.com/doc/oplatform/Third-party_Platforms/2.0/operation/thirdparty/prepare.html)、[全网发布](https://developers.weixin.qq.com/doc/oplatform/Third-party_Platforms/2.0/operation/thirdparty/publish.html)。
+
+下文示例域名是 `wxcp.example.com`，即管理端与 `/wx/*` 回调所在的域名，部署方式见 [`deployment.md`](deployment.md)。
+
+## 1. 准备
+
+- 一个从公网可以 HTTPS 访问的域名，Nginx 已把 `/wx/*` 反代到服务端。
+- 服务端调用微信接口时的公网出口 IP。多实例部署时，每台的出口 IP 都要收集。
+- 一个用于联调的公众号或小程序，以及它的 AppID。
+
+## 2. 创建第三方平台
+
+1. 用开发者账号登录 [微信开放平台](https://open.weixin.qq.com)，在管理中心创建第三方平台，填写基本信息（官方网站地址、平台图标等）。
+2. 在开发配置里选择权限集。权限集决定商户授权后本服务能代调哪些接口。用本服务做代小程序开发，需要勾选小程序的代码管理等相关权限集。各权限集包含的接口见[小程序权限集](https://developers.weixin.qq.com/doc/oplatform/Third-party_Platforms/2.0/product/miniprogram_authority.html)与[公众号权限集](https://developers.weixin.qq.com/doc/oplatform/Third-party_Platforms/2.0/product/offical_account_authority.html)。
+3. 按第 3 节填写开发资料。
+4. 在第三方平台详情页拿到 **AppID** 和 **AppSecret**，留给 `/setup` 向导使用。
+
+开发资料分测试版和现网版两份。全网发布之前，测试版只对「授权测试公众号/小程序列表」里的账号生效；全网发布通过后才对所有账号生效。
+
+## 3. 开发资料字段
+
+| 字段 | 填写 |
+|------|------|
+| 授权事件接收 URL | `https://wxcp.example.com/wx/isv/callback` |
+| 消息与事件接收 URL | `https://wxcp.example.com/wx/isv/app/$APPID$/callback`。`$APPID$` 原样填写，微信推送时会替换成授权方的 AppID |
+| 消息校验 Token | 自己设定，3–32 位英文字母或数字。与 `/setup` 第三步的 Token 一致 |
+| 消息加解密 Key | 43 位字母与数字，即 EncodingAESKey。与 `/setup` 第三步的 EncodingAESKey 一致 |
+| 授权发起页域名 | 只写域名，不带 `https://` 和路径。用管理端「平台 → 授权新账号」发起授权时填 `wxcp.example.com`；下游业务服务用 `/inner/auth-url` 在自己的页面发起授权时，填那个页面的域名 |
+| 授权测试公众号/小程序列表 | 联调用账号的 AppID，用英文 `;` 分隔。全网发布前只有这些账号能授权 |
+| 白名单 IP 地址列表 | 服务端的公网出口 IP，用英文 `;` 分隔。出口 IP 变更时，要先在这里加上新 IP 并发布到现网，否则调用会被拦截 |
+| 小程序服务器域名、小程序业务域名 | 要在管理端「域名与隐私」页给小程序配置的域名，必须先登记在这里 |
+
+两个回调地址的路由在服务端 `internal/router/router.go` 的 `/wx` 分组。`/setup` 第三步会按你当前访问的域名显示这两个地址，可以直接复制，以页面显示为准。
+
+**授权发起页域名的一致性**：放置授权链接的页面、授权链接里的 `redirect_uri`、开发资料里的授权发起页域名，三者的域名必须相同。微信用请求的 `Referer` 判断授权入口页，所以授权链接要从页面上点开，不能粘到浏览器地址栏打开。
+
+**URL 校验**：微信文档写明，开发资料里填写的 URL 会做一次与普通公众号开发模式相同的 echo 校验。本服务的两个 `/wx` 入口只接受 POST，代码里没有处理 GET 形式的校验请求。如果保存开发资料时提示 URL 校验失败，请提 Issue 并附上微信后台的提示。
+
+## 4. 与 `/setup` 向导的对应
+
+`/setup` 第三步的四个输入框：
+
+| `/setup` 字段 | 来自微信开放平台 | 向导的格式检查 |
+|---------------|------------------|----------------|
+| AppID | 第三方平台的 AppID | 6–32 位字母、数字、`-`、`_` |
+| AppSecret | 第三方平台的 AppSecret | 至少 16 位，不含空白 |
+| Token | 开发资料的「消息校验 Token」 | 3–32 位字母或数字 |
+| EncodingAESKey | 开发资料的「消息加解密 Key」 | 43 位字母或数字 |
+
+向导只检查格式。AppID 与 AppSecret 是否正确，要等 ticket 到达、服务端第一次向微信取 `component_access_token` 时才知道，那时向导已经关闭。填错后的恢复步骤见 [`deployment.md`](deployment.md) 的 3.3 节。
+
+Token 与 EncodingAESKey 两边不一致时，有一个更简单的修法：把微信开放平台开发资料里的值改成与 `/setup` 填写的一致。
+
+## 5. 验证
+
+1. **ticket 到达**：填好开发资料后最长等约 10 分钟。管理端「平台 → 服务商状态」页显示收到 ticket 的时间；或在内网执行 `curl -s http://127.0.0.1:8080/inner/component-access-token`，`code` 为 `0` 即成功。
+2. **授权一个测试账号**：在管理端「平台 → 授权新账号」生成链接。PC 方式用页面上的按钮打开；移动端方式让商户用微信扫二维码。
+3. **确认落库**：「平台 → 回调流水」里出现一条 `authorized`，状态为成功；左侧账号列表出现该账号。
+
+## 6. 全网发布
+
+全网发布前，只有「授权测试公众号/小程序列表」里的账号能授权。申请全网发布时，微信会用专用测试号做自动化检测，规则见[全网发布接入检测说明](https://developers.weixin.qq.com/doc/oplatform/Third-party_Platforms/2.0/operation/thirdparty/releases_instructions.html)：
+
+- **验证票据推送**：本服务收到 ticket 后回 `success`，无需额外处理。
+- **消息相关检测**：只在勾选了公众号「消息管理」或小程序「客服消息管理」权限集时进行。检测会给专用测试号发文本消息，要求按固定内容被动回复，或调用客服消息接口回复。本服务不处理消息内容，这部分要由下游业务服务完成：
+  1. 专用测试号会被自动授权给你的平台，授权后出现在管理端账号列表里。在每个专用测试号的「事件下推」页配置下游接收地址。
+  2. 下游按检测规则处理转发来的消息：需要被动回复的，直接在响应里返回回复 XML；需要客服消息的，先返回空响应，再用消息里的授权码调用 `POST /inner/auth-callback`，用 `GET /inner/authorizer-access-token` 取令牌后自己调用微信客服消息接口。接口格式见 [`integration.md`](integration.md)。
+
+这套流程按接口契约推导而来，还没有在真实的全网发布检测中验证过。
+
+## 7. 常见问题
+
+### ticket 迟迟不到
+
+表现：十几分钟后 `/inner/component-access-token` 仍返回 `1001`，「服务商状态」页没有 ticket 时间。按顺序检查：
+
+1. **授权事件接收 URL 的路径**是否为 `/wx/isv/callback`。路径错了就收不到任何推送。
+2. **公网是否可达**。从外网执行下面的命令，应该返回 `success`：
+
+   ```bash
+   curl -s -X POST https://wxcp.example.com/wx/isv/callback; echo
+   ```
+
+   返回 404、502 或超时，问题在 DNS、证书或 Nginx 的 `/wx/` 反代。
+3. **服务是否已初始化**。未初始化时日志里有 `callback: 系统尚未初始化，回调已丢弃`，先完成 `/setup`。
+4. **Token 与 EncodingAESKey 是否两边一致**。不一致时验签或解密失败，服务端仍给微信回 `success`，微信后台不会报错，只能看服务端日志，见下一条。
+
+### 回调验签失败
+
+服务端日志有 `callback: 处理失败`，`err` 是 `callback: 签名校验失败`：开发资料的「消息校验 Token」与 `/setup` 填写的不一致。
+
+`err` 以 `wxcrypto.Decrypt:` 开头：验签通过但解密失败，「消息加解密 Key」与 `/setup` 填写的 EncodingAESKey 不一致。
+
+日志是 `callback: 缺少 msg_signature，请检查转发方是否透传该参数`：反代把 URL 上的查询参数丢了。微信把 `msg_signature`、`timestamp`、`nonce` 放在查询串里，`proxy_pass` 后面不要写会改写 URI 的路径。本服务只认 `msg_signature`，不会退回去用 `signature`。
+
+改法：把微信开放平台开发资料里的值改成与 `/setup` 一致；记不清 `/setup` 填了什么，就按 [`deployment.md`](deployment.md) 3.3 节清表重填。
+
+### 回调被忽略：AppId 不符
+
+服务端日志有 `callback: 忽略非本服务商的报文`，带 `msg_appid` 与 `self_appid` 两个字段。说明报文能解密，但解出来的服务商 AppID 与 `/setup` 填写的 AppID 不同。这类回调不落流水，直接回 `success`。
+
+常见原因：`/setup` 的 AppID 填错了；或者另一个第三方平台也把回调地址指向了这个域名。前者按 [`deployment.md`](deployment.md) 3.3 节恢复。
+
+### 授权页报「授权入口页所在域名：空」或域名不一致
+
+授权链接被粘到地址栏打开，或者从别的站点跳转过来，请求没有带 `Referer`。在管理端「授权新账号」页用按钮打开链接。仍然报错时，检查第 3 节说的三个域名是否一致。
+
+### 调用微信接口提示 IP 不在白名单
+
+`/inner` 返回 `1003`，`msg` 里带微信的 `errcode` 与 `errmsg`，内容指向调用方 IP 未登记。把服务端的公网出口 IP 加进开发资料的「白名单 IP 地址列表」。多实例时每台都要加。

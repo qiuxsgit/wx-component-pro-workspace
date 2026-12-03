@@ -1,0 +1,383 @@
+# 下游业务服务接入
+
+本文写给下游业务服务的开发者：怎样从本服务取令牌和账号信息，怎样接收本服务转发的授权方消息。
+
+下游通过两条路径使用本服务：
+
+1. **调用 `/inner/*` 内网接口**：取服务商令牌、授权方令牌、授权链接、账号信息，代小程序登录、取手机号等。
+2. **接收事件下推**：微信推给授权方的消息与事件，由本服务验签解密后同步 POST 给下游，下游的回复由本服务加密后交回微信。
+
+接口细节以服务端代码为准：`internal/innerapi/`（`/inner` 接口）与 `internal/dispatch/`（事件下推）。
+
+## 1. 部署要求
+
+- **`/inner/*` 没有鉴权**，只靠网络隔离保护。它只能对下游所在的内网开放，公网必须访问不到。Nginx 写法见 [`deployment.md`](deployment.md) 第 6 节。下游也可以在内网直连服务端端口（默认 8080）。
+- 服务端要先完成 `/setup` 初始化，并收到第一张 ticket。在此之前取令牌接口返回 `1005` 或 `1001`，属于正常状态。
+- 建议每个请求带上 `X-Caller` 头，值是调用方的服务名，例如 `X-Caller: order-service`。它是可选的；带了之后，管理端「令牌流水」页能看出是谁在取令牌，不带则显示为未具名。只保留字母、数字、`.`、`_`、`-` 字符。
+- 响应头 `X-Request-ID` 是本次请求的追踪号。请求里带了就原样透传，没带就由服务端生成。排查问题时把它和服务端日志对上。
+
+## 2. 响应信封与错误码
+
+所有 `/inner/*` 接口的 HTTP 状态码都是 200，结果看响应体：
+
+```json
+{ "code": 0, "msg": "", "data": { } }
+```
+
+`code` 为 `0` 表示成功，其余都是失败，`data` 为 `null`，`msg` 是给人看的原因。这个信封与管理端接口的 `code:200` 刻意不同，是对下游的固定契约。
+
+| code | 含义 | 下游怎么处理 |
+|------|------|--------------|
+| `0` | 成功 | — |
+| `1001` | `component_verify_ticket` 尚未就绪 | 初始化后的头 10 分钟内属于正常状态，稍后重试。持续出现说明微信停推 ticket，通知运维检查回调配置 |
+| `1002` | 授权方不存在或需要重新授权 | 本服务没有该授权方可用的 `refresh_token`。重试没有用，引导商户重新授权 |
+| `1003` | 微信接口失败，或服务端内部错误 | 微信返回错误时 `msg` 形如 `微信接口失败: errcode=40013 errmsg=invalid appid`，按 errcode 处理；网络错误等其它情况 `msg` 只有固定文案。可以带退避重试，持续失败时拿 `X-Request-ID` 找运维查服务端日志 |
+| `1004` | 参数错误 | `msg` 写明哪个参数不对。修正请求，不要重试 |
+| `1005` | 服务端尚未初始化 | 运维还没完成 `/setup`，或这台实例还没装配。稍后重试 |
+
+服务端不会把内部错误原文回传给下游，只有微信返回的 errcode 与 errmsg 会放进 `msg`。
+
+## 3. 接口
+
+`appid` 参数都要符合 `^[A-Za-z0-9_-]{1,32}$`，否则返回 `1004`。
+
+### 3.1 取服务商令牌
+
+`GET /inner/component-access-token`，无参数。
+
+```bash
+curl -s -H 'X-Caller: order-service' http://wxcp-server.internal:8080/inner/component-access-token
+```
+
+```json
+{ "code": 0, "msg": "", "data": { "token": "<component_access_token>" } }
+```
+
+可能的错误码：`1001`、`1003`、`1005`。
+
+### 3.2 取授权方令牌
+
+`GET /inner/authorizer-access-token?appid=<授权方 appid>`
+
+```bash
+curl -s -H 'X-Caller: order-service' \
+  'http://wxcp-server.internal:8080/inner/authorizer-access-token?appid=wx1234567890abcdef'
+```
+
+```json
+{ "code": 0, "msg": "", "data": { "token": "<authorizer_access_token>" } }
+```
+
+可能的错误码：`1001`、`1002`（授权方不存在或需重新授权）、`1003`、`1004`、`1005`。
+
+### 3.3 生成授权页链接
+
+`GET /inner/auth-url?redirect_uri=<回跳地址>&auth_type=<1|2|3>&kind=<pc|mobile>`
+
+| 参数 | 说明 |
+|------|------|
+| `redirect_uri` | 必填。商户授权完成后微信跳回的地址，查询串里要做 URL 编码。域名必须与开发资料的授权发起页域名一致 |
+| `auth_type` | 必填。`1` 只显示公众号，`2` 只显示小程序，`3` 两者都显示 |
+| `kind` | 必填，只认小写。`pc` 是电脑端扫码授权页；`mobile` 是移动端链接，只能在微信客户端里打开 |
+
+```json
+{ "code": 0, "msg": "", "data": { "url": "https://mp.weixin.qq.com/cgi-bin/componentloginpage?..." } }
+```
+
+每次调用都会向微信申请新的预授权码，链接约 10 分钟后失效，不要缓存。授权入口页也必须在授权发起页域名下，并通过页面上的链接或按钮打开，详见 [`wechat-platform-setup.md`](wechat-platform-setup.md)。
+
+可能的错误码：`1001`、`1003`、`1004`、`1005`。
+
+### 3.4 用授权码完成授权
+
+`POST /inner/auth-callback`，`Content-Type: application/json`
+
+```json
+{ "auth_code": "<微信跳回 redirect_uri 时附带的 auth_code>" }
+```
+
+```json
+{ "code": 0, "msg": "", "data": { "appid": "wx1234567890abcdef" } }
+```
+
+本服务用授权码向微信换取授权信息，保存 `refresh_token`、令牌、权限集与账号信息，返回授权方 appid。微信同时会推送 `authorized` 事件，本服务收到后也会落库，所以即使下游没调这个接口，授权也不会丢；这个接口的作用是让下游当场拿到 appid。
+
+可能的错误码：`1001`、`1003`、`1004`（缺 `auth_code`）、`1005`。
+
+### 3.5 查询授权方账号信息
+
+`GET /inner/authorizer?appid=<授权方 appid>`
+
+```json
+{
+  "code": 0,
+  "msg": "",
+  "data": {
+    "appid": "wx1234567890abcdef",
+    "account_type": 2,
+    "nick_name": "示例小程序",
+    "head_img": "https://...",
+    "user_name": "gh_0123456789ab",
+    "alias": "",
+    "principal_name": "示例科技有限公司",
+    "service_type": 0,
+    "verify_type": 0,
+    "func_ids": [17, 18, 19],
+    "auth_status": 1,
+    "authorized_at": "2026-08-15T10:00:00.123456+08:00",
+    "unauthorized_at": null,
+    "created_at": "2026-08-15T10:00:00.123456+08:00",
+    "updated_at": "2026-08-15T10:00:00.123456+08:00"
+  }
+}
+```
+
+| 字段 | 说明 |
+|------|------|
+| `account_type` | `1` 公众号，`2` 小程序 |
+| `user_name` | 授权方原始 ID（`gh_` 开头） |
+| `principal_name` | 主体名称 |
+| `service_type` / `verify_type` | 微信 `api_get_authorizer_info` 返回的类型与认证类型，原值透传 |
+| `func_ids` | 授权给本平台的权限集 ID 列表，可能为 `null` |
+| `auth_status` | `1` 已授权，`0` 已取消授权。已取消授权的账号照常返回 `code: 0`，要看这个字段判断 |
+| `authorized_at` / `unauthorized_at` | 最近一次授权成功、取消授权的时间，没有时为 `null` |
+
+时间字段是 RFC 3339 格式。这个接口**不返回任何令牌**，取令牌请用 3.2。
+
+可能的错误码：`1002`（本地没有这个授权方的账号信息）、`1003`、`1004`、`1005`。
+
+### 3.6 小程序登录 code2session
+
+`POST /inner/code2session`
+
+```json
+{ "appid": "<小程序 appid>", "js_code": "<小程序 wx.login 拿到的 code>" }
+```
+
+```json
+{ "code": 0, "msg": "", "data": { "openid": "o...", "unionid": "", "session_key": "<session_key>" } }
+```
+
+只返回微信给的 `openid`、`unionid`、`session_key`，不建用户、不发会话。`unionid` 在微信没有返回时是空字符串。`session_key` 能解密用户数据，下游自己保管，不要写进日志。这个接口不查本地授权方表，appid 不对时微信返回错误，表现为 `1003`。
+
+可能的错误码：`1001`、`1003`、`1004`、`1005`。
+
+### 3.7 获取小程序用户手机号
+
+`POST /inner/mp/user-phone`
+
+```json
+{ "appid": "<小程序 appid>", "code": "<手机号快速验证组件返回的 code>" }
+```
+
+```json
+{
+  "code": 0,
+  "msg": "",
+  "data": {
+    "phone_number": "+86 13800000000",
+    "pure_phone_number": "13800000000",
+    "country_code": "86",
+    "watermark": { "timestamp": 1755400000, "appid": "<小程序 appid>" }
+  }
+}
+```
+
+字段原样来自微信 `getuserphonenumber` 接口。本服务不落库手机号，也不写日志。
+
+可能的错误码：`1001`、`1003`、`1004`、`1005`。
+
+### 3.8 获取小程序用户加密密钥
+
+`POST /inner/mp/user-encrypt-key`
+
+```json
+{ "appid": "<小程序 appid>", "openid": "<用户 openid>", "signature": "<签名>", "sig_method": "hmac_sha256" }
+```
+
+`signature` 由下游用该用户的 `session_key` 计算：`hex(HMAC_SHA256(session_key, ""))`，即以 `session_key` 为密钥对空字符串签名。`sig_method` 可省略，默认 `hmac_sha256`。
+
+```json
+{
+  "code": 0,
+  "msg": "",
+  "data": {
+    "key_info_list": [
+      { "encrypt_key": "<密钥>", "version": 10, "expire_in": 3600, "iv": "<iv>" }
+    ]
+  }
+}
+```
+
+可能的错误码：`1001`、`1003`、`1004`、`1005`。
+
+## 4. 令牌的使用建议
+
+- **每次调用微信接口前向本服务取令牌，不要自己长期缓存。** 本服务把令牌缓存在 Redis，命中缓存时不访问微信；剩余有效期不足 10 分钟时，先返回仍然有效的旧令牌，同时在后台续期。下游自己缓存的话，本服务续期或管理员人工作废之后，下游手里的旧令牌就失效了。
+- **令牌只给调用微信用**，不要写进日志或返回给前端。
+- 微信对本服务给的令牌返回 `40001`（令牌无效），通常是有别的系统用同一个 AppSecret 换发了令牌。这时重新取到的多半还是同一个值。请运维在管理端作废该令牌并立即重新取号：服务商令牌在「平台 → 服务商状态」，授权方令牌在该账号的概览页。
+
+## 5. 事件下推
+
+### 5.1 哪些消息会转发
+
+微信推到「消息与事件接收 URL」（`/wx/isv/app/$APPID$/callback`）的授权方消息与事件，本服务验签、解密、去重、落流水之后：
+
+- 代码审核结果 `weapp_audit_success`、`weapp_audit_fail`、`weapp_audit_delay` 由本服务自己处理，**不转发**。
+- 其余一切（用户发来的消息、关注与取消关注、模板消息发送结果等）**同步转发**给该授权方配置的接收地址。
+
+服务商全局事件（ticket、授权、更新授权、取消授权）只由本服务消费，不转发。
+
+### 5.2 配置接收地址
+
+接收地址按授权方逐个配置，没有全局默认值。在管理端打开该账号的「事件下推」页：
+
+1. 填写接收地址。必须是 `http://` 或 `https://`，带主机名，不能带 `user:pass@` 和 `#` 片段，最长 512 字符。内网地址可以用；`http://` 会有明文传输提示，但不阻止保存。
+2. 首次保存时页面会显示**签名密钥**，形如 `wxc_ep_` 加 64 位十六进制，共 71 个字符。**明文只显示这一次**，请立即复制到下游配置里。之后页面只显示掩码。
+3. 需要换密钥时点「重置密钥」，新密钥同样只显示一次，旧密钥立即失效。
+4. 下游维护期间可以关掉「启用下推」开关，配置与密钥保留；「删除配置」会连密钥一起删掉。
+
+没有配置或已停用的授权方，消息照常落流水，状态记为「跳过」，并给微信回 `success`。之后配好地址，可以在「平台 → 回调流水」里筛出这些记录重放补投。
+
+### 5.3 请求格式
+
+```http
+POST <接收地址>
+Content-Type: application/xml; charset=utf-8
+User-Agent: wx-component-pro/<版本>
+X-Wxc-Appid: wx1234567890abcdef
+X-Wxc-Event-Id: 10086
+X-Wxc-Idempotency-Key: msg:24000000123456789
+X-Wxc-Msg-Type: text
+X-Wxc-Delivery: initial
+X-Wxc-Timestamp: 1755400000
+X-Wxc-Nonce: 7f3a91c2b4d5e6f0
+X-Wxc-Signature: <64 位十六进制>
+
+<xml><ToUserName><![CDATA[gh_0123456789ab]]></ToUserName><FromUserName><![CDATA[o...]]></FromUserName>...</xml>
+```
+
+请求体是微信报文解密后的**明文 XML 原文**，逐字节原样，格式与微信直接推给公众号或小程序的消息相同。
+
+| 请求头 | 说明 |
+|--------|------|
+| `X-Wxc-Appid` | 授权方 appid |
+| `X-Wxc-Event-Id` | 本服务回调流水的 ID（字符串）。重推与重放时不变 |
+| `X-Wxc-Idempotency-Key` | 去重键，请当作不透明字符串使用，最长 128 字符。目前的形式：有 `MsgId` 的报文是 `msg:<MsgId>`，没有 `MsgId` 的事件是 `wevt:<Event>:<ToUserName>:<FromUserName>:<CreateTime>`，超长时是 `evth:<sha256>` |
+| `X-Wxc-Msg-Type` | 报文的 `MsgType`，不解析 XML 也能路由 |
+| `X-Wxc-Event` | 报文的 `Event`，只在 `MsgType` 为 `event` 时出现 |
+| `X-Wxc-Delivery` | `initial` 首次投递；`retry` 微信重推后再次投递；`replay` 管理员在管理端重放 |
+| `X-Wxc-Timestamp` / `X-Wxc-Nonce` | 签名用的 Unix 秒级时间戳与 16 位十六进制随机串 |
+| `X-Wxc-Signature` | 签名，算法见 5.4 |
+
+### 5.4 验签
+
+```
+signingString   = X-Wxc-Timestamp + "\n" + X-Wxc-Nonce + "\n" + hex(SHA256(请求体原始字节))
+X-Wxc-Signature = hex(HMAC_SHA256(签名密钥, signingString))
+```
+
+签名覆盖的是请求体的 SHA-256 摘要。下游要用**原始字节**计算，不要先解析 XML 再重新序列化。校验时：
+
+- 用常数时间比较签名；
+- 拒绝与当前时间相差超过 300 秒的 `X-Wxc-Timestamp`；
+- 防重放用 `X-Wxc-Idempotency-Key` 去重，本服务不保存 nonce。
+
+Go 示例：
+
+```go
+import (
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
+	"net/http"
+	"strconv"
+	"time"
+)
+
+func verifyWxc(secret string, h http.Header, body []byte) bool {
+	ts := h.Get("X-Wxc-Timestamp")
+	t, err := strconv.ParseInt(ts, 10, 64)
+	if err != nil {
+		return false
+	}
+	if d := time.Now().Unix() - t; d > 300 || d < -300 {
+		return false
+	}
+	sum := sha256.Sum256(body)
+	mac := hmac.New(sha256.New, []byte(secret))
+	mac.Write([]byte(ts + "\n" + h.Get("X-Wxc-Nonce") + "\n" + hex.EncodeToString(sum[:])))
+	want := hex.EncodeToString(mac.Sum(nil))
+	return hmac.Equal([]byte(want), []byte(h.Get("X-Wxc-Signature")))
+}
+```
+
+Python 示例：
+
+```python
+import hashlib, hmac, time
+
+def verify_wxc(secret: str, headers, body: bytes) -> bool:
+    ts = headers["X-Wxc-Timestamp"]
+    if abs(time.time() - int(ts)) > 300:
+        return False
+    signing = ts + "\n" + headers["X-Wxc-Nonce"] + "\n" + hashlib.sha256(body).hexdigest()
+    want = hmac.new(secret.encode(), signing.encode(), hashlib.sha256).hexdigest()
+    return hmac.compare_digest(want, headers["X-Wxc-Signature"])
+```
+
+服务端的权威实现是 `internal/dispatch/forwarder.go` 的 `Sign` 函数。
+
+### 5.5 下游怎么响应
+
+本服务只认两种响应，前后空白会被忽略：
+
+| 下游返回 | 本服务的处理 | 流水状态 |
+|----------|--------------|----------|
+| `2xx`，响应体为空或 `success`（不分大小写） | 不回复用户，给微信回 `success` | 成功 |
+| `2xx`，响应体以 `<xml` 开头 | 当作被动回复明文，加密后回给微信 | 成功 |
+| `2xx`，其它任何内容（HTML 错误页、JSON 等） | **按失败处理** | 失败，记录响应体前 512 字符 |
+| 非 `2xx`，包括 `3xx` | 失败。本服务不跟随重定向 | 失败，记录状态码与响应体前 512 字符 |
+| 超时、连接失败 | 失败 | 失败，记录错误 |
+
+第三行是刻意的：下游挂掉时，反代经常返回 HTTP 200 的错误页。宽容处理会让消息悄悄消失，而流水显示成功。本服务最多读取 64KB 响应体。
+
+被动回复的格式与微信公众号、小程序的被动回复相同，`ToUserName` 与 `FromUserName` 对调。下游返回明文，不需要自己加密：
+
+```xml
+<xml>
+  <ToUserName><![CDATA[用户的 openid]]></ToUserName>
+  <FromUserName><![CDATA[gh_0123456789ab]]></FromUserName>
+  <CreateTime>1755400000</CreateTime>
+  <MsgType><![CDATA[text]]></MsgType>
+  <Content><![CDATA[你好]]></Content>
+</xml>
+```
+
+### 5.6 超时
+
+微信只等 5 秒。本服务给下游的单次请求整体超时是 `DISPATCH_TIMEOUT_MS`，默认 3500 毫秒，包括建立连接与读取响应体。剩下的时间留给解密、落库和加密回包。
+
+下游应在超时内完成响应。耗时的业务先返回 `success`，再异步处理；需要稍后回复用户的，用客服消息接口自己发送。
+
+### 5.7 失败、重推与重放
+
+本服务**不做本地重试**，补偿完全依靠微信重推和管理端重放：
+
+- 转发失败时，本服务给微信回空 body。微信约 5 秒后重推，最多 3 次。重推到达时本服务复用同一条流水再投递一次，`X-Wxc-Event-Id` 与 `X-Wxc-Idempotency-Key` 不变，`X-Wxc-Delivery` 为 `retry`。
+- 3 次都失败后，微信不再推送，用户可能看到「该公众号提供的服务出现故障」。这条流水保持失败状态，管理员修好下游后可以在「平台 → 回调流水」里重放。
+- 重放时 `X-Wxc-Delivery` 为 `replay`。重放时微信早已不再等待，所以**下游返回的被动回复会被丢弃**；需要回复用户的，下游据此改用客服消息接口。
+
+所以**下游必须按 `X-Wxc-Idempotency-Key` 去重**。最典型的重复投递是：下游已经处理完，但响应超过了超时时间，本服务判为失败，微信随后重推。
+
+## 6. 授权一个新商户
+
+由下游页面发起授权的完整流程：
+
+1. 下游页面调用 `GET /inner/auth-url` 取链接，`redirect_uri` 指向下游自己的页面。放置链接的页面、`redirect_uri`、开发资料的授权发起页域名三者域名一致。
+2. 商户在页面上点开链接（PC），或在微信里打开移动端链接，确认授权。
+3. 微信跳回 `redirect_uri`，查询串带 `auth_code`。下游调用 `POST /inner/auth-callback` 拿到授权方 appid。
+4. 之后用 `GET /inner/authorizer?appid=` 查账号信息，用 `GET /inner/authorizer-access-token?appid=` 取令牌。
+5. 需要接收该账号的消息时，请运维在管理端为它配置事件下推地址（见 5.2）。
+
+也可以由运维在管理端「平台 → 授权新账号」生成链接发给商户，授权结果由微信推送的 `authorized` 事件落库，下游不需要参与。

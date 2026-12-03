@@ -1,0 +1,544 @@
+# 生产部署
+
+本文讲如何把 wx-component-pro 部署到生产环境并接上真实微信。只想在本机看一眼，用根目录 README 的「快速上手」即可。
+
+文中示例统一使用：
+
+| 项 | 示例值 |
+|----|--------|
+| 管理端与微信回调的域名 | `wxcp.example.com` |
+| 公开站域名 | `www.example.com` |
+| 服务端部署目录（下文记作 `$APP_DIR`） | `/web/deploy/wx-component-pro-server` |
+| 管理端静态目录 | `/web/deploy/wx-component-pro-admin` |
+| 公开站静态目录 | `/web/deploy/wx-component-pro-public` |
+
+部署顺序：准备依赖 → 建库 → 写配置 → 部署服务端 → 配 Nginx 与静态文件 → 首次初始化 → 在微信开放平台填回调地址 → 接入下游。
+
+## 1. 前置条件
+
+| 组件 | 要求 |
+|------|------|
+| MySQL | 8.0，字符集 utf8mb4 |
+| Redis | **必需**，单实例部署也一样。所有表的主键由 Redis 计数器 `wxcp:idseq:<表名>` 生成，令牌缓存与分布式锁也在 Redis。要开启持久化：计数器归零后，新的 INSERT 会撞上已有主键 |
+| 公网 HTTPS 域名 | 微信只能推送到公网可达的地址；管理端会话 Cookie 带 `Secure`，纯 HTTP 下登录不了 |
+| 固定出口 IP | 服务端调用微信接口的出口 IP 要填进微信开放平台的白名单 |
+| 服务器 | 二进制路线：Linux（默认构建 amd64），装有 `bash` 与 `curl`（`server.sh` 用它做健康检查）。用 `deploy.sh` 时目标机还需要 `rsync` 和免密 ssh |
+
+多实例部署时，所有实例共用同一个 MySQL 库、同一个 Redis，以及同一个 `CONFIG_ENCRYPTION_KEY`。
+
+## 2. 建库
+
+`wx-component-pro-server/sqls/` 下有三类脚本：
+
+| 路径 | 用途 |
+|------|------|
+| `sqls/full/v<版本>.sql` | 该版本的完整 schema，**新装**在空库上执行一次 |
+| `sqls/release/v<版本>.sql` | 该版本相对上一版的增量，**升级**用。已冻结，不再修改 |
+| `sqls/develop/develop.sql` | 上次归档之后新增、还没归档的 DDL |
+
+部署脚本与服务端都**不会**执行 DDL，建库和升级由人在目标库上完成。
+
+### 2.1 新装
+
+```bash
+cd wx-component-pro-server
+DB_HOST=127.0.0.1 DB_USER=root DB_NAME=wxcp
+
+mysql -h "$DB_HOST" -u "$DB_USER" -p -e "CREATE DATABASE $DB_NAME DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci"
+ls sqls/full/    # 找版本号最大的一份，下面以 v0.0.10 为例
+mysql -h "$DB_HOST" -u "$DB_USER" -p "$DB_NAME" < sqls/full/v0.0.10.sql
+mysql -h "$DB_HOST" -u "$DB_USER" -p "$DB_NAME" < sqls/develop/develop.sql
+```
+
+执行完后记下两件事：用的是哪个 `full/` 版本，以及当时 `develop.sql` 对应的提交（`git log -1 --format=%h -- sqls/develop/develop.sql`）。升级时要靠它们判断库里已经有什么。
+
+### 2.2 升级
+
+1. 确认目标库现在的状态。库里没有记录 schema 版本的表，以你自己的记录为准。用 `deploy.sh` 部署过的机器上，`$APP_DIR/.deployed-rev` 记着上次部署的完整提交号，可以用 `git diff <该提交> HEAD -- sqls/` 看这之后 SQL 变了什么。
+2. 按版本号从小到大，执行 `sqls/release/` 中比当前库新的文件。
+3. 执行 `sqls/develop/develop.sql` 中还没执行过的语句。
+4. 先执行 DDL，再部署新版本的服务端。DDL 只做向后兼容的改动（加表、加带默认值的列），旧代码在新 schema 上照常运行。
+
+两个容易出错的地方：
+
+- **执行过的 `develop.sql` 会被归档进下一个 `release/` 文件。** 例如新装时跑过的 `develop.sql`，下次归档后会出现在 `release/v<下一版>.sql` 里。升级到那一版时要跳过已执行的部分，否则对已存在的表再跑 `CREATE TABLE` 会报错。
+- **归档不等于已上线。** 某个版本出现在 `release/` 里，只说明它被冻结了，不代表任何库执行过它。每次升级前都要确认目标库的实际状态。
+
+## 3. 配置
+
+服务端的配置全部来自环境变量。模板是 `wx-component-pro-server/.env.example`，复制成 `$APP_DIR/.env`（权限 `0600`）后修改。
+
+服务端和 `admin-cli` 启动时会自己找 `.env`：先看 `ENV_FILE` 指定的路径，再看可执行文件上一级目录（即 `$APP_DIR/.env`），最后看当前目录。已经存在的环境变量优先，文件只补缺的项。
+
+### 3.1 必填与生产相关项
+
+| 变量 | 说明 |
+|------|------|
+| `CONFIG_ENCRYPTION_KEY` | **必填**。加密库中 AppSecret、Token、EncodingAESKey 的主密钥，64 位十六进制，用 `openssl rand -hex 32` 生成。所有实例必须同值；`server` 与 `admin-cli` 缺了它都起不来 |
+| `DB_HOST` `DB_PORT` `DB_USER` `DB_PASSWORD` `DB_NAME` | MySQL 连接。库名默认 `wxcp` |
+| `MC_TYPE` | 生产必须是 `redis`。`local` 是进程内缓存，重启即丢主键计数器，只适合本地开发 |
+| `REDIS_ADDR` `REDIS_PASSWORD` `REDIS_DB` | Redis 连接 |
+| `LOG_FILE` | 生产必须填**绝对路径**，如 `/web/deploy/wx-component-pro-server/logs/app.log`。非空时日志写该文件并在应用内轮转（`LOG_MAX_SIZE_MB` `LOG_MAX_BACKUPS` `LOG_MAX_AGE_DAYS` `LOG_COMPRESS`）。留空则写 stdout |
+| `SETUP_TOKEN_FILE` | 初始 token 落盘路径，生产必须填**绝对路径**，如 `/web/deploy/wx-component-pro-server/data/initial-setup-token`。初始化完成后自动删除 |
+| `OPS_TOKEN` | 可选。`/ops` 运维接口的密钥，用 `openssl rand -hex 32` 生成。留空则 `/ops` 整组不注册 |
+| `DISPATCH_TIMEOUT_MS` | 事件下推的整体超时，默认 `3500`，取值 1–5000，越界启动失败。微信只等 5 秒 |
+| `PORT` | 监听端口，默认 `8080`。服务端监听所有网卡 |
+
+`LOG_FILE` 与 `SETUP_TOKEN_FILE` 必须用绝对路径，是因为 `server.sh` 启动进程前不切换目录，相对路径会按执行脚本时所在的目录解析。
+
+其余变量（`LOG_LEVEL`、`IDGEN_*`、`TOKEN_AUDIT_*`）保持默认即可，含义见 `.env.example`。`IDGEN_HEAL` 目前没有接线，设了也不生效。
+
+老版本的 `COMPONENT_APPID` 等四个 `COMPONENT_*` 变量已经删除，留在 `.env` 里不会被读取，也不会报错。服务商凭据只通过 `/setup` 向导填写。
+
+### 3.2 每台机专属的值：`.env.host`
+
+`GOMEMLIMIT` 由 Go 运行时直接读取，每台机按自己的内存现算，写在 `$APP_DIR/.env.host`。`server.sh` 在 `.env` 之后加载它，部署脚本从不覆盖它。它只对 `server.sh` 启动的进程生效。
+
+生产机没有 swap 时必须配，否则内存尖峰时进程会被 OOM killer 杀掉。在目标机上计算：
+
+1. `free -k` 看总内存与余量。
+2. `ps -o rss=,cmd= -p "$(cat $APP_DIR/run/server.pid)"` 看本进程当前占用。
+3. 进程预算 = 总内存 − 系统预留（约 150M）− 同机其它进程。
+4. `GOMEMLIMIT` ≈ 进程预算 × 0.9，例如 `GOMEMLIMIT=420MiB`。
+
+`GOGC` 保持默认，不要设成 `off`。
+
+### 3.3 主密钥保管与恢复
+
+`CONFIG_ENCRYPTION_KEY` 丢失，库里的密文就永久解不开。请离线备份，不要放进任何代码仓库。
+
+`deploy.sh` 下发 `.env` 时会比对主密钥：目标机已有的值与新配置不同，就拒绝覆盖、不重启（见 4.4）。
+
+**主密钥配错**（比如某台机的 `.env` 写错了）：服务端启动失败，日志里有 `setup.Prepare 装配已初始化的系统失败（主密钥是否变更？）`。这时把主密钥改回正确的值即可，**不要**清表。
+
+**服务商凭据填错，或主密钥确实丢了**：向导只能校验 EncodingAESKey 的格式，AppID 与 AppSecret 要等 ticket 到了才验得出来，那时 `/setup` 已经关闭。恢复步骤缺一不可：
+
+1. 在库里执行 `DELETE FROM system_config;`。`admin_user` 保留，管理员账号不用重建。
+2. **重启每一个实例。** 已经装配过的实例会一直用内存里的旧凭据，漏重启一台，就会表现为「改完还是老样子」。
+3. 新的初始 token 出现在抢到生成权的那台机上：日志里 `grep 'INITIAL SETUP TOKEN'`，或读它的 `SETUP_TOKEN_FILE`。
+4. 重走 `/setup` 向导，**用同一个用户名**，密码会被覆盖。换别的用户名会多出一个管理员账号。
+
+## 4. 路线一：二进制部署
+
+### 4.1 构建
+
+在装有 Go 1.25.7 的机器上：
+
+```bash
+cd wx-component-pro-server
+CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags='-s -w' -o bin/server ./cmd/server
+CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags='-s -w' -o bin/admin-cli ./cmd/admin-cli
+```
+
+产物是静态二进制，目标机不需要匹配的 glibc。`scripts/deploy.sh` 用同样的参数构建，另外把版本号与构建时间写进二进制。
+
+### 4.2 目录布局
+
+```
+/web/deploy/wx-component-pro-server/      $APP_DIR
+├── bin/
+│   ├── server
+│   └── admin-cli
+├── scripts/server.sh                      控制脚本
+├── .env                                   共用配置，权限 0600
+├── .env.host                              本机专属（GOMEMLIMIT），部署从不覆盖
+├── .lb.conf                               可选，发布时摘流量，部署从不覆盖
+├── logs/
+│   ├── app.log                            应用日志（LOG_FILE）
+│   ├── server.log                         进程的 stdout/stderr
+│   └── backup/                            每次启动前轮转出的旧 server.log
+├── run/server.pid
+├── data/initial-setup-token               初始化完成后自动删除
+├── .deployed-rev                          deploy.sh 写入：本机跑的完整提交号
+└── .deployed-config-version               deploy.sh 写入：下发配置的版本标识
+```
+
+### 4.3 手工安装与启停
+
+```bash
+APP_DIR=/web/deploy/wx-component-pro-server
+mkdir -p "$APP_DIR"/{bin,scripts,logs,run,data}
+cp bin/server bin/admin-cli "$APP_DIR/bin/"
+cp scripts/server.sh "$APP_DIR/scripts/"
+cp .env.example "$APP_DIR/.env" && chmod 600 "$APP_DIR/.env"
+vi "$APP_DIR/.env"    # 按第 3 节填写
+
+bash "$APP_DIR/scripts/server.sh" start
+```
+
+`server.sh` 的四个子命令：
+
+| 命令 | 行为 |
+|------|------|
+| `start` | 加载 `.env` 与 `.env.host`，后台启动，轮询 `/health` 最多 60 秒（`START_TIMEOUT`）。进程中途退出或超时，打印日志末尾 30 行并以非零退出 |
+| `stop` | 发 SIGTERM，最多等 30 秒（`STOP_TIMEOUT`），仍未退出则 SIGKILL |
+| `restart` | `stop` 后 `start` |
+| `status` | 健康返回 0，进程在但不健康返回 1，未运行返回 3 |
+
+`start` 与 `status` 成功后会再查一次初始化状态。尚未初始化时，它会提示初始 token 去哪里取。
+
+启动失败的常见原因：`CONFIG_ENCRYPTION_KEY` 缺失或格式不对；连不上 MySQL 或 Redis；已初始化但主密钥变了。
+
+`server.sh` 只负责启停，不会在进程崩溃后自动拉起。需要守护时请自行用进程管理工具托管，并保证它加载同一份 `.env`。
+
+### 4.4 用 `deploy.sh` 批量部署
+
+`scripts/deploy.sh` 在构建机上运行：构建两个二进制，然后逐台 ssh 到目标机完成同步与重启。
+
+```bash
+cd wx-component-pro-server
+wxc_server_host=root@web1,root@web2 \
+wxc_deploy_path=/web/deploy/wx-component-pro-server \
+bash scripts/deploy.sh
+```
+
+对每台目标机，它依次：创建 `bin` `scripts` `logs` `run` `data` 目录 → rsync `server` 与 `admin-cli` → rsync `server.sh` → 按需下发 `.env` → `server.sh restart` → 写 `.deployed-rev`。一台失败不影响其余各台，结束时报告失败台数并以非零退出。
+
+| 变量 | 说明 |
+|------|------|
+| `wxc_server_host` | **必填**。ssh 目标，逗号分隔，如 `root@web1,root@web2` |
+| `wxc_deploy_path` | **必填**。目标机上的部署目录绝对路径 |
+| `wxc_env_file` | 可选。构建机上一份准备好的 `.env`，重启前同步到每台的 `$APP_DIR/.env`（权限 0600）。不给则沿用目标机现有的 `.env` |
+| `wxc_config_version` | 可选。配置的版本标识（任意字符串，如 `v3`），下发成功后写进 `.deployed-config-version`，只作记录 |
+| `wxc_allow_key_change` | 设为 `1` 才允许新配置的 `CONFIG_ENCRYPTION_KEY` 与目标机现有值不同 |
+| `ONLY_ADMIN` | 设为 `1` 时只构建并部署 `admin-cli`，不动 `server`、不下发配置、不重启。用于先在目标机上跑 `sync-authorizers` 这类命令 |
+| `GOOS` / `GOARCH` | 交叉编译目标，默认 `linux` / `amd64` |
+| `SSH_OPTS` | 附加 ssh 参数，默认 `-o BatchMode=yes` |
+
+`deploy.sh` 不碰 `.env.host` 和 `.lb.conf`，也不执行任何 DDL。
+
+### 4.5 发布时摘流量（可选）
+
+多实例部署时，可以让 `server.sh stop` 先把本机从负载均衡里摘掉，`start` 健康后再放回。没有 `$APP_DIR/.lb.conf` 就不摘。需要时在每台机上写这个文件：
+
+```bash
+LB_NAT=on
+FIREWALL_SCRIPT=/usr/local/bin/firewall.sh
+LB_BACKUP_HOST=10.0.0.90
+LB_BACKUP_PORT=8090
+```
+
+| 键 | 说明 |
+|----|------|
+| `LB_NAT` | `on` 才启用，缺省 `off` |
+| `FIREWALL_SCRIPT` | 你自己提供的可执行脚本，接受 `nat <端口> <主机> <端口>` 与 `unat <端口> <主机> <端口>` 两种调用 |
+| `LB_BACKUP_HOST` / `LB_BACKUP_PORT` | 一个**固定返回 502** 的地址。不是另一台服务实例 |
+
+原理：`stop` 时调用 `FIREWALL_SCRIPT nat $PORT $LB_BACKUP_HOST $LB_BACKUP_PORT`，把本机服务端口转发到那个 502 地址；Nginx 收到 502 后把请求交给下一台 upstream（需要配 `proxy_next_upstream`，见第 6 节）。`start` 健康后调用 `unat` 恢复。启动失败时**不会**自动恢复，脚本会提示本机仍处于摘流状态以及手工恢复的命令。
+
+只有一台 upstream 时摘流量没有意义：Nginx 无处可转，客户端照样拿到 502。
+
+## 5. 路线二：容器部署
+
+三个子仓各有一个 `Dockerfile`：
+
+```bash
+docker build -t wx-component-pro-server ./wx-component-pro-server
+docker build -t wx-component-pro-admin  ./wx-component-pro-admin
+docker build -t wx-component-pro-public ./wx-component-pro-public
+```
+
+| 镜像 | 内容 | 要点 |
+|------|------|------|
+| `wx-component-pro-server` | `/app/bin/server` 与 `/app/bin/admin-cli`，非 root 用户运行，监听 8080 | 日志写 stdout（`LOG_FILE` 为空），`SETUP_TOKEN_FILE=/app/data/initial-setup-token`，`/app/data` 是数据卷，`MC_TYPE` 默认 `redis`，自带探 `/health` 的 `HEALTHCHECK` |
+| `wx-component-pro-admin` | Nginx 托管管理端静态文件，监听 80 | `/api/admin/v1/` 与 `/wx/` 反代到环境变量 `API_UPSTREAM`（默认 `http://server:8080`）；`/inner/` 与 `/ops/` 返回 404 |
+| `wx-component-pro-public` | Nginx 托管公开站静态文件，监听 80 | 多页站，未知路径返回 404 页 |
+
+服务端容器的运行示例，配置放在一份 env 文件里：
+
+```bash
+docker run -d --name wxcp-server \
+  --env-file /secure/wxcp-server.env \
+  -v wxcp-server-data:/app/data \
+  -p 127.0.0.1:8080:8080 \
+  wx-component-pro-server
+```
+
+`/secure/wxcp-server.env` 至少包含 `CONFIG_ENCRYPTION_KEY`、`DB_*`、`REDIS_*`，写法见第 3 节。`GOMEMLIMIT` 也可以直接作为容器环境变量传入。
+
+注意 `docker run --env-file` 不处理引号，每行写成 `KEY=value`。
+
+根目录的 `docker-compose.yml` 可以作为编排参考，但它是本地体验环境，用于生产时要改：
+
+- MySQL 与 Redis 换成生产实例，按第 2 节手工建库。compose 里的建表脚本只在数据卷首次创建时执行，不处理升级。
+- 在管理端容器前加一层 HTTPS 终结（外层 Nginx、负载均衡或网关）。管理端容器本身只提供 HTTP。
+- 管理端容器不转发 `/inner/` 与 `/ops/`。下游业务服务与定时任务要在内网直接访问服务端容器的 8080 端口，或由外层代理按第 6 节的规则转发。
+- 服务端的 8080 端口不能对公网开放，原因见第 6 节。
+
+容器里运行 `admin-cli`：
+
+```bash
+docker exec wxcp-server /app/bin/admin-cli sync-authorizers
+```
+
+## 6. Nginx
+
+推荐同源部署：管理端静态文件、管理端接口、微信回调共用一个域名 `wxcp.example.com`。前端不需要 CORS，会话 Cookie 也不必跨站。服务端不托管静态文件。
+
+下面是完整示例，按实际地址、证书路径和内网网段修改：
+
+```nginx
+# ---- http 块内 ----
+limit_req_zone $binary_remote_addr zone=ops:1m rate=6r/m;
+
+upstream wx_component_pro {
+    server 10.0.0.11:8080;
+    server 10.0.0.12:8080;    # 单实例只留一行
+}
+
+server {
+    listen 80;
+    server_name wxcp.example.com;
+    return 301 https://$host$request_uri;
+}
+
+server {
+    listen 443 ssl;
+    server_name wxcp.example.com;
+
+    ssl_certificate     /etc/nginx/cert/wxcp.example.com.crt;
+    ssl_certificate_key /etc/nginx/cert/wxcp.example.com.key;
+
+    # 管理端静态文件，与部署管理端时的静态目录一致
+    root /web/deploy/wx-component-pro-admin;
+
+    # 透传原始 Host 与来源。X-Forwarded-For 用 $remote_addr 覆盖而不是追加，原因见下文
+    proxy_set_header Host              $host;
+    proxy_set_header X-Real-IP         $remote_addr;
+    proxy_set_header X-Forwarded-For   $remote_addr;
+    proxy_set_header X-Forwarded-Proto $scheme;
+
+    # 只在用 .lb.conf 摘流量、且有两台以上 upstream 时打开，见下文
+    # proxy_next_upstream error http_502 non_idempotent;
+
+    # SPA：未知路径回落到 index.html，否则刷新 /platform/status 会 404
+    location / {
+        try_files $uri $uri/ /index.html;
+    }
+    # index.html 引用带 hash 的资源文件名，不能缓存
+    location = /index.html {
+        add_header Cache-Control "no-store";
+    }
+    location /assets/ {
+        add_header Cache-Control "public, max-age=31536000, immutable";
+    }
+
+    # 管理端接口
+    location /api/admin/v1/ {
+        proxy_pass http://wx_component_pro;
+    }
+
+    # 微信回调，必须公网可达
+    location /wx/ {
+        proxy_pass http://wx_component_pro;
+    }
+
+    # 内网接口：没有鉴权，只允许内网来源
+    location /inner/ {
+        allow 10.0.0.0/8;
+        allow 172.16.0.0/12;
+        allow 192.168.0.0/16;
+        deny  all;
+        proxy_pass http://wx_component_pro;
+    }
+
+    # 运维接口：限速，并尽量限制来源
+    location /ops/ {
+        limit_req zone=ops burst=3 nodelay;
+        # allow 203.0.113.7;    # 定时任务的出口 IP
+        # deny  all;
+        proxy_pass http://wx_component_pro;
+    }
+}
+```
+
+几点说明：
+
+- **`/inner/*` 没有鉴权**，安全完全依赖网络隔离。`allow` 只写下游业务服务所在的网段。服务端监听所有网卡，所以服务端端口（默认 8080）本身也必须用防火墙或安全组挡住公网访问，否则绕过 Nginx 就能直接调用。下游也可以在内网直连服务端端口，不经过 Nginx。
+- **`/ops/*` 的安全性取决于 `OPS_TOKEN`**。它每天只该被调用一次，限速 6 次/分钟足够；定时任务出口 IP 固定的话，打开 `allow`/`deny` 两行。服务端没配 `OPS_TOKEN` 时 `/ops` 整组不注册，这里会得到 404，这是正常的。
+- **`X-Forwarded-For` 用覆盖写法**：服务端取客户端 IP 时信任 `X-Forwarded-For` 的最左一项，管理端登录失败限速按这个 IP 计。最外层的 Nginx 用 `$proxy_add_x_forwarded_for` 追加的话，客户端可以自己伪造这一项。如果 Nginx 前面还有一层你信任的负载均衡，按那一层的做法透传真实 IP。
+- **`proxy_next_upstream`**：Nginx 默认不把已经发出的 POST 请求重试到下一台。用 `.lb.conf` 摘流量时，被摘的那台返回 502，要加 `http_502 non_idempotent` 才会把 `/wx` 回调与管理端写操作转给另一台。代价是与上游连接中途出错的 POST 也可能被重发一次；`/wx` 回调有幂等保护，管理端的写操作不保证幂等。不摘流量就不必打开。
+
+### 6.1 公开站
+
+公开站是多页静态站，不是 SPA：找不到的路径返回 404 页，**不要**回落到 `/index.html`。
+
+```nginx
+server {
+    listen 443 ssl;
+    server_name www.example.com;
+
+    ssl_certificate     /etc/nginx/cert/www.example.com.crt;
+    ssl_certificate_key /etc/nginx/cert/www.example.com.key;
+
+    root /web/deploy/wx-component-pro-public;
+
+    location / {
+        try_files $uri $uri/ =404;
+    }
+    error_page 404 /404.html;
+
+    # HTML 引用带 hash 的资源文件名，不缓存
+    location ~ \.html$ {
+        add_header Cache-Control "no-cache";
+    }
+    location /_astro/ {
+        add_header Cache-Control "public, max-age=31536000, immutable";
+    }
+}
+```
+
+### 6.2 发布管理端与公开站的静态文件
+
+两个前端仓各有一个 `scripts/deploy.sh`：`npm ci` → `npm run build` → 把 `dist/` rsync 到目标机的静态目录。同步带 `--delete`，目标目录里不要放别的文件。
+
+```bash
+cd wx-component-pro-admin
+wxc_admin_host=root@nginx1 \
+wxc_admin_path=/web/deploy/wx-component-pro-admin \
+bash scripts/deploy.sh
+
+cd ../wx-component-pro-public
+wxc_public_host=root@nginx1 \
+wxc_public_path=/web/deploy/wx-component-pro-public \
+bash scripts/deploy.sh
+```
+
+管理端用 Node 20，公开站用 Node 24，版本见各仓的 `.nvmrc`。公开站发布前需要准备品牌名、联系方式、ICP 备案号等站点资料，见 `wx-component-pro-public/README.md`。部署后访问 `/version.json` 可以确认线上是哪个提交。
+
+## 7. 首次初始化
+
+服务端第一次启动时处于**未初始化**状态：端口照常监听，`/inner/*` 一律返回 `1005`，微信回调被丢弃（仍回 `success`）。按下面的顺序完成初始化。
+
+1. **取初始 token。** 它是 64 位十六进制字符串，二选一：
+
+   ```bash
+   grep 'INITIAL SETUP TOKEN' /web/deploy/wx-component-pro-server/logs/app.log
+   cat /web/deploy/wx-component-pro-server/data/initial-setup-token
+   ```
+
+   第一条的路径是你配的 `LOG_FILE`，`LOG_FILE` 留空时 token 打在 stdout（二进制路线是 `logs/server.log`，容器路线用 `docker logs`）。多实例时只有一台会生成 token，其它实例的日志会写「初始 token 已由其它实例生成」，去生成的那台取。
+
+   token 在 Redis 里保存最长 30 天，**重启不会换新**。如果 token 外泄过，执行 `redis-cli DEL wxcp:setup:token`（`REDIS_DB` 不是 0 时加 `-n <库号>`）后重启，才会生成新的。
+
+2. **走 `/setup` 向导。** 浏览器打开 `https://wxcp.example.com/`，未初始化时会自动进入 `/setup`。必须经 HTTPS 访问。三步：
+   1. 解锁：粘贴初始 token。解锁后的会话有效 15 分钟。
+   2. 创建管理员：用户名与密码。密码 6–72 **字节**，一个汉字算 3 字节。
+   3. 填服务商凭据：AppID、AppSecret、消息校验 Token、EncodingAESKey，来自微信开放平台第三方平台的详情页。这一页还会显示两个回调地址，下一步要用。
+
+   完成后向导接口关闭（再打开 `/setup` 会跳到登录页），初始 token 文件被删除，`/inner/*` 从 `1005` 变成 `1001`（等待 ticket）。
+
+3. **在微信开放平台填回调地址**，并确认 Token、EncodingAESKey 与向导里填的一致。逐项说明见 [`wechat-platform-setup.md`](wechat-platform-setup.md)。
+
+4. **等 ticket。** 微信每 10 分钟推送一次 `component_verify_ticket`，最长要等约 10 分钟。在管理端「平台 → 服务商状态」页查看，或在内网执行：
+
+   ```bash
+   curl -s http://127.0.0.1:8080/inner/component-access-token
+   ```
+
+   `code` 从 `1001` 变成 `0` 就说明 ticket 到了、服务商令牌签发成功。十几分钟后还是 `1001`，见 `wechat-platform-setup.md` 的常见问题。
+
+5. **多实例时逐台触发装配。** 微信回调入口 `/wx/*` 不会主动读库：别的实例完成初始化后，本实例要等收到第一个 `/inner` 或管理端请求才会装配，之前打到它上面的授权事件会被丢弃。所以要绕开负载均衡，逐台直接请求一次：
+
+   ```bash
+   for host in 10.0.0.11 10.0.0.12; do
+     curl -s "http://$host:8080/inner/component-access-token"; echo
+   done
+   ```
+
+   每台都返回 `1001` 或 `0`（不再是 `1005`）才算完成。单实例部署跳过这一步。
+
+6. **最后接入下游业务服务**，见 [`integration.md`](integration.md)。然后就可以在管理端「平台 → 授权新账号」授权商户。
+
+## 8. 运维
+
+### 8.1 `admin-cli`
+
+`admin-cli` 与服务端读同一份 `.env`，在任意目录执行都一样。它从库里读服务商凭据，所以必须在 `/setup` 完成之后才能用，未初始化时会直接退出并提示。目前只有一个子命令：
+
+```bash
+/web/deploy/wx-component-pro-server/bin/admin-cli sync-authorizers
+```
+
+`sync-authorizers [--dry-run]` 拉取微信侧全部已授权的 appid，与本地库对账，结果分三类输出：
+
+| 输出 | 含义与处理 |
+|------|-----------|
+| `[需要商户重新授权]` | 微信侧有、本地没有 `refresh_token`。微信不提供查回 `refresh_token` 的接口，只能让商户重新授权 |
+| `[建议核实]` | 本地有 `refresh_token`、微信侧没有。可能已取消授权，但取消事件丢了 |
+| `[可后续补拉账号信息]` | 凭据完好，只缺账号信息，**不需要**商户重新授权。管理端「平台 → 对账」会顺带补齐 |
+
+这个命令只读，不写库。`--dry-run` 是为将来预留的开关，目前不改变行为。管理端「对账」页用的是同一套比对逻辑，并且会把账号信息刷新成最新。
+
+### 8.2 定时清理令牌审计
+
+令牌审计流水（表 `token_audit`）只增不减，需要定时清理。配好 `OPS_TOKEN` 后，让定时任务每天调用一次：
+
+```bash
+curl -fsS -X POST \
+  -H "X-Ops-Token: $OPS_TOKEN" \
+  "https://wxcp.example.com/ops/token-audit/prune?days=90" | tee /dev/stderr | grep -q '"code":200'
+```
+
+最后的 `grep` 让命令在失败时以非零退出，便于定时任务平台报警。
+
+- `days` 必传，没有默认值，取值 1–3650，表示保留最近多少天。也可以放在 JSON body 里：`{"days":90}`。
+- 返回 `{"code":200,"data":{"deleted":<删除条数>,"truncated":<是否没删完>,"before":<截止时刻>}}`。单次最多删 100 万行，`truncated` 为 `true` 时再调一次。
+- 密钥错误时信封 `code` 为 `401`，`days` 不合法时为 `400`，HTTP 状态码都仍是 200，所以 `curl -f` 发现不了。定时任务要检查响应体里的 `"code":200`。
+- 服务端没配 `OPS_TOKEN` 时 `/ops` 整组不存在，返回真正的 HTTP 404。
+
+### 8.3 回调流水的留存
+
+表 `callback_event` 记录每一条回调，`payload` 列**有意**保存解密后的完整报文（含 ticket），用于审计与重放。请把数据库访问权限当作敏感数据管理。
+
+目前没有内置的清理命令。按你的留存期定期删除，可以分批执行直到影响行数为 0：
+
+```sql
+DELETE FROM callback_event WHERE received_at < NOW() - INTERVAL 90 DAY LIMIT 5000;
+```
+
+删掉的流水无法再在管理端查看或重放。
+
+### 8.4 日志
+
+| 部署方式 | 位置 |
+|----------|------|
+| 二进制，`LOG_FILE` 非空 | 应用日志（JSON 格式）在 `LOG_FILE`，例如 `$APP_DIR/logs/app.log`，按 `LOG_MAX_*` 在应用内轮转。进程的 stdout/stderr（启动失败、崩溃信息）在 `$APP_DIR/logs/server.log`，每次 `start` 前轮转到 `logs/backup/` |
+| 二进制，`LOG_FILE` 为空 | 全部在 `$APP_DIR/logs/server.log` |
+| 容器 | `docker logs <容器名>`，compose 下是 `docker compose logs server` |
+
+日志里不会出现令牌、AppSecret、EncodingAESKey 等凭据。唯一的例外是初始化前的那一行 `INITIAL SETUP TOKEN`。
+
+### 8.5 建议配置的告警
+
+下面三条 SQL 可以直接用于定时巡检：
+
+```sql
+-- 1) 下游不可用：授权方消息转发持续失败（微信已重推三次仍未成功）
+SELECT authorizer_appid, COUNT(*), MAX(received_at)
+FROM callback_event
+WHERE source = 2 AND process_status = 2 AND received_at > NOW() - INTERVAL 10 MINUTE
+GROUP BY authorizer_appid;
+
+-- 2) 有授权方没配事件下推地址，它的消息没有转发
+SELECT authorizer_appid, COUNT(*), MAX(received_at)
+FROM callback_event
+WHERE process_status = 3 AND process_error LIKE '%未配置事件下推地址%'
+GROUP BY authorizer_appid;
+
+-- 3) 残留的「已接收」记录：某个实例处理到一半退出，这类不会被微信重推救回
+SELECT id, authorizer_appid, info_type, received_at
+FROM callback_event
+WHERE process_status = 0 AND received_at < NOW() - INTERVAL 5 MINUTE;
+```
+
+另外建议对 `info_type IN ('authorized','updateauthorized') AND process_status = 2` 报警：这表示一次授权在微信重推后仍处理失败。
+
+`process_status` 的取值：`0` 已接收、`1` 成功、`2` 失败、`3` 跳过（`process_error` 里是跳过的理由，不是错误）。第 2、3 类的补救都是：在管理端处理好原因后，到「平台 → 回调流水」筛出这些记录逐条重放。
+
+### 8.6 发布新版本
+
+1. 拉取新代码：`git pull`，再 `git submodule update --init`。
+2. 按 2.2 节对比并执行新增的 DDL。
+3. 重新部署服务端（`deploy.sh` 或手工替换二进制后 `server.sh restart`），再发布管理端与公开站的静态文件。
+4. 每台执行 `server.sh status`，确认健康且「已初始化」。
