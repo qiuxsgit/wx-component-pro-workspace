@@ -302,7 +302,9 @@ token 字段时，直接序列化会静默泄露。同理 `authorizers/:appid` �
 | 短信验证码 | `internal/sms/` | 发送限频与额度、按场景保存和消费验证码、阿里云发送适配 | `Sender`、`NewService`、`Send`/`Verify`、`NewAliyun` |
 | 租户会话 | `internal/usersession/` | Redis 滑动会话、账号会话索引与密码版本校验，Cookie 为 `wxcp_user_session` | `NewStore`、`Create`/`Resolve`/`Destroy`/`DestroyAll`、`MatchesCredential`、`SetCookie`/`ClearCookie` |
 | 租户账号 | `internal/account/` | 按手机号管理租户侧全局账号、密码哈希、独立额度和登录记录 | `NewRepository`、`Create`/`GetByID`/`GetByPhone`/`GetOrCreateByPhone`、`UpdatePassword`/`SetStatus`/`SetTenantQuota`/`TouchLogin`/`List`、`ValidPhone`/`MaskPhone` |
-| 租户与成员 | `internal/tenant/` | 创建租户并写入 owner 与默认权限，查询租户和成员，覆盖角色权限 | `NewRepository`、`Create`/`Get`/`UpdateName`/`SetStatus`、`GetMember`/`ListMembers`/`ListMemberships`、`RolePermissions`/`HasPermission`/`ReplaceRolePermissions` |
+| 租户与成员 | `internal/tenant/` | 租户创建与注销、owner 转让、成员管理和角色权限 | `repository.go` 负责创建与查询、`members.go` 提供 `Delete`/`TransferOwner`/`Leave`/`SetMemberRole`/`RemoveMember` |
+| 租户邀请 | `internal/tenant/invitations.go` | 查待办邀请、发出或撤回邀请、按手机号加入租户 | `ListInvitations`/`ListPendingInvitations`、`Invite`/`RevokeInvitation`/`RespondInvitation` |
+| 授权方分配 | `internal/tenant/assignments.go` | 查询 user 的授权方分配并整组替换 | `ListMemberAuthorizers`/`ReplaceMemberAuthorizers`/`HasMemberAuthorizer` |
 | 租户权限清单 | `internal/tenantperm/perm.go` | owner、admin、user 角色与 15 个可配置权限点，校验角色授予上限 | `Role`、`Key`、`ParseRole`、`Catalog`/`Lookup`/`Grantable`/`Defaults`/`Normalize` |
 | 平台设置 | `internal/platformsetting/` | 默认租户额度与全平台每日短信上限 | `NewRepository`、`Get`/`Update`、`Settings.Validate` |
 | **初始化向导** | `internal/setup/` | 初始 token 生命周期 + 首次初始化流程 | `NewService(Deps)`、`Prepare`（启动时调）/`Initialized`/`Unlock`/`Complete(CompleteInput)`（顺序：**校验凭据 → 建管理员 → insert-only 写库 → 装配**，每步位置都有理由，见其 doc 注释）、`GenerateToken`/`HashToken`/`TokenMatches`/`WriteTokenFile`/`RemoveTokenFile`、`UserStore` 接口、`ErrAlreadyInitialized`/`ErrBadSetupToken` |
@@ -473,7 +475,8 @@ AppId 校验用**解密后**返回的 appid，而非外层未签名信封里的 
 | `tenant_member` | `internal/tenant/repository.go` | 账号与租户间的成员关系，记录 owner、admin、user 角色 |
 | `tenant_role_permission` | `internal/tenant/repository.go` | 每租户一份 admin 和 user 的角色配置，一行一个权限点 |
 | `platform_setting` | `internal/platformsetting/repository.go` | 单行平台设置，DDL 预置 `id=-1` |
-| `member_authorizer`、`tenant_invitation` | `sqls/develop/develop.sql` | user 的授权方分配、手机号邀请 |
+| `member_authorizer` | `internal/tenant/assignments.go` | user 的授权方分配 |
+| `tenant_invitation` | `internal/tenant/invitations.go` | 手机号邀请和处理状态 |
 | `template_visibility`、`template_tenant` | `sqls/develop/develop.sql` | 模板可见性、专用模板分配 |
 | `operation_log` | `sqls/develop/develop.sql` | 操作审计，追加写入 |
 
