@@ -63,7 +63,7 @@ pro 尚未初始化、库里没有业务数据，本次不涉及存量数据迁�
 ### 1.2 修改的表
 
 - **`authorizer`** 加 `tenant_id BIGINT NULL`（NULL = 未归属）、`tenant_bound_at DATETIME(6) NULL`（最近一次建立归属的时刻），加 `idx(tenant_id)`。`tenant_bound_at` 用来判断归属是否失效，见 §5。
-- **`callback_event`** 加 `tenant_id BIGINT NULL` 和 `idx(tenant_id, id)`。在写入流水的那一刻取该授权方**当时**的归属租户。租户查流水按这一列过滤，不按授权方当前归属关联查询，所以授权方迁走之后，新租户看不到旧租户那段时间的明文。`mp_version` 不加此列，版本记录跟着授权方走。
+- **`callback_event`** 加 `tenant_id BIGINT NULL` 和 `idx(tenant_id, received_at)`。在写入流水的那一刻取该授权方**当时**的归属租户。租户查流水按这一列过滤，不按授权方当前归属关联查询，所以授权方迁走之后，新租户看不到旧租户那段时间的明文。`mp_version` 不加此列，版本记录跟着授权方走。
 - **`admin_user`** 加 `status TINYINT NOT NULL DEFAULT 1`（1 正常 / 0 停用）。
 
 ### 1.3 Redis（前缀 `wxcp:`）
@@ -354,7 +354,7 @@ type Verifier interface {
 - 新包 `internal/oplog`。由 `reg` 包装器（租户侧）和管理端写接口的同类包装器在 handler 执行完之后写入，**只记写操作**，GET 不记。登录、登出、发短信不记。
 - `action` 记权限点 key；owner 专属操作和平台专属操作用固定 key（如 `tenant.transfer`、`tenant.delete`、`role.permissions.update`、`platform.tenant.disable`、`platform.ownership.move`），一并定义在 `internal/oplog` 里。
 - `detail` 由 handler 通过 `oplog.SetDetail(c, map)` 主动填写摘要，如 `template_id`、`user_version`、成员手机号（脱敏为 `138****0000`）。包装器不自动序列化请求体，所以密钥、密码、验证码从结构上进不了这个字段。
-- `tenant_id` 取操作发生时授权方所属的租户（租户侧就是 `:tid`）。`result` 和 `error_code` 取自响应信封的 `code`。
+- `tenant_id` 取操作发生时授权方所属的租户（租户侧就是 `:tid`）。`result` 取自响应是否成功，`error_code` 记响应的 `subCode`。
 - 写入失败只记 Error 日志，**不改变接口返回**。这时微信侧的操作可能已经执行，返回失败会让用户重复操作。
 - 租户在 `/oplog` 看到平台代操作时，操作人显示为「平台运营（`actor_name`）」。
 
