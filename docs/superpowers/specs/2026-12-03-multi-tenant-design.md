@@ -314,6 +314,8 @@ pro 尚未初始化、库里没有业务数据，本次不涉及存量数据迁�
 
 租户修改、删除下推配置或重置密钥时，持有同一授权方行锁并复核当前租户，防止已通过 API 校验的旧请求在归属变更后写回配置。
 
+有租户快照的正常回调、微信重推与租户重放，在解析下推地址时复核快照租户仍拥有授权方。归属变化后，旧流水不会发送到新租户配置的地址。平台显式重放沿用平台权限。
+
 ### 5.4 租户解除归属
 
 `DELETE /tenants/:tid/authorizers/:appid/ownership` 把 `tenant_id` 置为 NULL 并按 §5.3 清理。这只是解除本系统里的归属，**微信侧的授权关系不变**，令牌照常刷新；要彻底取消授权，需要授权方在自己的公众平台后台操作。前端确认弹窗要写明这两点。
@@ -411,7 +413,7 @@ type Verifier interface {
 | 位置 | 改动 |
 |------|------|
 | `internal/authorizer` | repository 增加按 `tenant_id` 列表、按 appid 取 `tenant_id`、带 `tenant_bound_at` 的归属读写，以及 §5.3 的事务清理 |
-| `internal/callback` | 写流水时通过一个窄接口 `TenantOf(ctx, appid) (*int64, error)` 取当时的归属租户。只对 `SourceAuthorizer` 的报文填 `tenant_id`；服务商全局事件（ticket、授权事件）恒为 NULL，租户看不到。查询失败只记 Warn 并写 NULL，不影响收回调 |
+| `internal/callback` | 写流水时通过 `TenantOf(ctx, appid) (*int64, error)` 取当时的归属租户。授权方路径与解密后的消息类型和 appid 一致时才写 `tenant_id`。服务商全局事件即使误投授权方路径也写 NULL。查询失败记 Warn 并写 NULL，继续接收。租户接口展示处理状态摘要，完整下游诊断仅供平台查看 |
 | `internal/authflow` | `authorized` 处理器增加 `wxcp:authcode` 映射写入；新增认领逻辑（§5.1、§5.2） |
 | `internal/mpdev` | 新增模板可见性的 repository 与查询；`commit` 前的可见性校验放在 `userapi` 层，`mpdev` 本身不感知租户 |
 | `internal/adminuser` | 支持多账号与 `status` |
