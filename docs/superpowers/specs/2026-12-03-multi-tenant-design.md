@@ -362,6 +362,7 @@ type Verifier interface {
 - `action` 记权限点 key；owner 专属操作和平台专属操作用固定 key（如 `tenant.transfer`、`tenant.delete`、`role.permissions.update`、`platform.tenant.disable`、`platform.ownership.move`），一并定义在 `internal/oplog` 里。
 - `detail` 由 handler 通过 `oplog.SetDetail(c, map)` 主动填写摘要，如 `template_id`、`user_version`、成员手机号（脱敏为 `138****0000`）。包装器不自动序列化请求体，所以密钥、密码、验证码从结构上进不了这个字段。
 - `tenant_id` 取操作发生时授权方所属的租户（租户侧就是 `:tid`）。`result` 取自响应是否成功，`error_code` 记响应的 `subCode`。
+- 平台重放的操作审计使用重放时的授权方归属，原回调流水仍按接收时的快照归档。
 - 写入失败只记 Error 日志，**不改变接口返回**。这时微信侧的操作可能已经执行，返回失败会让用户重复操作。
 - 租户在 `/oplog` 看到平台代操作时，操作人显示为「平台运营（`actor_name`）」。
 
