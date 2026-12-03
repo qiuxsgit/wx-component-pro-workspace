@@ -26,6 +26,17 @@
 | `../../wx-component-pro-server/CLAUDE.md` | 服务端约定（分层、信封、凭据安全、质量门控） |
 | `../../wx-component-pro-server/.claude/rules/` | 编码规范细则（Go / 数据库 / 配置） |
 
+## 工作区根目录（不属于任何子模块）
+
+| 文件 | 职责 |
+|------|------|
+| `docker-compose.yml` / `.env.example` | 一键体验环境：MySQL 8 + Redis + 三个子模块的镜像。admin `127.0.0.1:8081`、public `127.0.0.1:8082`、server 只在 `127.0.0.1:8080`。`CONFIG_ENCRYPTION_KEY` 缺失时 compose 直接报错 |
+| `scripts/docker/mysql-init.sh` | 首次建库时执行 `sqls/full/` 下版本号最大的完整脚本，再执行 `sqls/develop/develop.sql`；数据卷已有数据时不再跑 |
+| `.mcp.json.example` | MCP 配置示例；复制为 `.mcp.json`（已 gitignore）后按需修改 |
+| `README.md` / `CONTRIBUTING.md` / `SECURITY.md` / `CODE_OF_CONDUCT.md` | 开源入口与社区文件 |
+| `docs/deployment.md` / `docs/wechat-platform-setup.md` / `docs/integration.md` | 面向使用者：生产部署、微信开放平台配置、下游接入（`/inner` 契约与事件下推） |
+| `.gitee/` / `.github/` | PR 与 Issue 模板（四个仓库各一套，内容一致，质量门控那行按仓库区分） |
+
 代码地图回答「代码在哪」，能力清单回答「要做什么」，rules 回答「怎么写」——三者不要互相搬内容。
 
 ## 约定标记

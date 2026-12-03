@@ -138,6 +138,7 @@ npm run typecheck && npm run lint && npm run test && npm run build
 |------|------|
 | CI 部署流水线 | 手动触发、无参数。目标机与静态目录由 `wxc_admin_host` / `wxc_admin_path` 指定；**不跑 typecheck / lint / test**（那些是 `scripts/deploy.sh` 内部的质量门控步骤）。Node 版本与 `.nvmrc` 对齐。流水线本身不进这个仓库，由各自的部署环境维护 |
 | `scripts/deploy.sh` | `npm ci` → 质量门控 → `npm run build` → 写 `version.json` → rsync 到目标机 |
+| `Dockerfile` / `docker/nginx.conf.template` | `node:20` 构建 → `nginx:alpine` 托管 `dist/`。SPA 回落 `index.html`；`/api/admin/v1/` 与 `/wx/` 反代到 **`API_UPSTREAM`**（envsubst，缺省 `http://server:8080`）；**`/inner/`、`/ops/` 显式 404**（不写的话会落进 SPA 回落返回 200） |
 
 前端是**纯静态文件**：没有进程、不重启、不碰数据库，所以这条流水线没有服务端那条的
 「SQL 变更检测 / 人工确认 DDL」两步（server 部署还要处理数据库迁移，admin/public 只是复制静态文件）。

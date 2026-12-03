@@ -440,7 +440,7 @@ AppId 校验用**解密后**返回的 appid，而非外层未签名信封里的 
 | `token_audit` | `internal/tokenaudit/repository.go` | 令牌申请审计流水。**append-only、无唯一键、不参与幂等**，因此「先查后写」那条禁令在这里没有适用场景。**绝不落 token 值本身**——与 `callback_event.payload` 的差异要分清：那张表有意存明文是为了支撑**重放**，审计没有重放需求，存了就是纯增加泄露面。`target_appid` 一列通吃两类令牌（服务商令牌填服务商自身 appid），靠 `token_kind` 区分归属，于是「按账号查」不必 union。**刻意不给 `caller` 建索引**：写多读少的表，每条二级索引都摊在每次 INSERT 上，而 caller 基数极低、选择性差。`Prune` 是唯一的删除入口，分批 `DELETE ... LIMIT` 避免大事务锁表（**全仓第二处允许用 `RowsAffected` 的地方**：DELETE 的已变更行数就是已删行数，不存在「已匹配 vs 已变更」的歧义） |
 | `admin_user` | `internal/adminuser/repository.go` | 管理端运维账号，bcrypt cost 12。**刻意只有一行、无角色、无权限位**——它不是业务用户体系（业务用户与会话签发归下游服务）。**出现第二个角色或要给下游签发会话，说明越界了，回头重新设计而不是加列** |
 
-DDL 在 `sqls/develop/develop.sql`。写入一律**先查后写**（项目禁用 `ON DUPLICATE KEY UPDATE`），
+DDL 三个目录：`sqls/develop/develop.sql`（未归档增量，新 DDL 只追加到这里）、`sqls/release/v<版本>.sql`（已冻结增量，存量库升级用）、`sqls/full/v<版本>.sql`（每版完整 schema，新装用；由 `/sql-archive` 按「上一版完整脚本 + 本版增量」拼接，永不手改）。写入一律**先查后写**（项目禁用 `ON DUPLICATE KEY UPDATE`），
 并发撞唯一键用 `database.IsDuplicateKey(err, "<索引名>")` 判定后回查转 UPDATE。
 
 ## 基础设施
@@ -500,4 +500,5 @@ DDL 在 `sqls/develop/develop.sql`。写入一律**先查后写**（项目禁用
 | CI 部署流水线 | 支持单独只跑 admin-cli（对应 `ONLY_ADMIN`）。配置下发可选从配置中心拉取已发布的最新 `.env` 到工作区外临时目录，构建结束即删；也可以手工指定 `wxc_env_file`。流水线本身不进这个仓库，由各自的部署环境维护 |
 | `scripts/deploy.sh` | 入口：`check_env_file`（构建前查配置含主密钥）→ 构建 server + admin-cli → `deploy_all` |
 | `scripts/deploy-lib.sh` | `stamp_version` / `build_*` / `parse_hosts` / `deploy_to_host` / `deploy_all`；**`sync_env_file`**：重启前 rsync `.env`（0600），**目标机已有主密钥且不同则拒绝覆盖**（比 sha256，`wxc_allow_key_change=1` 放行）；成功后写 `.deployed-rev` 与 `.deployed-config-version` |
-| `scripts/server.sh` | 目标机控制脚本（start/stop/restart/status）。启动前 source `.env` 再 source **`.env.host`**（本机专属，如 `GOMEMLIMIT`，部署从不碰） |
+| `scripts/server.sh` | 目标机控制脚本（start/stop/restart/status）。启动前 source `.env` 再 source **`.env.host`**（本机专属，如 `GOMEMLIMIT`，部署从不碰）。发布摘流量**可选**，只读本机 **`.lb.conf`**（`LB_CONF_FILE` 可覆盖；不存在即不摘）。未初始化时提示去 `LOG_FILE`（未配则 nohup 日志）grep 初始 token |
+| `Dockerfile` / `.dockerignore` | 多阶段构建：`/app/bin/server`（ENTRYPOINT）+ `/app/bin/admin-cli`，非 root，日志走 stdout，数据卷 `/app/data`（初始 token 落这里），`HEALTHCHECK` 探 `/health`。工作区根 `docker-compose.yml` 用它起体验环境 |

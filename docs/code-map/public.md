@@ -40,4 +40,6 @@
 | CI 部署流水线 | 纯手动、无参数。Node ≥ 22.12（Astro 6 要求，用不了管理端的 Node 20）；目标机与静态目录由 `wxc_public_host` / `wxc_public_path` 指定。流水线本身不进这个仓库，由各自的部署环境维护 |
 | `scripts/deploy.sh` | 自检 Node ≥ 24 → 校验目标路径 → `npm ci` + `npm run build`（含 `astro check`）→ 写 `dist/version.json` → 两趟 rsync（先传后删，`--delete`）→ 目标机校验 `index.html` 引用的 `/_astro/*` 齐全 |
 
+| `Dockerfile` / `docker/nginx.conf` | `node:24` 构建 → `nginx:alpine` 托管 `dist/`，未知路径回 `404.html`（状态码 404）。站点信息用 **`--build-arg SITE_*`** 在构建期写进静态页（运行阶段不带）；品牌素材放 `.site-assets/` 随构建上下文带入 |
+
 Nginx 片段（`try_files $uri $uri/ =404` + `error_page 404 /404.html`、`/_astro/` 长缓存）见 `README.md`。
