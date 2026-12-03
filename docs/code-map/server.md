@@ -478,7 +478,7 @@ AppId 校验用**解密后**返回的 appid，而非外层未签名信封里的 
 | `member_authorizer` | `internal/tenant/assignments.go` | user 的授权方分配 |
 | `tenant_invitation` | `internal/tenant/invitations.go` | 手机号邀请和处理状态 |
 | `template_visibility`、`template_tenant` | `sqls/develop/develop.sql` | 模板可见性、专用模板分配 |
-| `operation_log` | `sqls/develop/develop.sql` | 操作审计，追加写入 |
+| `operation_log` | `internal/oplog/repository.go` | 写操作审计，按发生时的租户分页和筛选 |
 
 `authorizer.tenant_id`、`authorizer.tenant_bound_at` 和 `callback_event.tenant_id` 的 DDL 见
 `sqls/develop/develop.sql`，归属写入与流水过滤在 P4 接入。
@@ -495,7 +495,8 @@ DDL 三个目录：`sqls/develop/develop.sql`（未归档增量，新 DDL 只追
 | 发布 SQL | `internal/sqlscript/` | `Split` 切分 SQL，`Execute` 用同一 MySQL 会话持锁并逐条执行。只跳过单次新增列或索引的对应重复错误。 |
 | 缓存 | `internal/cache/` | `Cache` 与 Local/Redis 实现，`New(ctx, cfg)` 构造并探活。`auth_local.go`、`auth_redis.go` 提供原子消费、条件更新、滑动计数、额度预留和索引会话操作 |
 | 租户登录配置 | `internal/config/tenant_auth.go` | `LoadTenantAuth` 读取 `CAPTCHA_PROVIDER` 和四项阿里云短信环境变量 |
-| 响应助手 | `internal/httpx/envelope.go`、`subcode.go`、`inner.go` | 标准信封入口 `OK`/`Created`/`NoData`/`ErrorL`/`ErrorS`/`Fail`。通用错误子码由 `code*100` 计算，具体子码集中在 `subcode.go`。`InnerOK`/`InnerFail` 写兼容信封，并在 Gin 上下文设置 `InnerCodeKey`/`InnerMsgKey` 供令牌审计读取 |
+| 响应助手 | `internal/httpx/envelope.go`、`subcode.go`、`inner.go` | 标准信封入口 `OK`/`Created`/`NoData`/`ErrorL`/`ErrorS`/`Fail`，操作审计用 `Result` 取实际响应码。通用错误子码为 `code*100`。`InnerOK`/`InnerFail` 写兼容信封，并设置 `InnerCodeKey`/`InnerMsgKey` 供令牌审计读取 |
+| 操作审计 | `internal/oplog/` | `Middleware` 记录已认证的写操作，`SetActor`/`SetTarget`/`SetDetail` 补充快照，`Repository.Append`/`List` 追加与查询 |
 | 集成测试库 | `internal/testdb/testdb.go` | `Open` 读取 `WXC_TEST_DSN` 并锁住共享测试库，`IDGen` 为测试构造本地取号器，`Exec` 执行造数与清理 |
 | 中间件 | `internal/middleware/` | `RequestID`（透传/生成 `X-Request-ID`）、`Recovery`（panic→500 信封+堆栈）、`AccessLog`（**日志调用在 defer 里**，否则 panic 路径丢日志）、`RequireInitialized(chk, logger)`（`/inner` 就绪门：`ErrNotInitialized`→1005，其余就绪失败→1003 + Error 日志；收 `InitializedChecker` 接口而非 bootstrap 具体类型，签名里不出现具体类型） |
 | 版本信息 | `internal/version/` | `Version`/`BuildNum`/`BuildTime` 三个变量由部署脚本用 `-ldflags` 在编译期注入（`scripts/deploy-lib.sh` 的 `stamp_version`），未注入时为 `dev`/`0`/`unknown`；另出 `Info` 快照与 `DisplayBuildTime()`/进程启动时间。当前只被 `cmd/server/main.go` 的启动日志用。**不 import 任何 `internal/` 包**——它被 `cmd/` 与将来的版本端点引用，零依赖才不会在装配顺序里制造环。时区用 `time.FixedZone("CST", +8h)` 而非 `LoadLocation`：部署产物是 `CGO_ENABLED=0` 静态二进制，目标机未必有 tzdata |

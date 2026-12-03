@@ -45,11 +45,11 @@
 - `httpx.Result(c *gin.Context) (code, subCode int, ok bool)` 读取本请求已写的标准信封结果。`OK/Created/NoData/ErrorL/ErrorS/Fail` 填写结果，原 JSON 不变。
 - `oplog.Actor{Type, ID, Name}` 的 Type 按 schema 为 `ActorPlatform=1`、`ActorTenant=2`。`oplog.Target{TenantID *int64, AppID string}` 可在请求内更新。记录含 Actor/Target、Action、Detail、Result、ErrorCode、RequestID、IP、CreatedAt。Result 为成功 1/失败 0。
 - `oplog.Middleware(writer Writer, action string, resolve func(*gin.Context) (Actor, Target), logger *slog.Logger) gin.HandlerFunc` 捕获已认证 actor 和初始目标，执行 handler 后读取结果和 `SetTarget(c, Target)`、`SetDetail(c, map[string]any)`。验证码验证成功后可以用 `SetActor(c, Actor)` 补操作人。只有 POST/PUT/PATCH/DELETE 写审计，未知操作人直接跳过。
-- `oplog.Filter` 支持 ActorID、AppID、From、To、Limit、Offset。稳定的固定动作 key 在 oplog 单一位置定义。`Append` 和 `List` 无需感知 Gin。
+- `oplog.Filter` 支持 ActorType、ActorID、AppID、From、To、Limit、Offset，平台账号与租户账号的相同 ID 可以区分。稳定的固定动作 key 在 oplog 单一位置定义。`Append` 和 `List` 无需感知 Gin。
 
-- [ ] 写测试证明标准信封的成功和失败码在同一个请求可获得，响应格式不变。写操作中间件仅收显式摘要，记录脱敏操作人、租户、目标、请求 ID、IP、subCode。记录失败时保留原响应。
-- [ ] 实现 `oplog.Record/Filter`、`NewRepository(db,ids)`、`Append(ctx,Record) error` 和 `List(ctx,tenantID,Filter) ([]Record,int,error)`；按租户、操作人、授权方、时间过滤，时间倒序分页。JSON detail 只取 handler 提供的摘要。
-- [ ] 实现 `oplog.Middleware(writer, actorResolver, logger)`、`SetDetail`、`SetTarget`；在合法认证后的写路由挂载，允许 handler 为新建租户补目标。使用独立短上下文写审计。验证 MySQL 写读与失败路径。
+- [x] 写测试证明标准信封的成功和失败码在同一个请求可获得，响应格式不变。写操作中间件仅收显式摘要，记录脱敏操作人、租户、目标、请求 ID、IP、subCode。记录失败时保留原响应。
+- [x] 实现 `oplog.Record/Filter`、`NewRepository(db,ids)`、`Append(ctx,Record) error` 和 `List(ctx,tenantID,Filter) ([]Record,int,error)`；按租户、操作人、授权方、时间过滤，时间倒序分页。JSON detail 只取 handler 提供的摘要。
+- [x] 实现 `oplog.Middleware(writer, actorResolver, logger)`、`SetDetail`、`SetTarget`；在合法认证后的写路由挂载，允许 handler 为新建租户补目标。使用独立短上下文写审计。验证 MySQL 写读与失败路径。
 
 ### Task 3: P3 路由判定链和成员管理 API
 
@@ -61,6 +61,7 @@
 - 租户角色与账号放系在请求粒度。账号先由 P2 会话门检查；输入为正 int64 字符串；查租户和成员；拒绝停用；授权方路径查当前归属、user 分配；最后按权限点或 owner 特例检查。未知租户、成员或授权方及未分配的统一返回 40401。
 - `ErrOwnerCannotLeave/ErrTenantHasAuthorizers/ErrInvitationClosed/ErrAlreadyMember/ErrInvitationPending` 分别用 P1 的 40903/40902/40904/40905/40906；`ErrForbidden` 用 40301；名称、角色名和分配参数格式错误用 40000；角色权限清单无效项用 40004。
 - 详情的 `permissions` 为清单顺序，owner 拿全部。邀请与成员响应使用显式 DTO，租户视图的他人手机号使用 `account.MaskPhone`。审计记录时不拷贝原请求体。账号级接受、拒绝使用仓储返回的邀请补租户目标。
+- 审计中间件在账号认证后挂载。已确认成员关系才附加租户目标，已确认归属才附加 appid，避免把跨租户探测当成对目标租户的正常操作。
 
 - [ ] 用表驱动测试锁定 §2.4 判定顺序以及 §4.4 对空或未知权限的启动失败。每端点注册声明权限，按路径约定选择登录、租户或授权方检查。
 - [ ] 实现 §4.1 邀请收件、接受和拒绝，§4.2 租户详情、更新、注销、转让、退出、成员、邀请、角色权限、授权方分配、操作审计查询。统一子码转换，owner 特权和目标角色对照 §2.5–2.6，空列表回数组。
@@ -70,6 +71,12 @@
 
 **文件** `internal/userapi/`、`internal/adminapi/`、`internal/authorizer/`、装配与测试。
 
+**接口与边界**
+
+- `authorizer.Repository.TenantOf(ctx, appID)` 供路由和回调取归属，返回已找到未归属的 nil 与真正不存在的错误。`ListProfilesForTenant(ctx context.Context, tenantID int64, accountID *int64)` 以租户为必需条件，accountID 非 nil 时再加分配过滤。
+- 从既有管理端 handler 只公开授权方级的有限路由描述供复用，保留同一组参数校验、业务调用、错误转换和响应 DTO。租户路由自身声明权限并调用注册器，使用独立的授权方 handler 集合，租户刷新通过操作审计记录主体。
+- 模板提交将在已解析 template_id 与调微信之间加入可见性回调。授权方回放要求快照租户和当前 appid 同时匹配，留到任务 6。租户列表只在查询层过滤后构造响应。
+
 - [ ] 先写全路由跨租户扫描以及角色、权限、分配矩阵，验证不可达时底层服务不调用。
 - [ ] 增加 authorizer 按租户和成员分配查询、归属读取。将 §4.3 的资料、模板提交、提审、发布、域名、隐私、事件下推与令牌端点接到现有业务服务和共享错误映射。同租户 user 始终需要对应分配。管理员路由与结果保持兼容。
 - [ ] 需要模板校验、按快照回放的路由随任务 6 接齐，禁止以扩大旧业务查询范围的方式临时开放。测试覆盖释放前的已接端点和管理端兼容性。
@@ -77,6 +84,12 @@
 ### Task 5: P4 授权状态和归属事务
 
 **文件** `internal/authflow/`、`internal/authorizer/`、租户归属 handler、配置和装配。
+
+**接口与边界**
+
+- 用统一授权码兑换入口串行同一摘要，成功后缓存 appid。微信新增授权事件和认领都从这一入口走；已由认领完成的晚到事件可跳过重复兑换。旧 `/inner/auth-callback` 保留原行为。测试中使用拒绝二次兑换的 fake 模拟两种到达顺序。
+- state 里保存 `TenantID`（平台确认时可以为空）、ActorType 与 ActorID，GETDEL 后验证三者。租户回跳地址验 HTTP(S) 和精确 hostname 白名单，拒绝 URL userinfo。后台授权链接保留原查询参数和响应结构。
+- 归属变更事务先锁目标租户，再锁授权方。按 `unauthorized_at > tenant_bound_at` 判断旧归属已失效；解除归属检查当前租户；平台强制迁移不经同意判定。变化时清成员分配和下推配置。接口返回原归属与新归属，供后台挂显式审计目标。
 
 - [ ] 先测 state 一次性、租户与操作人绑定、非法回跳主机、事件早到/晚到、已有归属冲突、重新授权归属失效和清理回滚。微信用 fake。
 - [ ] 实现 `USER_AUTH_REDIRECT_HOSTS` 白名单、TTL 10 分钟 state、SHA-256 授权码映射。事件和认领共用映射与短锁防止重复兑换；同一个 auth_code 是否可二次调真实微信单列验收。
@@ -93,6 +106,11 @@
 ### Task 7: P5 平台管理员账号
 
 **文件** `internal/adminuser/`、`internal/adminsession/`、`internal/adminapi/auth.go`、平台账号 handler、装配和测试。
+
+**兼容约束**
+
+- 修改平台账号密码或状态时推进数据库会话版本。旧格式会话视作初始版本，保留现有 Cookie 名。状态、版本在后续认证时从数据库核对。仍清理缓存会话索引，数据库版本负责 Redis 清理失败时的失效保证。
+- 停用事务锁住参与计数的平台账号，禁止停用自己和最后一个 active。管理员更新密码后已有会话进入失效状态。平台写路由审计使用标准信封与真实操作人。
 
 - [ ] 先测多账号创建、停用账号登录 40303、拒绝停用自己或最后一个可用账号、改密/停用后原会话失效、初始化账号和既有入口。
 - [ ] 使用同一事务处理平台管理员最后一个可用账号的并发约束。按账号索引使旧会话无法继续认证，兼顾旧 Cookie 契约。新增 §8.1 管理员列表与编辑，启用平台写接口审计。
