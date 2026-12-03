@@ -436,7 +436,7 @@ type Verifier interface {
 - `docs/capability-inventory.md`：§4「无租户概念，授权方 appid 即主键」与 §5「明确不做：多租户后台」改为本设计的结论。
 - `wx-component-pro-server/FEATURES.md`、根目录 `CLAUDE.md` 的项目定位一段（「用户体系……全部归下游业务服务」）。
 - `wx-component-pro-server/CLAUDE.md` 的「边界」一段（「用户体系……全部归下游业务服务」）。
-- 结构性改动较多，实施完成后运行 `/code-map-update`。
+- 每个实施阶段收尾自动执行 `code-map-update`，登记本阶段的结构性改动。
 
 ## 12. 建议的实施顺序
 

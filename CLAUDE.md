@@ -50,8 +50,8 @@ Redis key 前缀 `wxcp:`（含主键计数器 `wxcp:idseq:<表>`）、会话 Coo
 | `docs/code-map/admin.md` | 管理端前端：路由与门、引导三态、`lib/` 模块、组件、视觉令牌 |
 | `docs/code-map/public.md` | 公开站：页面、布局与组件、`site.ts` 配置、部署 |
 
-**[收尾必做]** 每个需求完成时，自检本次是否有**结构性改动**（新增/删除/重命名 接口、业务域、pkg、核心类型，或目录结构调整）。
-若有，**提示用户运行 `/code-map-update`**（不要擅自跳过；仅改函数内部实现/文案则无需提示）。
+**[收尾必做]** 代码任务结束前检查本次是否有**结构性改动**（例如接口、业务域、包、核心类型、数据表或目录结构变化）。
+若有，读取 [`code-map-update` 技能](.claude/skills/code-map-update/SKILL.md)，自动执行地图更新并核对结果，再结束任务。地图随本次任务的 Git 策略处理。
 
 ## Submodule Setup
 

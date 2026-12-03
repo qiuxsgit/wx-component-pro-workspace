@@ -2765,6 +2765,6 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 ## 完成后
 
 - 父仓同步子模块指针：`git -C .. add wx-component-pro-server && git -C .. commit -m "chore: bump wx-component-pro-server 指针至多租户 P1 基础层"`（结尾加 Co-Authored-By 行）。子模块只本地提交时，父仓指针也只提交不推送。
-- 本计划新增了 `tenantperm`、`platformsetting`、`account`、`tenant`、`testdb` 五个包与十张表，属于结构性改动，提示用户运行 `/code-map-update`。
+- 本计划新增了 `tenantperm`、`platformsetting`、`account`、`tenant`、`testdb` 五个包与十张表，收尾自动执行 `code-map-update`。
 - 下一份是 P2（账号登录），在本计划合入后再写。
 
