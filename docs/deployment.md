@@ -113,7 +113,7 @@ mysql -h "$DB_HOST" -u "$DB_USER" -p "$DB_NAME" < sqls/develop/develop.sql
 1. 在库里执行 `DELETE FROM system_config;`。`admin_user` 保留，管理员账号不用重建。
 2. **重启每一个实例。** 已经装配过的实例会一直用内存里的旧凭据，漏重启一台，就会表现为「改完还是老样子」。
 3. 新的初始 token 出现在抢到生成权的那台机上：日志里 `grep 'INITIAL SETUP TOKEN'`，或读它的 `SETUP_TOKEN_FILE`。
-4. 重走 `/setup` 向导，**用同一个用户名**，密码会被覆盖。换别的用户名会多出一个管理员账号。
+4. 重走 `/setup` 向导，使用一个状态正常的现有管理员用户名来更新密码。输入新用户名会创建一个管理员账号。
 
 ## 4. 路线一：二进制部署
 
@@ -205,6 +205,8 @@ bash scripts/deploy.sh
 | `SSH_OPTS` | 附加 ssh 参数，默认 `-o BatchMode=yes` |
 
 迁移使用本次下发的 `.env`，配置沿用场景下使用首台机已有的 `.env`，再按服务启动顺序加载首台机的 `.env.host`。滚动部署的实例须共用同一个数据库。SQL 失败会中止部署，已成功的 MySQL DDL 可能保留。排除错误后可重跑同一个 tag。`.lb.conf` 随配置目录按需同步。
+
+首次发布平台管理员会话版本时，先执行新增的 `admin_user.session_version` DDL。升级期间将 `/api/admin/v1` 只路由到已升级实例。共用 upstream 且无法单独切换后台路由时，暂停后台 API，等全部服务端实例升级后恢复。管理端在完成切换后统一校验会话版本，停用和改密可使旧会话失效。
 
 ### 4.5 发布时摘流量（可选）
 
