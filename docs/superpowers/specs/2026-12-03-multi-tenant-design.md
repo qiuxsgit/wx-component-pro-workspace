@@ -80,6 +80,7 @@ pro 尚未初始化、库里没有业务数据，本次不涉及存量数据迁�
 | `wxcp:usess:idx:<account_id>` | 该账号的全部会话 ID（Set） | 跟随最长的会话 |
 | `wxcp:authstate:<state>` | 授权链接的一次性 state：`{tenant_id, actor_type, actor_id}` | 10 分钟，认领时取出即删 |
 | `wxcp:authcode:<sha256(auth_code)>` | `authorized` 事件处理时记下的 auth_code → appid 映射 | 10 分钟 |
+| `wxcp:authcode:<sha256(auth_code)>:claimed` | 平台与租户浏览器认领共用的已使用标记 | 10 分钟 |
 
 租户用户会话 Cookie 名为 `wxcp_user_session`，和平台侧 `wxcp_admin_session` 分开。**当前操作的是哪个租户由 URL 里的 `:tid` 决定，不存在会话里**，同一浏览器的两个标签页可以分别操作两个租户。
 
@@ -129,6 +130,8 @@ pro 尚未初始化、库里没有业务数据，本次不涉及存量数据迁�
 6. 接口声明的权限：owner 直接通过；`owner` 专属接口对非 owner 返回 `40301`；可配置权限点查 `tenant_role_permission` → 否则 `40301`。
 
 **每次请求都查库**，第一版不加缓存。移除成员、改权限、停用租户、迁移归属都在下一次请求时生效。
+
+租户写操作完成参数校验后，在向微信或回放管线发起操作前复核授权方归属，防止归属已经迁走的旧请求发起新操作。读取下推配置时，查询同时匹配授权方和当前租户。
 
 ### 2.5 保存角色权限
 
@@ -269,7 +272,7 @@ pro 尚未初始化、库里没有业务数据，本次不涉及存量数据迁�
 | POST `/domain` | `mp.domain` |
 | POST `/privacy` | `mp.privacy` |
 | PUT、DELETE `/endpoint`，POST `/endpoint/secret` | `dispatch.manage` |
-| POST `/callback-events/:id/replay` | `callback.replay`。流水的 `tenant_id` 必须等于本租户且 `authorizer_appid` 等于路径 appid |
+| POST `/callback-events/:id/replay` | `callback.replay`。流水的 `tenant_id` 必须等于本租户且 `authorizer_appid` 等于路径 appid。租户可重放业务下推。本地审核类回调缺少可用于关联原版本的标识，租户重放返回 `40915` |
 | POST `/token/refresh` | `token.refresh` |
 | DELETE `/ownership` | `authorizer.unbind`。见 §5.4 |
 
@@ -289,6 +292,7 @@ pro 尚未初始化、库里没有业务数据，本次不涉及存量数据迁�
 4. 前端回跳页调 `POST /tenants/:tid/authorizers/claim`（平台侧调 `POST /api/admin/v1/platform/authorizers/claim`），body `{state, auth_code}`：
    - 用 `GETDEL` 取出 state。state 不存在，或租户、操作人类型、操作人 ID 任一不符，返回 `40003`。平台侧的 state 记录的 `tenant_id` 可以为空，此时认领只确认授权完成，保留当前归属。
    - 先查 `wxcp:authcode:*` 得到 appid；查不到（事件还没到），就调 `CompleteAuthorization` 用 `auth_code` 换授权信息并落库，从结果里取 appid。
+   - 进入归属事务前，平台与租户认领共用一次性授权码标记，同一个授权码只能进入一次认领事务。微信授权事件继续查询兑换映射。
    - 按 §5.2 判定后，在一个事务里写 `authorizer.tenant_id` 和 `tenant_bound_at`。
 
 授权事件和认领共用授权码映射，并按授权码摘要串行兑换。映射命中时直接使用已落库的授权结果。签名回调初次协调时遇到 Redis 故障，可继续由数据库幂等兜底；刷新凭据已落库时，缓存写入失败只记日志。联调用拒绝重复兑换的微信替身覆盖两种到达顺序、并发和缓存故障。真实微信对同一 `auth_code` 的重复兑换行为单列验收。

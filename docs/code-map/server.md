@@ -294,7 +294,7 @@ token 字段时，直接序列化会静默泄露。同理 `authorizers/:appid` �
 
 ### 授权方操作（前缀 `/tenants/:tid/authorizers/:appid`）
 
-`internal/adminapi/tenant_authorizers.go` 的 `TenantAuthorizers.Routes` 列出共享业务处理器，`internal/userapi/authorizers.go` 为每条路由接权限链与审计。
+`internal/adminapi/tenant_authorizers.go` 的 `TenantAuthorizers.Routes` 列出共享业务处理器，`internal/userapi/authorizers.go` 为每条路由接权限链与审计。`WithOwnershipCheck` 绑定向微信或回放管线发起写操作前的归属复核。
 
 | METHOD | 路径 | 权限 |
 |------|------|------|
@@ -305,9 +305,9 @@ token 字段时，直接序列化会静默泄露。同理 `authorizers/:appid` �
 | POST | /release、/revert | `mp.release` |
 | POST | /domain | `mp.domain` |
 | POST | /privacy | `mp.privacy` |
-| GET / PUT / DELETE | /endpoint | `dispatch.manage` |
+| GET / PUT / DELETE | /endpoint | `dispatch.manage`，配置读取用 `GetForTenant` 匹配当前归属 |
 | POST | /endpoint/secret | `dispatch.manage` |
-| POST | /callback-events/:id/replay | `callback.replay`，要求流水快照租户和路径 appid 匹配 |
+| POST | /callback-events/:id/replay | `callback.replay`，要求流水快照租户和路径 appid 匹配。业务下推可重放，本地审核处理器不暴露给租户重放 |
 | POST | /token/refresh | `token.refresh` |
 | DELETE | /ownership | `authorizer.unbind`，解除系统内归属并清理成员分配、下推配置 |
 
@@ -345,7 +345,7 @@ token 字段时，直接序列化会静默泄露。同理 `authorizers/:appid` �
 | 授权方 | `internal/authorizer/` | 授权方令牌与账号信息存取 | `NewRepository`、`GetToken`、**五个窄写入方法**`SaveRefreshToken`/`SaveAccessToken`/**`ClearAccessToken`**/`SaveProfile`/`SetAuthStatus`、`GetProfile`/`ListProfiles`（管理端列表）、**`ListAppIDsWithRefreshToken`（凭据判据）**/`ListAppIDs`（账号信息）、`NewTokenService`(**末参 `RefreshHook func(appID, expiresAt, err)`，比 component 那个多一个 appID——本服务一个授权方一台状态机**)、**`RefreshHook`**、`(*TokenService).Token`/`Invalidate`/**`ForceRefresh`**、`ErrNeedReauth`/`ErrNotFound`。`ClearAccessToken` 同样是窄方法：**SQL 层面碰不到 `refresh_token`** —— 后者不可再生，误清就要商户重新授权 |
 | 授权方租户范围 | `internal/authorizer/tenants.go` | 读取归属，查询本租户并按 user 分配过滤，平台可按租户筛选全局摘要 | `TenantOf`、`ListProfilesForTenant`、`ListPlatformSummaries`、`Summary`、`PlatformSummary` |
 | 授权方归属事务 | `internal/authorizer/ownership.go` | 原租户失去归属时，事务内清成员分配和下推配置 | `ClaimOwnership`、`ClaimOwnershipForPlatform`、`UnbindOwnership`、`MoveOwnership` 返回 `OwnershipChange` |
-| 回调租户范围 | `internal/callback/` | 授权方回调记录租户快照，列表与详情还可按当前分配过滤，租户重放校验下推地址归属 | `PipelineDeps.TenantOf`、`TenantScope`、`Repository.GetFiltered`、`ReplayEvent` |
+| 回调租户范围 | `internal/callback/` | 授权方回调记录租户快照，列表与详情还可按当前分配过滤，租户重放校验下推地址归属 | `PipelineDeps.TenantOf`、`TenantScope`、`Repository.GetFiltered`、`ReplayEvent`、`ErrTenantLocalReplay` |
 | **授权链路** | `internal/authflow/` | 授权页链接、授权码换信息落库、三个授权事件处理器、**账号信息刷新** | `BuildAuthURL(kind,...)`、`KindPC`/`KindMobile`、`NewService`、`PreAuthCode`/`CompleteAuthorization`/**`RefreshProfile`**、`NewAuthorizedHandler`/`NewUpdateAuthorizedHandler`/`NewUnauthorizedHandler`、`AuthorizerStore` 接口。**`RefreshProfile` 不需要 auth_code**（只要 appid），是缺账号信息的授权方补账号信息与权限集的唯一路径；它只在本地状态确实不对时才写状态——无条件写会把 `authorized_at`（最近一次授权成功时刻）刷成对账时刻 |
 | 内网接口 | `internal/innerapi/` | `/inner` 组的 handler 与错误码分流 | `New(Deps)`、`Register`、`ComponentTokenProvider`/`AuthorizerTokenProvider`/`AuthFlowProvider`/`AuthorizerProfileProvider`/`SessionProvider` 接口。`Deps` 新增 **`TokenAudit tokenaudit.Recorder`**；`Register` 把审计中间件**只挂两条令牌路由**，不挂整组——其余端点不签发令牌，给它们记「取用」会让那张表语义糊掉 |
 | **令牌审计** | `internal/tokenaudit/` | 记录「谁在什么时候申请了哪个账号的 access_token」。文件：`model.go`/`recorder.go`/`repository.go`/**`middleware.go`**（无 handler/service） | `Recorder` 接口（**只有 `Record(Record)`：不收 ctx、不返回错误**）、`Nop`、`NewAsync(store,Config,logger)`/`Start`/`Close(ctx)`/`SetClock`、`Store` 接口、`NewRepository`、`BatchInsert`/`List`/`CountByFilter`/`Prune`、`Middleware(rec,MiddlewareConfig)`、`QueryAppID`/`StaticAppID`、`CallerHeader`(`X-Caller`)、`Record`/`Item`/`ListFilter`、枚举 `CallerDownstream|Admin|System`·`TokenComponent|Authorizer`·`ActionIssue|ForceRefresh|Fetch`、`CallerUnknown`/`CallerSystemName`/`ResultCodeFetchFailed`/`ResultCodeUnknown`。**`Record` 不收 ctx 不返错**是本包的核心约束：前者因为调用方 ctx 随时可能被取消（微信 5 秒断连那类），后者在语法层面堵死「审计失败连累令牌接口」 |
@@ -410,7 +410,7 @@ token 字段时，直接序列化会静默泄露。同理 `authorizers/:appid` �
 | `authurl.go` | 纯字符串构建。**`redirect_uri` 必须 URL 编码**（它自带 query，不编码则 `&` 之后会被授权页当成自己的参数，回调时参数丢一半）；**移动端链接必须以 `#wechat_redirect` 结尾且拼在 `Encode()` 之后** | 完全纯函数 |
 | `service.go` | `auth_code` 换授权信息并落库 | 三个窄接口注入 fake，完全可单测 |
 | `handlers.go` | 三个授权事件处理器 | 同上 |
-| `exchange.go` | `Exchange` 按授权码 SHA-256 摘要用缓存锁串行兑换，授权事件和认领共用十分钟映射 | 回调先到、认领先到、并发、断连 |
+| `exchange.go` | `Exchange` 按授权码 SHA-256 摘要用缓存锁串行兑换，授权事件和认领共用十分钟映射。`ReserveClaim` 标记授权码已用于一次浏览器认领 | 回调先到、认领先到、并发、断连、重复认领 |
 | `state.go` | `StateRedirect` 生成十分钟 state 并加到回跳地址，`ConsumeState` 取出即删并校验操作人和租户，`ConsumePlatformState` 取回平台操作人绑定的原目标 | 过期、重复、跨租户与跨操作人 |
 
 **[重要] `CompleteAuthorization` 的落库顺序不可调换**：先校验微信返回了 `authorizer_appid` 与
