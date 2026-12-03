@@ -75,6 +75,7 @@ pro 尚未初始化、库里没有业务数据，本次不涉及存量数据迁�
 | `wxcp:sms:cd:<phone>` | 发送冷却 | 60 秒 |
 | `wxcp:sms:day:<phone>:<yyyymmdd>`、`wxcp:sms:ip:<ip>:<yyyymmddhh>`、`wxcp:sms:total:<yyyymmdd>`、`wxcp:captcha:ip:<ip>:<yyyymmddhhmm>` | 限频计数 | 到对应时间窗口结束 |
 | `wxcp:pwdfail:<phone>` | 密码连续错误次数 | 1 小时 |
+| `wxcp:pwdcheck:<phone>` | 同手机号的密码验证锁 | 30 秒 |
 | `wxcp:usess:<sid>` | 租户用户会话（账号 ID） | 7 天，滑动续期 |
 | `wxcp:usess:idx:<account_id>` | 该账号的全部会话 ID（Set） | 跟随最长的会话 |
 | `wxcp:authstate:<state>` | 授权链接的一次性 state：`{tenant_id, actor_type, actor_id}` | 10 分钟，认领时取出即删 |
@@ -318,7 +319,7 @@ pro 尚未初始化、库里没有业务数据，本次不涉及存量数据迁�
 ### 6.1 会话与密码
 
 - 租户用户会话存 Redis，7 天滑动续期，Cookie `wxcp_user_session` 设 `HttpOnly`、`Secure`、`SameSite=Lax`。新包 `internal/usersession`，结构参照 `internal/adminsession`。
-- 每个会话 ID 同时加入 `wxcp:usess:idx:<account_id>`，账号停用或重置密码时据此销毁该账号全部会话。
+- 每个会话 ID 同时加入 `wxcp:usess:idx:<account_id>`，账号停用或重置密码时据此销毁该账号全部会话。会话 ID 绑定签发时的密码哈希版本，鉴权以 MySQL 当前版本为准，密码更新提交后即可拒绝旧会话。
 - 密码 bcrypt cost 12，长度 6–72 字节，与平台侧一致。同一手机号密码连续错 10 次锁定 1 小时（`42904`）；短信登录成功不清除这个计数，锁定只影响密码登录。
 - 手机号只接受中国大陆 11 位手机号（`^1[3-9]\d{9}$`），入库前不做格式变换。
 
@@ -341,9 +342,9 @@ type Verifier interface {
 ### 6.3 短信（`internal/sms`）
 
 - `Sender` 接口 + 阿里云实现，测试用假实现。`ALIYUN_SMS_ACCESS_KEY_ID`、`ALIYUN_SMS_ACCESS_KEY_SECRET`、`ALIYUN_SMS_SIGN_NAME`、`ALIYUN_SMS_TEMPLATE_CODE` 从环境变量读（经 `internal/config`），不进 git、不打日志。
-- `POST /auth/sms-code` 的检查顺序：参数 → 人机验证（`40001`）→ 手机号冷却 60 秒、每天 10 次、IP 每小时 20 次（`42902`）→ 全平台当日计数是否达到 `sms_daily_limit`（`42903`，同时记一条 Error 日志）→ 调阿里云 → 成功后才累加计数并写入验证码。
+- `POST /auth/sms-code` 的检查顺序：参数 → 人机验证（`40001`）→ 手机号冷却 60 秒、每天 10 次、IP 每小时 20 次（`42902`）→ 全平台当日计数是否达到 `sms_daily_limit`（`42903`，同时记一条 Error 日志）→ 预留额度并调阿里云。供应商确认成功后写验证码，明确拒绝时退回额度。请求结果不确定时保留预留额度与冷却。
 - 验证码 6 位数字，5 分钟有效，**输错 5 次作废**，校验成功即删除。`login` 与 `reset_password` 两个场景的验证码互不通用。
-- `reset_password` 场景下手机号未注册时，接口照常返回成功但不发短信，不透露手机号是否注册过。
+- `reset_password` 通过参数与人机验证后，接口统一返回受理成功。已注册且正常的账号由后台发送，发送过程仍检查冷却和额度。
 
 ### 6.4 租户创建额度
 

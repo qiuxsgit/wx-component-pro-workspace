@@ -1,7 +1,7 @@
 # 后端代码导航 — wx-component-pro-server
 
 > **路径前缀 `wx-component-pro-server/`**（子模块；下表路径均省略该前缀）。接口路径省略 `/api/v1`（应用）或 `/api/admin/v1`（管理）；`/inner`、`/wx` 是顶层组，写全。
-> 🔒 需管理员会话(HttpOnly Cookie) · 🌐 公开 · 🔑 内网靠网络隔离 · 📡 非信封响应。
+> 🔒 需对应的管理端或租户会话（HttpOnly Cookie） · 🌐 公开 · 🔑 内网靠网络隔离 · 📡 非信封响应。
 > 分层恒定：每个域 `handler.go`(Gin 收发) → `service.go`(业务) → `repository.go`(纯 SQL+idgen) → `model.go`(结构体)。下表只在偏离此结构时额外注明。
 
 > **当前阶段：S0 + S1 + S2 + S3 完成**（骨架 + 回调管线 + ticket 落库 + 两种令牌签发
@@ -16,6 +16,8 @@
 > 见 [`../superpowers/specs/2026-09-12-token-audit-design.md`](../superpowers/specs/2026-09-12-token-audit-design.md)。
 > **多租户 P1 基础层已完成**（错误子码、数据表、权限清单与仓储）。阶段范围见
 > [多租户 P1 计划](../superpowers/plans/2026-12-03-multi-tenant-p1-foundation.md)。
+> **多租户 P2** 接入租户侧登录、会话、自助建租户与租户列表，见
+> [多租户 P2 计划](../superpowers/plans/2026-12-03-multi-tenant-p2-auth.md)。
 
 > **[重要] 服务商四件套不来自环境变量**：`component_appid` / `app_secret` / `token` /
 > `encoding_aes_key` 存在单行表 `system_config`（后三项 AES-256-GCM 密文），由 `/setup`
@@ -27,7 +29,7 @@
 
 `internal/router/router.go` → `New(d Deps) *gin.Engine`。中间件顺序固定：`RequestID → Recovery → AccessLog`。
 
-`Deps` 的五个字段都是「为 nil 就不注册对应分组」的语义：
+`Deps` 按分组注入 API：
 
 | 字段 | 类型 | 为 nil 时 |
 |------|------|----------|
@@ -35,6 +37,7 @@
 | `Registry` | `router.RuntimeRegistry`（接口：`Initialized`/`Ready`/`Pipeline`） | 不注册 `/wx`，且 `/inner` 不挂就绪门 |
 | `Inner` | `*innerapi.API` | 不注册 `/inner` |
 | `Admin` | `*adminapi.API` | 不注册 `/api/admin/v1` |
+| `User` | `*userapi.API` | 不注册 `/api/v1` |
 | `Ops` | `*opsapi.API` | 不注册 `/ops`。**main 只在 `OPS_TOKEN` 配了值时才构造它**——没配密钥就让路由压根不存在，比「没配就放行」安全、比「没配就 500」诚实 |
 
 | 分组 | 信封 | 用途 |
@@ -42,7 +45,7 @@
 | `/health` 🌐 | 真实 HTTP 状态码（豁免恒 200） | 探活 |
 | `/wx` 📡 | 无信封，**三条出口**（`success` / 空 body 重推 / 加密回包），见下 | 微信回调推送 |
 | `/api/admin/v1` | 标准信封 `code:200` | 管理端，已实现，见下 |
-| `/api/v1` | 标准信封 `code:200` | 待实现 |
+| `/api/v1` | 标准信封 `code:200` | 租户侧账号与租户入口 |
 | `/inner` 🔑 | **`{code:0,msg,data}` 兼容契约** | 已实现，见下 |
 | `/ops` | 标准信封 `code:200` | 运维接口，靠 `X-Ops-Token` 共享密钥头鉴权，见下 |
 
@@ -237,6 +240,22 @@ token 字段时，直接序列化会静默泄露。同理 `authorizers/:appid` �
 **会话 Cookie 带 `Secure`**（还有 `HttpOnly` + `SameSite=Strict`），所以管理端**必须经 HTTPS 访问**：
 纯 HTTP 下浏览器不会存这个 Cookie，表现为 unlock/login 看着成功、下一个请求就 401。
 
+## 租户侧接口（前缀 `/api/v1`）
+
+`internal/userapi/api.go` → `Register`。已登录接口由 `requireUser` 校验会话与账号状态。
+
+| | METHOD | 路径 | 文件 | 说明 |
+|--|--------|------|------|------|
+| 🌐 | GET | /auth/captcha | `internal/userapi/auth.go` | 图形验证码挑战，按 IP 限频 |
+| 🌐 | POST | /auth/sms-code | `internal/userapi/auth.go` | 消费挑战，发送登录验证码或统一受理重置验证码 |
+| 🌐 | POST | /auth/login/sms | `internal/userapi/auth.go` | 短信登录，首次登录建账号 |
+| 🌐 | POST | /auth/login/password | `internal/userapi/auth.go` | 密码登录，连续输错触发锁定 |
+| 🌐 | POST | /auth/password | `internal/userapi/auth.go` | 验证重置场景短信、更新密码与吊销该账号会话 |
+| 🔒 | POST | /auth/logout | `internal/userapi/auth.go` | 吊销当前会话 |
+| 🔒 | GET | /auth/me | `internal/userapi/auth.go` | 当前账号及密码设置状态 |
+| 🔒 | GET | /tenants | `internal/userapi/tenants.go` | 当前账号的租户成员关系 |
+| 🔒 | POST | /tenants | `internal/userapi/tenants.go` | 按平台默认额度或账号覆盖值自助建租户 |
+
 ## 运维接口（前缀 `/ops`，共享密钥头鉴权）
 
 实现在 `internal/opsapi/`（单文件 `api.go`，**无分层**：一个鉴权中间件 + 一个 handler）。
@@ -278,6 +297,10 @@ token 字段时，直接序列化会静默泄露。同理 `authorizers/:appid` �
 | **服务商配置** | `internal/systemconfig/` | `system_config` 单行表读写；**`system_config` 的加解密边界**（自 2026-08-17 不再是全仓唯一一处，见 `internal/dispatch`） | `NewRepository`、`NewService(store,box)`、`Load`（→ `config.ComponentConfig` + `initializedAt`）、**`Init`（首次初始化，insert-only，撞唯一键即 `ErrAlreadyInitialized`）**、`Save`（覆盖写，留给将来的改凭据端点）、`Store` 接口、`ErrNotInitialized`/`ErrAlreadyInitialized`。无 handler。**两条写路径刻意分开**：初始化时「谁先谁后」必须由 `uk_system_config_singleton` 裁决，覆盖写会让并发的两次初始化交错成「库里 A、某实例内存 B」且永不自愈 |
 | **管理员账号** | `internal/adminuser/` | `admin_user` 表 + bcrypt（cost 12） | `NewRepository`、`GetByUsername`/`Create`/`TouchLogin`/`UpdatePassword`、`HashPassword`/`VerifyPassword`、`MinPasswordLen`/`MaxPasswordLen`（**6–72，数的是字节：一个汉字 3 字节**；下限是防手滑兜底，上限是 bcrypt 硬约束）、`ErrNotFound`/`ErrUserExists`/`ErrPasswordTooShort`/`ErrPasswordTooLong`/`ErrBadCredentials`。无 handler/service |
 | **管理端会话** | `internal/adminsession/` | 缓存存储的会话 + Cookie 鉴权中间件 | `NewStore(mc,prefix,ttl)`、`Create`/`Resolve`（滑动续期）/`Destroy`、`SetCookie`/`ClearCookie`、`Require(store,cookieName)`、`Subject(c)`、`CookieAdmin`/`CookieSetup`、`TTLAdmin`(7d)/`TTLSetup`(15m) |
+| 租户侧接口 | `internal/userapi/` | 租户侧登录、会话认证、自助建租户与成员关系列表 | `New(Deps)`/`Register`、`AccountStore`/`TenantStore`/`SettingStore`/`SMSCodes` |
+| 图形验证码 | `internal/captcha/` | 生成 base64 PNG，校验时原子消费挑战 | `Verifier`、`Challenge`、`NewImage`、`ErrInvalid` |
+| 短信验证码 | `internal/sms/` | 发送限频与额度、按场景保存和消费验证码、阿里云发送适配 | `Sender`、`NewService`、`Send`/`Verify`、`NewAliyun` |
+| 租户会话 | `internal/usersession/` | Redis 滑动会话、账号会话索引与密码版本校验，Cookie 为 `wxcp_user_session` | `NewStore`、`Create`/`Resolve`/`Destroy`/`DestroyAll`、`MatchesCredential`、`SetCookie`/`ClearCookie` |
 | 租户账号 | `internal/account/` | 按手机号管理租户侧全局账号、密码哈希、独立额度和登录记录 | `NewRepository`、`Create`/`GetByID`/`GetByPhone`/`GetOrCreateByPhone`、`UpdatePassword`/`SetStatus`/`SetTenantQuota`/`TouchLogin`/`List`、`ValidPhone`/`MaskPhone` |
 | 租户与成员 | `internal/tenant/` | 创建租户并写入 owner 与默认权限，查询租户和成员，覆盖角色权限 | `NewRepository`、`Create`/`Get`/`UpdateName`/`SetStatus`、`GetMember`/`ListMembers`/`ListMemberships`、`RolePermissions`/`HasPermission`/`ReplaceRolePermissions` |
 | 租户权限清单 | `internal/tenantperm/perm.go` | owner、admin、user 角色与 15 个可配置权限点，校验角色授予上限 | `Role`、`Key`、`ParseRole`、`Catalog`/`Lookup`/`Grantable`/`Defaults`/`Normalize` |
@@ -467,7 +490,8 @@ DDL 三个目录：`sqls/develop/develop.sql`（未归档增量，新 DDL 只追
 | 配置 | `internal/config/` | `Load()` 读全部 env，读之前先由 `dotenv.go` 的 `loadDotEnv()` 把 `.env` 补进环境（`ENV_FILE` → 可执行文件上一级 → 当前目录，**已有环境变量优先**，坏行报错并只报行号不回显内容）。**服务商四件套不在这里**——只校验 `DB_NAME` 与 `CONFIG_ENCRYPTION_KEY`（必填、hex、64 字符，启动期就校验，否则故障点离病根很远）。`ComponentConfig` 类型仍在本包，但值来自 `system_config`。`DispatchConfig.Timeout` 来自 **`DISPATCH_TIMEOUT_MS`**（默认 3500，**须在 1..5000，越界启动失败**——微信只给 5 秒，配到那之后每条回调都白等一场）。**`AuditConfig`**（`TOKEN_AUDIT_ENABLED`/`_QUEUE_SIZE`(256..65536)/`_BATCH_SIZE`(1..1000 且 ≤ QUEUE_SIZE)/`_FLUSH_MS`(100..10000)，**越界启动失败**——把 QUEUE_SIZE 打错成 40 时兜底会让它安静地跑着并大量丢记录）与 **`OpsConfig`**（`OPS_TOKEN`，**留空即 `/ops` 整组不注册**）。`NewLogger()` slog + lumberjack 轮转，文件不可写时告警回退 stdout |
 | 数据库 | `internal/database/` | `Open()` 连接池 + 5s ping；`IsDuplicateKey(err, indexName)` **必须比对索引名**（1062 不区分 PRIMARY 与业务键） |
 | 发布 SQL | `internal/sqlscript/` | `Split` 切分 SQL，`Execute` 用同一 MySQL 会话持锁并逐条执行。只跳过单次新增列或索引的对应重复错误。 |
-| 缓存 | `internal/cache/` | `Cache` 接口（Get/Set/Del/SetNX/ReleaseLock/Incr/Ping）+ Local/Redis 实现 + `New(ctx, cfg)` 工厂（**启动期 Ping 探测**，配错即启动失败）。锁释放用 Lua 保证原子 |
+| 缓存 | `internal/cache/` | `Cache` 与 Local/Redis 实现，`New(ctx, cfg)` 构造并探活。`auth_local.go`、`auth_redis.go` 提供原子消费、条件更新、滑动计数、额度预留和索引会话操作 |
+| 租户登录配置 | `internal/config/tenant_auth.go` | `LoadTenantAuth` 读取 `CAPTCHA_PROVIDER` 和四项阿里云短信环境变量 |
 | 响应助手 | `internal/httpx/envelope.go`、`subcode.go`、`inner.go` | 标准信封入口 `OK`/`Created`/`NoData`/`ErrorL`/`ErrorS`/`Fail`。通用错误子码由 `code*100` 计算，具体子码集中在 `subcode.go`。`InnerOK`/`InnerFail` 写兼容信封，并在 Gin 上下文设置 `InnerCodeKey`/`InnerMsgKey` 供令牌审计读取 |
 | 集成测试库 | `internal/testdb/testdb.go` | `Open` 读取 `WXC_TEST_DSN` 并锁住共享测试库，`IDGen` 为测试构造本地取号器，`Exec` 执行造数与清理 |
 | 中间件 | `internal/middleware/` | `RequestID`（透传/生成 `X-Request-ID`）、`Recovery`（panic→500 信封+堆栈）、`AccessLog`（**日志调用在 defer 里**，否则 panic 路径丢日志）、`RequireInitialized(chk, logger)`（`/inner` 就绪门：`ErrNotInitialized`→1005，其余就绪失败→1003 + Error 日志；收 `InitializedChecker` 接口而非 bootstrap 具体类型，签名里不出现具体类型） |
@@ -481,7 +505,7 @@ DDL 三个目录：`sqls/develop/develop.sql`（未归档增量，新 DDL 只追
 
 | 二进制 | 目录 | 说明 |
 |--------|------|------|
-| `server` | `cmd/server/` | HTTP 服务。装配顺序：config → logger → DB → cache → idgen → secretbox → systemconfig → **tokenaudit（`newTokenAuditRecorder`）** → `bootstrap.New` → `setup.Prepare` → innerapi → adminapi → **opsapi（`newOpsAPI`，未配 `OPS_TOKEN` 返 nil）** → router。**凭据相关的组件不在 main 里构造**，全部收在 `bootstrap.build`。含 SIGINT/SIGTERM 优雅关闭；**审计 recorder 的 `Close` 排在 `srv.Shutdown` 返回之后**并复用同一个 10 秒预算——那时才没有请求还在往队列里写，drain 才收得干净 |
+| `server` | `cmd/server/` | HTTP 服务。装配顺序：config → logger → DB → cache → idgen → secretbox → systemconfig → **tokenaudit（`newTokenAuditRecorder`）** → `bootstrap.New` → `setup.Prepare` → innerapi → adminapi → userapi（`newUserAPI`）→ **opsapi（`newOpsAPI`，未配 `OPS_TOKEN` 返 nil）** → router。**凭据相关的组件不在 main 里构造**，全部收在 `bootstrap.build`。含 SIGINT/SIGTERM 优雅关闭；**审计 recorder 的 `Close` 排在 `srv.Shutdown` 返回之后**并复用同一个 10 秒预算——那时才没有请求还在往队列里写，drain 才收得干净 |
 | `admin-cli` | `cmd/admin-cli/` | 运维 CLI。`sync-authorizers` 从 `system_config` 读服务商凭据，需要完成 `/setup`。`execute-sql` 只装配数据库配置。 |
 
 **[重要] `setup.Prepare` 只在「已初始化但装配失败」时让进程启动失败**（典型原因：`CONFIG_ENCRYPTION_KEY`
