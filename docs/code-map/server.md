@@ -273,8 +273,9 @@ token 字段时，直接序列化会静默泄露。同理 `authorizers/:appid` �
 | 🌐 | POST | /auth/password | `internal/userapi/auth.go` | 验证重置场景短信、更新密码与吊销该账号会话 |
 | 🌐 | GET | /auth/wechat/scan/callback | `internal/userapi/scan.go` | 微信扫码回调，使用一次性 state，重定向到无授权参数的结果页 |
 | 🔒 | POST | /auth/logout | `internal/userapi/auth.go` | 吊销当前会话 |
-| 🔒 | GET | /auth/me | `internal/userapi/auth.go` | 当前账号及密码设置状态 |
-| 🔒 | GET | /auth/site-session | `internal/userapi/auth.go` | 用工作台会话返回 `{phone_masked}`。仅 `USER_AUTH_PUBLIC_ORIGINS` 配置的官网来源可跨域读取 |
+| 🔒 | GET | /auth/me | `internal/userapi/auth.go` | 当前账号、可选昵称及密码设置状态 |
+| 🔒 | PUT | /auth/nickname | `internal/userapi/auth.go` | 保存当前账号的 `{nickname}`，最多 40 个字符，空字符串清除 |
+| 🔒 | GET | /auth/site-session | `internal/userapi/auth.go` | 用工作台会话返回 `{phone_masked, nickname?}`。仅 `USER_AUTH_PUBLIC_ORIGINS` 配置的官网来源可跨域读取 |
 | 🔒 | GET | /tenants | `internal/userapi/tenants.go` | 当前账号的租户成员关系 |
 | 🔒 | POST | /tenants | `internal/userapi/tenants.go` | 按平台默认额度或账号覆盖值自助建租户 |
 | 🔒 | GET | /invitations | `internal/userapi/management.go` | 查当前账号待办邀请 |
@@ -542,7 +543,7 @@ AppId 校验用**解密后**返回的 appid，而非外层未签名信封里的 
 | `mp_version` | `internal/mpversion/repository.go` | 小程序版本流水。一行 = 一次 commit 产生的版本尝试，`stage` 随流程推进。**体验版必须本地记账**：微信有 `POST /wxa/commit` 却**没有**把体验版信息查回来的接口。**刻意不加 `(appid,user_version)` 唯一键**——微信允许用同一版本号反复 commit 覆盖体验版。索引用 `created_at` 而非设计稿写的 `id`（Redis INCR 不保证单调）。`committed` + `audit_id≠0` 表示**审核被撤回后退回体验版**，没有第七个 stage |
 | `token_audit` | `internal/tokenaudit/repository.go` | 令牌申请审计流水。**append-only、无唯一键、不参与幂等**，因此「先查后写」那条禁令在这里没有适用场景。**绝不落 token 值本身**——与 `callback_event.payload` 的差异要分清：那张表有意存明文是为了支撑**重放**，审计没有重放需求，存了就是纯增加泄露面。`target_appid` 一列通吃两类令牌（服务商令牌填服务商自身 appid），靠 `token_kind` 区分归属，于是「按账号查」不必 union。**刻意不给 `caller` 建索引**：写多读少的表，每条二级索引都摊在每次 INSERT 上，而 caller 基数极低、选择性差。`Prune` 是唯一的删除入口，分批 `DELETE ... LIMIT` 避免大事务锁表（**全仓第二处允许用 `RowsAffected` 的地方**：DELETE 的已变更行数就是已删行数，不存在「已匹配 vs 已变更」的歧义） |
 | `admin_user` | `internal/adminuser/repository.go` | 管理端运维账号，bcrypt cost 12。`status` 默认正常，改密或变更状态时递增 `session_version`，旧会话随即失效 |
-| `account` | `internal/account/repository.go` | 租户全局账号。手机号唯一，`tenant_quota` 为 NULL 时使用平台默认值。状态变化时递增 `session_version` |
+| `account` | `internal/account/repository.go` | 租户全局账号。手机号唯一，`nickname` 可留空，`tenant_quota` 为 NULL 时使用平台默认值。状态变化时递增 `session_version` |
 | `tenant` | `internal/tenant/repository.go` | 租户、owner 与创建者。自助创建占额度，注销释放额度 |
 | `tenant_member` | `internal/tenant/repository.go` | 账号与租户间的成员关系，记录 owner、admin、user 角色 |
 | `tenant_role_permission` | `internal/tenant/repository.go` | 每租户一份 admin 和 user 的角色配置，一行一个权限点 |
