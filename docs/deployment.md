@@ -117,7 +117,7 @@ mysql -h "$DB_HOST" -u "$DB_USER" -p "$DB_NAME" < sqls/develop/develop.sql
 
 **服务商凭据填错，或主密钥确实丢了**：向导只能校验 EncodingAESKey 的格式，AppID 与 AppSecret 要等 ticket 到了才验得出来，那时 `/setup` 已经关闭。恢复步骤缺一不可：
 
-1. 在库里执行 `DELETE FROM system_config;`。`admin_user` 保留，管理员账号不用重建。
+1. 在库里执行 `DELETE FROM system_config WHERE singleton = 'X';`。保留管理员账号和系统设置。若更换了丢失的加密主密钥，完成初始化后重新录入两项 GFS 密钥和短信供应商凭据。
 2. **重启每一个实例。** 已经装配过的实例会一直用内存里的旧凭据，漏重启一台，就会表现为「改完还是老样子」。
 3. 新的初始 token 出现在抢到生成权的那台机上：日志里 `grep 'INITIAL SETUP TOKEN'`，或读它的 `SETUP_TOKEN_FILE`。
 4. 重走 `/setup` 向导，输入现任所有者的用户名和新密码。恢复后所有者重新登录，管理员的角色、状态和会话保留。
@@ -482,7 +482,19 @@ bash scripts/deploy.sh
 
 ### 8.1 `admin-cli`
 
-`admin-cli` 与服务端读同一份 `.env`。`execute-sql --file PATH` 只读取数据库连接配置，初始化前也可执行。`sync-authorizers` 读取已保存的服务商凭据，需先完成 `/setup`。
+`admin-cli` 与服务端读同一份 `.env`。`execute-sql --file PATH` 和 `migrate-platform-settings` 只读取数据库连接配置，初始化前也可执行。`sync-authorizers` 读取已保存的服务商凭据，需先完成 `/setup`。
+
+#### 平台设置数据迁移
+
+新装完成建表后，使用本版 `admin-cli` 手动执行 `admin-cli migrate-platform-settings`，再启动服务。已有部署先暂停旧版额度写入，对目标库执行本版 DDL，再手动运行此命令。确认成功后触发服务端滚动部署，待实例全部切换后发布管理端并恢复写入。命令可重跑，保留已配置的值与备注。
+
+回滚前暂停额度写入，手动运行 `admin-cli migrate-platform-settings --rollback`，再切换到旧版服务。若旧版运行期间修改过额度，重新升级前先暂停写入并运行 `admin-cli migrate-platform-settings --from-legacy`，同步两个值并保留备注。
+
+#### GFS 官网图标
+
+为本平台分配 GFS 应用，在 GFS 的 `server.origins` 放行管理端 HTTPS 来源。在管理端「平台设置 → 系统设置」填写 `gfs_url`、`gfs_app_id`，再录入 `gfs_app_secret`、`gfs_public_read_secret`。更换 GFS 地址后重新录入密钥。`gfs_url` 需同时可被浏览器和服务端访问。图标通过「官网设置」直传，支持不超过 512 KB 的 PNG。
+
+保存图标时会核对签发给当前管理员的随机上传目录，以及 GFS 返回的图片元信息。GFS 的元信息接口按全局文件 ID 查询，本部署应使用可信的 GFS 实例。公开站和管理端均需同源代理 `GET /api/public/v1/site`；Docker 配置已提供该路径，手工配置可参考各子仓 README。
 
 ```bash
 /web/deploy/wx-component-pro-server/bin/admin-cli sync-authorizers
@@ -575,6 +587,6 @@ WHERE process_status = 0 AND received_at < NOW() - INTERVAL 5 MINUTE;
 
 `./scripts/deploy.sh console` 部署工作台，`server`、`admin`、`public` 分别部署其他三个组件。`./scripts/deploy.sh all` 触发全部测试任务并等待结果。流水线检出各子仓的远端 `develop`，使用该仓 Dockerfile 构建并更新 book K3s。
 
-服务端测试流水线在滚动部署前用本次镜像创建一次性迁移 Job。Job 沿用测试服务的数据库配置，由 `admin-cli execute-sql` 执行 `sqls/develop/develop.sql`。迁移失败时流水线停止，现有 Deployment 继续运行。测试库须已建好基础表并补齐已归档的历史增量。
+服务端测试流水线在滚动部署前用本次镜像创建一次性 SQL Job。Job 沿用测试服务的数据库配置，由 `admin-cli execute-sql` 执行 `sqls/develop/develop.sql`。执行失败时流水线停止，现有 Deployment 继续运行。测试库须已建好基础表并补齐历史增量。涉及本版平台设置迁移时，先按 8.1 节在目标库手动完成 DDL 和数据迁移，再触发滚动部署。
 
 脚本读取 `~/.zshenv` 中的 `JENKINS_URL`、`JENKINS_USER`、`JENKINS_TOKEN`，以及 `JENKINS_JOB_SERVER`、`JENKINS_JOB_ADMIN`、`JENKINS_JOB_PUBLIC`、`JENKINS_JOB_CONSOLE`。Jenkins 凭据保存在本机配置中。

@@ -22,7 +22,7 @@
 > [多租户 P3–P5 计划](../superpowers/plans/2026-12-03-multi-tenant-p3-p5.md)。
 
 > **[重要] 服务商四件套不来自环境变量**：`component_appid` / `app_secret` / `token` /
-> `encoding_aes_key` 存在单行表 `system_config`（后三项 AES-256-GCM 密文），由 `/setup`
+> `encoding_aes_key` 存在 `system_config` 的服务商专用行（后三项 AES-256-GCM 密文），由 `/setup`
 > 向导写入。进程可以在**未初始化**状态下正常监听端口，凭据相关的组件由
 > `internal/bootstrap` 在初始化完成后（或别的实例完成后、本实例下一个请求时）装配。
 > 环境变量里只剩解密主密钥 `CONFIG_ENCRYPTION_KEY`。
@@ -147,8 +147,10 @@ ticket 每 10 分钟一推可自然补齐，**授权事件不会**。**窗口不
 |🔒| GET | /accounts | 管理员会话 | 客户账号分页，`phone` 按手机号前缀筛选。响应含 `nickname` 和脱敏 `phone` |
 |🔒| POST | /accounts/:id/phone | 管理员会话 | `revealAccountPhone` 同步写入 `platform.account.phone.view` 审计后返回 `{phone}`，成功响应禁止缓存 |
 |🔒| PATCH | /accounts/:id | 管理员会话 | 修改 `{status}` 或 `{tenant_quota}`，`tenant_quota: null` 恢复平台默认值 |
-|🔒| GET / PUT | /platform/settings | 管理员会话 | 读取或整组更新 `{tenant_quota_default,sms_daily_limit}` |
-|🔒| GET / PUT | /platform/public-site | 管理员会话 | 读取或保存 `{console_url}`，空字符串隐藏官网入口 |
+|🔒| GET / PUT | /platform/settings | 管理员会话 | 兼容接口，读取或整组更新两个额度 KV |
+|🔒| GET / PATCH | /platform/system-settings · /platform/system-settings/:key | 管理员会话 | 列出设置，逐项保存值和备注。GFS 密钥只显示配置状态 |
+|🔒| GET / PUT | /platform/public-site | 管理员会话 | 官网名称、平台图标和工作台地址。PUT 按收到的字段更新，空 `icon_file_id` 恢复内置图标 |
+|🔒| POST | /platform/public-site/upload-token | 管理员会话 | 签发 GFS 直传策略和与本次目录绑定的上传凭证 |
 |🔒| GET / PUT | /platform/sms-providers | 管理员会话 | 读取脱敏供应商状态或整组保存启用顺序、凭据、签名和模板 |
 |🔒| GET | /authorizers | 管理员会话 | 授权方摘要含 `tenant_id`、`tenant_name`，支持按 `tenant_id` 筛选，`none` 查询未归属 |
 |🔒| GET | /authorizers/:appid | 管理员会话 | 授权方详情。`appid` 过 `^[A-Za-z0-9_-]{1,32}$` |
@@ -259,7 +261,7 @@ token 字段时，直接序列化会静默泄露。同理 `authorizers/:appid` �
 
 | | METHOD | 路径 | 文件 | 说明 |
 |--|--------|------|------|------|
-| 🌐 | GET | /api/public/v1/site | `internal/router/router.go` | 从 `platformsetting.Repository` 读取官网展示的 `{console_url}`，响应禁止缓存 |
+| 🌐 | GET | /api/public/v1/site | `internal/router/router.go` | 返回 `{console_url,platform_name,icon_url}`，两个站点共用，响应禁止缓存 |
 
 ## 租户侧接口（前缀 `/api/v1`）
 
@@ -364,7 +366,7 @@ token 字段时，直接序列化会静默泄露。同理 `authorizers/:appid` �
 | **运维接口** | `internal/opsapi/` | `/ops` 组的鉴权中间件与 handler（单文件 `api.go`，无分层） | `New(Deps)`、`Register`、`AuditPruner` 接口（`Prune`）、`TokenHeader`(`X-Ops-Token`) |
 | 令牌状态机 | `internal/token/` | 提前刷新 + 单飞 + 不阻塞，component 与 authorizer 共用 | `New(mc,Config,Fetcher,Store,logger)`、`Value`/`Invalidate`/**`ForceRefresh`**、`Store` 接口（`Load`/`Save`/**`Clear`**）、`ExpiresAtFrom`、`ErrNoStored`、`DefaultExpirySafetyPad`、**`Config.OnRefresh func(expiresAt, err)`**（一次**真实取号**结束后触发，成败都触发；没抢到锁、双检命中缓存这两条出口**不**触发——那时本实例并没向微信要过号。**持锁期间同步调用，实现必须非阻塞**；回调 panic 被 `notifyRefresh` 兜住，不带走刷新流程）。取号那段抽成了 `fetchAndPersist`，让「一次真实取号」有单一出入口——内联时 `store.Save` 那条 `if` 会用 `:=` 遮蔽外层 `err`，回调会把「持久化失败」谎报成成功。**人工作废的三步顺序收在本包的 `ForceRefresh`**，不在两个 TokenService 里各写一遍——那段时序是整件事唯一容易写错的地方，放这里才能用纯 fake 单测；`ForceRefresh` 只回过期时刻，令牌值不出这个函数 |
 | **运行时装配** | `internal/bootstrap/` | 持 `atomic.Pointer[Components]`；未初始化时为 nil，装配后整体替换。三类入口在请求时向它取组件 | `New(Deps)`、`Components(ctx)`/`Ready(ctx)`/`Initialized()`/`Assemble`/`Validate`、`Pipeline()`、三个 `*Provider()`、`Code2Session`、`ComponentAppID()`、三个 `*Repo()`、`PreAuthCode`/`Reconcile`、**`ForceRefreshComponentToken`/`ForceRefreshAuthorizerToken`（签名里只有 `time.Time`，拿不到令牌值）**、**`DispatchService()`**、**`TokenAuditRepo()`**、`ErrNotInitialized`。`Deps` 新增 **`Box *secretbox.Box`**（给 dispatch 用）、**`DispatchTimeout`** 与 **`TokenAudit tokenaudit.Recorder`**（为 nil 即装 `Nop`）。`build` 里把两个 `RefreshHook` 注进两个 TokenService（`componentFetchHook`/`authorizerFetchHook` → `recordFetch`），这是「本服务向微信取号」那类审计的唯一来源。**无 handler/service/repository 分层**：它是装配容器 |
-| **服务商配置** | `internal/systemconfig/` | `system_config` 单行表读写；**`system_config` 的加解密边界**（自 2026-08-17 不再是全仓唯一一处，见 `internal/dispatch`） | `NewRepository`、`NewService(store,box)`、`Load`（→ `config.ComponentConfig` + `initializedAt`）、**`Init`（首次初始化，insert-only，撞唯一键即 `ErrAlreadyInitialized`）**、`Save`（覆盖写，留给将来的改凭据端点）、`Store` 接口、`ErrNotInitialized`/`ErrAlreadyInitialized`。无 handler。**两条写路径刻意分开**：初始化时「谁先谁后」必须由 `uk_system_config_singleton` 裁决，覆盖写会让并发的两次初始化交错成「库里 A、某实例内存 B」且永不自愈 |
+| **服务商配置** | `internal/systemconfig/` | 只读写 `system_config` 中 `singleton='X'` 的服务商凭据行 | `NewRepository`、`NewService(store,box)`、`Load`、`Init`（唯一键裁决并发初始化）、`Save`、`ErrNotInitialized`/`ErrAlreadyInitialized` |
 | **管理员账号** | `internal/adminuser/` | 所有者 `owner` 与管理员 `admin`，bcrypt（cost 12），禁止停用所有者 | `NewRepository`、`GetByUsername`/`GetByID`/`List`/`Create`/`Update`/`TouchLogin`/`InitializeOwner`、`HashPassword`/`VerifyPassword`、`MinPasswordLen`/`MaxPasswordLen`（6–72 字节） |
 | **管理端会话** | `internal/adminsession/` | Redis 原子续期，管理员鉴权核对数据库状态与版本，初始化短会话由同包的独立存储处理 | `NewStore`、`CreateAdmin`/`DestroyAdmin`/`DestroyVersion`、`Require`、`Subject`/`UserID`/`Role`、`CookieAdmin`/`CookieSetup`、`TTLAdmin`(7d)/`TTLSetup`(15m) |
 | 租户侧接口 | `internal/userapi/` | 租户登录、会话、成员、邀请、角色权限、分配和审计查询 | `api.go` 注册入口，`scope.go` 权限链，`management.go` 租户管理，`operation_log.go` 审计查询 |
@@ -379,7 +381,8 @@ token 字段时，直接序列化会静默泄露。同理 `authorizers/:appid` �
 | 授权方分配 | `internal/tenant/assignments.go` | 查询 user 的授权方分配并整组替换 | `ListMemberAuthorizers`/`ReplaceMemberAuthorizers`/`HasMemberAuthorizer` |
 | 租户权限清单 | `internal/tenantperm/perm.go` | owner、admin、user 角色与 15 个可配置权限点，校验角色授予上限 | `Role`、`Key`、`ParseRole`、`Catalog`/`Lookup`/`Grantable`/`Defaults`/`Normalize` |
 | 模板可见性 | `internal/mpdev/visibility.go` | 存储通用、专用及分配租户，未配置视为专用、未分配 | `VisibilityRepository.Policies/Save/Delete`、`TemplatePolicy.VisibleTo` |
-| 平台设置 | `internal/platformsetting/` | 默认租户额度、全平台每日短信上限与官网的工作台入口地址 | `NewRepository`、`Get`/`Update`、`Settings.Validate`、`ConsoleURL`/`UpdateConsoleURL` |
+| 平台设置 | `internal/platformsetting/` | 额度读写、可编辑 KV、GFS 凭据加密及官网配置 | `Get`/`Update`、`ListSettings`/`UpdateSetting`、`GFSConfig`、`PublicSite`/`Site`/`UpdateSite` |
+| GFS 直传与品牌 | `internal/gfs/client.go`、`internal/adminapi/public_site.go` | GFS 上传及读取签名。绑定图标前核对上传目录及 PNG 元信息 | `UploadPolicy`、`ReadURL`、`ValidateIcon`、`publicSiteUploadToken` |
 | **初始化向导** | `internal/setup/` | 初始 token 生命周期 + 首次初始化流程 | `NewService(Deps)`、`Prepare`（启动时调）/`Initialized`/`Unlock`/`Complete(CompleteInput)`（顺序：校验凭据 → 单事务插入配置与初始化所有者 → 提交后装配）、`GenerateToken`/`HashToken`/`TokenMatches`/`WriteTokenFile`/`RemoveTokenFile`、`Store.Initialize` 接口与 `Repository`、`ErrAlreadyInitialized`/`ErrBadSetupToken` |
 | **管理端接口** | `internal/adminapi/` | `/api/admin/v1` 的 handler。文件按分组切：`setup.go`/`auth.go`/`authorizers.go`/`platform.go`/`templates.go`/**`tokens.go`**/**`dispatch.go`**/`mp.go`（接口与适配器在 `registry.go`） | `New(Deps)`、`Register`、`FromRegistry`、`SetupService`/`UserStore`/`Pinger`/`Registry`（含 `Ready`/`MPDev`/`PreAuthCode`/`Reconcile`/**两个 `ForceRefresh*`**）/`AuthorizerStore`/`CallbackStore`/`ComponentSecretStore`/`Replayer`/**`EndpointService`**/`MPDevService` 接口、`requireInitialized` 就绪门、`endpointFail` 与 `internal/upstreamerr` 错误分流。**`dispatch.go` 收下推配置四端点**（同理由）。`Registry.Endpoints()` **不收 ctx、不返回错误** —— 下推配置是本地配置，没有「未初始化所以拿不到」这回事。**`tokens.go` 收「令牌」这一个主题**：两个作废端点 + 令牌审计列表（`listTokenAudit`）。两个作废端点共用 `upstreamerr.TokenFail`，拆开挂进 platform.go 与 authorizers.go 会让两个调用方隔着一整个文件各自漂移；审计列表放一起是因为它与那两个端点是同一件事的两面——一个产生流水，一个看流水。**`upstreamerr.TokenFailStatus` 统一映射**：响应走 `upstreamerr.TokenFail`、审计走 `recordForceRefresh`，两处各写一遍必然漂移，而漂移的结果是审计里的 `result_code` 与调用方实际收到的状态码对不上。`Deps` 新增 **`TokenAudit tokenaudit.Recorder`**，`Registry` 接口新增 **`TokenAuditRepo() TokenAuditStore`** |
 | **代小程序开发** | `internal/mpdev/` | 三槽位、commit/提审/撤回/发布/回退/校准、域名、隐私协议、代码模板库；三个代码审核回调处理器 | `NewService(Deps)`、`Slots`/`ListVersions`/`Commit`/`QRCode`/`SubmitAudit`/`WithdrawAudit`/`Release`/`HistoryVersions`/`Revert`/`SyncFromWeixin`/`Domains`/`SetDomains`/`Privacy`/`SetPrivacy`/`Drafts`/`Templates`/`AddTemplate`/`DeleteTemplate`、`NewAuditSuccessHandler`/`NewAuditFailHandler`/`NewAuditDelayHandler`、`WxClient`/`VersionStore`/`ProfileStore`/`ComponentTokenProvider`/`AuthorizerTokenProvider` 接口、`ErrNotMiniProgram`/`ErrNoTrialVersion`/`ErrAuditInProgress`/`ErrNoAuditing`/`ErrNoApprovedVersion`/`ErrMissingAppID`。版本仓储在 `mpversion`，模板可见性仓储在 `visibility.go` |
@@ -541,7 +544,7 @@ AppId 校验用**解密后**返回的 appid，而非外层未签名信封里的 
 | `authorizer_endpoint` | `internal/dispatch/repository.go` | 授权方事件下推配置，`authorizer_appid` 唯一。`secret_enc` 是 AES-256-GCM 密文（主密钥同 `system_config`），但语义相反——它由**本服务生成并签发给下游**，不是微信凭据，所以允许在生成的那一次响应里出明文。**严格逐授权方配，没有全局默认**：没配 = 不转发（流水标 `3 skipped`）。保留 `enabled` 让下游维护窗口能临时停推而不丢密钥。`public_only` 随地址保存。租户写入 `1`，平台普通编辑沿用现值，显式 `allow_private: true` 时可置 `0`。下推配置独立存储，更新微信账号信息时沿用原配置，归属迁走时由归属事务清理 |
 | `authorizer_token` | `internal/authorizer/repository.go` | 授权方令牌。**写入只有三个窄方法**：`SaveRefreshToken`（只动 refresh 列）、`SaveAccessToken` 与 `ClearAccessToken`（都只动 access 列）——全覆盖的 `UpsertToken` 已删除，因为"漏带字段静默清空"的形态曾两次发作 |
 | `authorizer` | `internal/authorizer/repository.go` | 授权方账号信息与授权状态。`SaveProfile` 更新账号资料，`SetAuthStatus` 更新授权状态和对应时间，`ownership.go` 更新 `tenant_id` 和 `tenant_bound_at`。`raw_info` 保存微信 `authorizer_info` 子对象的解析前快照 |
-| `system_config` | `internal/systemconfig/repository.go` | 服务商自身配置与初始化标记。**单行表**：`singleton` 列恒为 `'X'` + `uk_system_config_singleton` 钉死。三项密钥为 AES-256-GCM 密文 `base64(nonce‖ct‖tag)`，`component_appid` 明文（不是秘密，对账与日志要用）。`initialized_at` 非 NULL 即已初始化。**刻意不复用 `component_secret`**：那张表存的是每 10 分钟到 2 小时轮换一次的运行时凭据、`updated_at` 当健康信号用，合表会让健康信号失真 |
+| `system_config` | `internal/systemconfig/repository.go`、`internal/platformsetting/kv.go` | `singleton='X'` 唯一保留给服务商凭据和初始化。运营配置使用 `singleton=NULL`，按 `config_key` 唯一，记录值和备注。GFS 两项密钥加密并绑定服务地址。预置 KV 通过 CLI 手动迁移 |
 | `mp_version` | `internal/mpversion/repository.go` | 小程序版本流水。一行 = 一次 commit 产生的版本尝试，`stage` 随流程推进。**体验版必须本地记账**：微信有 `POST /wxa/commit` 却**没有**把体验版信息查回来的接口。**刻意不加 `(appid,user_version)` 唯一键**——微信允许用同一版本号反复 commit 覆盖体验版。索引用 `created_at` 而非设计稿写的 `id`（Redis INCR 不保证单调）。`committed` + `audit_id≠0` 表示**审核被撤回后退回体验版**，没有第七个 stage |
 | `token_audit` | `internal/tokenaudit/repository.go` | 令牌申请审计流水。**append-only、无唯一键、不参与幂等**，因此「先查后写」那条禁令在这里没有适用场景。**绝不落 token 值本身**——与 `callback_event.payload` 的差异要分清：那张表有意存明文是为了支撑**重放**，审计没有重放需求，存了就是纯增加泄露面。`target_appid` 一列通吃两类令牌（服务商令牌填服务商自身 appid），靠 `token_kind` 区分归属，于是「按账号查」不必 union。**刻意不给 `caller` 建索引**：写多读少的表，每条二级索引都摊在每次 INSERT 上，而 caller 基数极低、选择性差。`Prune` 是唯一的删除入口，分批 `DELETE ... LIMIT` 避免大事务锁表（**全仓第二处允许用 `RowsAffected` 的地方**：DELETE 的已变更行数就是已删行数，不存在「已匹配 vs 已变更」的歧义） |
 | `admin_user` | `internal/adminuser/repository.go` | 平台管理员账号。`role` 默认 `admin`，`owner_marker` 的唯一索引约束唯一所有者。密码用 bcrypt，状态或密码变更递增 `session_version` |
@@ -549,7 +552,7 @@ AppId 校验用**解密后**返回的 appid，而非外层未签名信封里的 
 | `tenant` | `internal/tenant/repository.go` | 租户、owner 与创建者。自助创建占额度，注销释放额度。`identifier` 全平台唯一且只在创建时写入，`remark` 可留空 |
 | `tenant_member` | `internal/tenant/repository.go` | 账号与租户间的成员关系，记录 owner、admin、user 角色 |
 | `tenant_role_permission` | `internal/tenant/repository.go` | 每租户一份 admin 和 user 的角色配置，一行一个权限点 |
-| `platform_setting` | `internal/platformsetting/repository.go`、`internal/sms/providers.go` | 单行平台设置，DDL 预置 `id=-1`。`sms_providers_enc` 保存加密的有序短信供应商配置，`console_url` 保存官网展示的工作台地址。 |
+| `platform_setting` | `internal/platformsetting/site.go`、`internal/sms/providers.go` | 预置行 `id=-1`，保存加密的短信供应商配置、工作台地址和图标字段 `public_site_icon_file_id`、`public_site_icon_origin`。旧额度列供迁移和回滚使用。 |
 | `member_authorizer` | `internal/tenant/assignments.go` | user 的授权方分配 |
 | `tenant_invitation` | `internal/tenant/invitations.go` | 手机号邀请和处理状态 |
 | `template_visibility`、`template_tenant` | `sqls/develop/develop.sql` | 模板可见性、专用模板分配 |
@@ -586,7 +589,7 @@ DDL 三个目录：`sqls/develop/develop.sql`（未归档增量，新 DDL 只追
 | 二进制 | 目录 | 说明 |
 |--------|------|------|
 | `server` | `cmd/server/` | HTTP 服务。装配顺序：config → logger → DB → cache → idgen → secretbox → systemconfig → **tokenaudit（`newTokenAuditRecorder`）** → `bootstrap.New` → `setup.Prepare` → innerapi → adminapi → userapi（`newUserAPI`）→ **opsapi（`newOpsAPI`，未配 `OPS_TOKEN` 返 nil）** → router。**凭据相关的组件不在 main 里构造**，全部收在 `bootstrap.build`。含 SIGINT/SIGTERM 优雅关闭；**审计 recorder 的 `Close` 排在 `srv.Shutdown` 返回之后**并复用同一个 10 秒预算——那时才没有请求还在往队列里写，drain 才收得干净 |
-| `admin-cli` | `cmd/admin-cli/` | 运维 CLI。`sync-authorizers` 从 `system_config` 读服务商凭据，需要完成 `/setup`。`execute-sql` 只装配数据库配置。 |
+| `admin-cli` | `cmd/admin-cli/` | 运维 CLI。`sync-authorizers` 需要完成 `/setup`。`execute-sql` 和 `migrate-platform-settings` 只装配数据库配置。 |
 
 **[重要] `setup.Prepare` 只在「已初始化但装配失败」时让进程启动失败**（典型原因：`CONFIG_ENCRYPTION_KEY`
 被换过，`system_config` 里的密文解不开）。**不能静默降级成未初始化**——那会诱使运维重走 `/setup`，
@@ -599,6 +602,7 @@ DDL 三个目录：`sqls/develop/develop.sql`（未归档增量，新 DDL 只追
 | 子命令 | 作用 | 关键限制 |
 |--------|------|---------|
 | `execute-sql --file PATH [--count]` | 执行指定的发布 SQL，记录操作、行号和 MySQL 错误码 | 复用服务的数据库配置。`--count` 仅统计语句数。 |
+| `migrate-platform-settings [--rollback \| --from-legacy]` | 手动预置平台 KV，或按指定方向同步两项旧额度 | `cmd/admin-cli/migrate_platform_settings.go`，事务内执行。 |
 | `sync-authorizers [--dry-run]` | 拉微信侧全量 appid 与本地对账 | **[重要] 能发现"微信有本地无"，但补不回凭据**——`api_get_authorizer_list` 只返回 appid 不返回 `refresh_token`。分页三条终止条件：不足一页 / 返回 0 条 / `maxPages` 安全阀（**耗尽时返回 `nil` 报错，不返回部分结果**，否则对账结论会错得离谱却看不出来） |
 
 **[重要] 对账的"本地有没有"以凭据为判据，不是以账号信息行为判据**（设计 §8）：
