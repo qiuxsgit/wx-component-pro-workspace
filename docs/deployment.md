@@ -558,3 +558,9 @@ WHERE process_status = 0 AND received_at < NOW() - INTERVAL 5 MINUTE;
 2. 加 `--execute` 后，命令归档本次待发布 SQL，创建并推送注解 tag，再同步父仓指针。纯代码版也打 tag。
 3. 在 Jenkins 构建参数中填写输出的 `RELEASE_TAG`。流水线使用本版 `admin-cli` 执行对应增量，再部署服务。`ONLY_ADMIN` 从指定 tag 只部署 CLI。手工部署或首次补历史增量见 2.2 节。
 4. 每台执行 `server.sh status`，确认健康且「已初始化」，再发布管理端与公开站的静态文件。
+
+### 8.7 部署测试环境
+
+`./scripts/deploy.sh console` 部署工作台，`server`、`admin`、`public` 分别部署其他三个组件。`./scripts/deploy.sh all` 触发全部测试任务并等待结果。流水线检出各子仓的远端 `develop`，使用该仓 Dockerfile 构建并更新 book K3s。
+
+脚本读取 `~/.zshenv` 中的 `JENKINS_URL`、`JENKINS_USER`、`JENKINS_TOKEN`，以及 `JENKINS_JOB_SERVER`、`JENKINS_JOB_ADMIN`、`JENKINS_JOB_PUBLIC`、`JENKINS_JOB_CONSOLE`。Jenkins 凭据保存在本机配置中。
