@@ -93,14 +93,14 @@
 
 ## 任务 5 · 平台管理员页面
 
-**文件**　新增管理端 `src/features/platform/PlatformAdminUsersPage.tsx` 和 `PlatformAdminUsersPage.test.tsx`。改动 `src/app/{AppShell,router,boot.test}.tsx`。页内复用 `PageHeader`、`Table`、`StatusDot`、`Dialog`、`Button`、`ErrorBanner` 与 `formatTime`。
+**文件**　新增管理端 `src/features/platform/PlatformAdminUsersPage.tsx` 和 `PlatformAdminUsersPage.test.tsx`。改动 `src/app/{AppShell,router,boot.test}.tsx`。页内复用 `PageHeader`、`Card`、`Table`、`StatusPill`、`Dialog`、`Button`、`ErrorBanner` 与 `formatTime`。
 
 **接口**　`PlatformAdminUsersPage({ identity }: { identity: AuthIdentity })`。受保护路由 `/platform/admin-users` 仅为总管理员渲染该组件并发起列表请求。子管理员打开深链时显示「没有权限管理平台管理员」。
 
 - [ ] **写失败用例。** `boot.test.tsx` 验证总管理员能看到入口，子管理员深链没有管理员列表请求。页面用例验证五列表头、总管理员不可停用、子管理员显示「停用」或「恢复」、添加和密码重置发送正确的 JSON。提交 72 UTF-8 字节的密码成功向 API 发起请求，75 字节在表单内报错。提交失败保留对话框及错误，重置本人密码成功后跳登录并清空缓存。同一浏览器切换角色后不显示上一位管理员列表。
 - [ ] **运行红灯。** `npm run test -- src/app/boot.test.tsx src/features/platform/PlatformAdminUsersPage.test.tsx` 应因页面、入口或操作缺失失败。
-- [ ] **实现页面与入口。** 仅总管理员在「平台」导航显示入口。列表单行约 36 px，五列同内边距左对齐，使用一个状态圆点及文字。窄屏在表格内横向滚动。时间使用 `Mono`，缺值显示「未登录」。添加表单收集用户名和初始密码，重置收集新密码，停用确认提示旧会话失效。失效或重置本人后回登录页。普通失败用持久错误反馈；「停用」和其确认按钮使用 `--bad`，「恢复」和其确认按钮使用 `--warn`。
-- [ ] **验证管理端并提交。** 重跑红灯命令。`npm run typecheck`、`npm run lint`、`npm run test`、`npm run build` 全部通过后，在 Chrome 检查正常和停用行、窄屏滚动、操作配色和键盘焦点。仅暂存任务 4–5 文件，提交管理端，然后在父仓同步管理端指针。
+- [ ] **实现页面与入口。** 以现有管理端及租户管理设计为基准，沿用 `AppShell`、深色默认主题、右侧页头主按钮、卡片表格、状态胶囊及确认弹窗。仅总管理员在「平台」导航显示入口。列表单行约 36 px，数据列左对齐，操作列表头及按钮组右对齐，重置密码按钮在各行对齐。窄屏在表格内横向滚动。时间使用 `Mono`，缺值显示「未登录」。添加表单收集用户名和初始密码，重置收集新密码，停用确认提示旧会话失效。失效或重置本人后回登录页。普通失败用持久错误反馈。「停用」和其确认按钮使用 `--bad`，「恢复」和其确认按钮使用 `--warn`。
+- [ ] **验证管理端并提交。** 重跑红灯命令。`npm run typecheck`、`npm run lint`、`npm run test`、`npm run build` 全部通过后，在 Chrome 按租户管理设计对照导航、页头、操作列和状态胶囊，并检查窄屏滚动、明暗操作配色和键盘焦点。仅暂存任务 4–5 文件，提交管理端，然后在父仓同步管理端指针。
 
 ## 任务 6 · 升级说明、代码地图和验收
 
