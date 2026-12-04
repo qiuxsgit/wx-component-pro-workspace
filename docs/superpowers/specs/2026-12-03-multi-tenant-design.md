@@ -211,6 +211,7 @@ pro 尚未初始化、库里没有业务数据，本次不涉及存量数据迁�
 | `40913` | 当前没有进行中的审核 | `mpFail` |
 | `40914` | 没有审核通过待发布的版本 | `mpFail` |
 | `40915` | 该流水无法重放（未保存密文、系统未初始化、重放失败） | `adminapi/platform.go` |
+| `40916` | 手机号已有账号，注册验证码通过后返回 | `userapi/auth.go` |
 
 其余现有错误（一般参数校验、`404`、`500` 等）使用通用码 `xx00`。`mpFail` 和 `tokenFailStatus` 现在是 `adminapi` 包内私有的，实施时挪到 `adminapi` 和 `userapi` 都能引用的小包里，两边共用。
 
@@ -223,8 +224,9 @@ pro 尚未初始化、库里没有业务数据，本次不涉及存量数据迁�
 | METHOD | 路径 | 鉴权 | 说明 |
 |--------|------|------|------|
 | GET | `/auth/captcha` | 无 | `{provider, captcha_id, image}`，见 §6.2 |
-| POST | `/auth/sms-code` | 无 | body `{phone, scene, captcha_id, captcha_value}`，`scene` 取 `login` 或 `reset_password` |
-| POST | `/auth/login/sms` | 无 | body `{phone, code}`。手机号未注册时**自动注册**，不单独做注册接口 |
+| POST | `/auth/sms-code` | 无 | body `{phone, scene, captcha_id, captcha_value}`，`scene` 取 `register`、`login` 或 `reset_password` |
+| POST | `/auth/register` | 无 | body `{phone, code, password, nickname?}`。验证注册短信后创建账号并签发会话，手机号重复返回 `40916` |
+| POST | `/auth/login/sms` | 无 | body `{phone, code}`。验证登录短信后登录已有账号，未注册手机号返回 `40401` |
 | POST | `/auth/login/password` | 无 | body `{phone, password}`。未注册、没设过密码、密码错误一律 `40102` |
 | POST | `/auth/password` | 无 | body `{phone, code, new_password}`，用 `reset_password` 场景的验证码设置或重置密码。成功后销毁该账号所有会话 |
 | POST | `/auth/logout` | 登录 | |
@@ -355,7 +357,7 @@ type Verifier interface {
 
 - 短信通过 `Sender` 接口发送，首版接入阿里云。管理员在「短信供应商」配置 AccessKey ID、AccessKey Secret、签名和模板，并维护启用顺序。配置加密保存，查询只返回凭据配置状态，更新时凭据留空保留原值。旧 `ALIYUN_SMS_*` 环境变量已停止读取。
 - `POST /auth/sms-code` 的检查顺序：参数 → 人机验证（`40001`）→ 手机号冷却 60 秒、每天 10 次、IP 每小时 20 次（`42902`）→ 全平台当日计数是否达到 `sms_daily_limit`（`42903`，同时记一条 Error 日志）→ 预留额度并发送。每个手机号按管理端顺序独立轮换已启用且配置完整的供应商，每次请求选一家。供应商确认成功后写验证码，明确拒绝时退回额度。请求结果不确定时保留预留额度与冷却。
-- 验证码 6 位数字，5 分钟有效，**输错 5 次作废**，校验成功即删除。`login` 与 `reset_password` 两个场景的验证码互不通用。
+- 验证码 6 位数字，5 分钟有效，**输错 5 次作废**，校验成功即删除。注册、登录和重置密码的验证码互不通用。
 - `reset_password` 通过参数与人机验证后，接口统一返回受理成功。已注册且正常的账号由后台发送，发送过程仍检查冷却和额度。
 
 ### 6.4 租户创建额度
@@ -437,7 +439,7 @@ type Verifier interface {
 - **角色权限保存**：给 user 配 `member.manage` 返回 `40004` 且不做部分保存；非 owner 调用返回 `40301`。
 - **成员约束**：admin 邀请 admin、移除 admin、改角色均返回 `40301`；owner 退出返回 `40903`；转让后原 owner 变 admin。
 - **归属判定**：§5.2 四种情况；事件先到与认领先到两种顺序；state 重复使用、跨租户使用返回 `40003`；迁移后旧租户的成员分配与下推配置被删除、新租户查不到旧流水。
-- **短信与验证码**：图形验证码只能用一次；短信冷却、每日、IP、全平台额度四种拒绝；验证码输错 5 次作废；两个场景的验证码不互通；`reset_password` 对未注册手机号不发短信。
+- **短信与验证码**：图形验证码只能用一次，短信受冷却、每日、IP 和全平台额度限制。验证码输错 5 次作废，注册、登录和重置密码的验证码互不通用。`reset_password` 对未注册手机号不发短信。
 - **额度**：全局值、按账号覆盖、额度 0、并发创建不超额。
 - **会话**：账号停用、重置密码后旧会话失效；租户停用后租户接口返回 `40302`、令牌与回调不受影响。
 - **审计**：写接口成功和失败都有记录；`detail` 不含密钥；审计写入失败不影响响应。

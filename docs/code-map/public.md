@@ -19,7 +19,7 @@
 | 文件 | 职责 |
 |------|------|
 | `src/layouts/BaseLayout.astro` | `<html>`/`<head>`（title = `页面标题 · SITE.name`、description、favicon）+ `Header` + `<main><slot/></main>` + `Footer`；引入 `styles/global.css` |
-| `src/components/Header.astro` | 品牌名与主导航。从 `/api/public/v1/site` 获取工作台地址，按 `/api/v1/auth/site-session` 判断「工作台」直达控制台或跳转登录。访客显示「注册」「登录」，已登录时显示昵称与脱敏手机号。注册沿用短信登录页。 |
+| `src/components/Header.astro` | 品牌名与主导航。从 `/api/public/v1/site` 获取工作台地址，按 `/api/v1/auth/site-session` 判断「工作台」直达控制台或跳转登录。访客的「注册」「登录」分别进入 `/register`、`/login`，已登录时显示昵称与脱敏手机号。 |
 | `src/components/Footer.astro` | 版权行 + ICP 备案号（链 `https://beian.miit.gov.cn/`）+ 公安备案号，**各自为空即不渲染** |
 
 ## 配置与样式

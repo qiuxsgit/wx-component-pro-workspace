@@ -5,7 +5,7 @@
 | 页面或能力 | 位置 | 接口与行为 |
 | --- | --- | --- |
 | 应用入口、工作空间导航 | `src/main.tsx`、`src/workspace.tsx` | 从 `GET /auth/me` 恢复会话。工作空间路径 `/tenants/:tid/*`，以路径 ID 查询详情和权限。 |
-| 登录与账号安全 | `src/pages/Auth.tsx` | `/login`、`/password`，图形验证码及 `/auth` 短信、密码端点。已登录用户可通过 `PUT /auth/nickname` 设置或清除昵称。 |
+| 注册、登录与账号安全 | `src/pages/Auth.tsx` | `/register`、`/login`、`/password`。注册通过 `POST /auth/register` 验证短信并保存密码及可选昵称。已登录用户可通过 `PUT /auth/nickname` 设置或清除昵称。 |
 | 选择、创建工作空间和个人邀请 | `src/pages/Spaces.tsx` | `/tenants`、`/invitations`，选择后打开对应工作台。 |
 | 角色首页、账号列表 | `src/pages/Accounts.tsx` | `/tenants/:tid/workbench`、`/authorizers`。只有所有者首页读取发出的邀请。 |
 | 电脑与扫码授权 | `src/lib/authorization.ts`、`src/pages/Accounts.tsx`、`src/pages/ScanCode.tsx` | 电脑回跳先删除地址栏中的一次性参数。扫码使用发起和查询端点，关闭弹窗或进入终态时停止查询。 |

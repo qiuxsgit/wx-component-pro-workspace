@@ -267,8 +267,9 @@ token 字段时，直接序列化会静默泄露。同理 `authorizers/:appid` �
 | | METHOD | 路径 | 文件 | 说明 |
 |--|--------|------|------|------|
 | 🌐 | GET | /auth/captcha | `internal/userapi/auth.go` | 图形验证码挑战，按 IP 限频 |
-| 🌐 | POST | /auth/sms-code | `internal/userapi/auth.go` | 消费挑战，发送登录验证码或统一受理重置验证码 |
-| 🌐 | POST | /auth/login/sms | `internal/userapi/auth.go` | 短信登录，首次登录建账号 |
+| 🌐 | POST | /auth/sms-code | `internal/userapi/auth.go` | 消费挑战，发送注册或登录验证码，或统一受理重置验证码。三种验证码互不通用 |
+| 🌐 | POST | /auth/register | `internal/userapi/auth.go` | 使用注册验证码创建账号并登录。密码必填，昵称可选。手机号重复返回 `40916` |
+| 🌐 | POST | /auth/login/sms | `internal/userapi/auth.go` | 已有账号短信登录。通过验证码后，尚未注册的手机号返回 `40401` |
 | 🌐 | POST | /auth/login/password | `internal/userapi/auth.go` | 密码登录，连续输错触发锁定 |
 | 🌐 | POST | /auth/password | `internal/userapi/auth.go` | 验证重置场景短信、更新密码与吊销该账号会话 |
 | 🌐 | GET | /auth/wechat/scan/callback | `internal/userapi/scan.go` | 微信扫码回调，使用一次性 state，重定向到无授权参数的结果页 |
