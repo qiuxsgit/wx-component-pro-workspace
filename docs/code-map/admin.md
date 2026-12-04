@@ -25,6 +25,7 @@
 |🔒| `/platform/status` | 同上 | `features/platform/PlatformStatusPage` | `/platform/status`（30s 轮询）、`/platform/component-token/refresh`（mutation，令牌那格的「强制刷新」） |
 |🔒| `/platform/sms-providers` | 同上 | `features/platform/SmsProvidersPage` | `GET/PUT /platform/sms-providers`，管理启用顺序、凭据和模板。读取仅提供凭据是否已设置。 |
 |🔒| `/platform/public-site` | 同上 | `features/platform/PublicSitePage` | `GET/PUT /platform/public-site`，保存官网展示的微信工作台地址。 |
+|🔒| `/platform/admin-users` | `RequireSession` + 总管理员角色 | `features/platform/PlatformAdminUsersPage` | `GET/POST /admin-users`、`PATCH /admin-users/:id`，子管理员直接访问显示无权限。 |
 |🔒| `/customers/accounts` | 同上 | `features/customers/CustomerAccountsPage` | `/accounts`、`/accounts/:id`、`/platform/settings`，按手机号前缀查询，管理账号状态和自助建租户额度 |
 |🔒| `/customers/tenants` | 同上 | `features/customers/TenantsPage` | `/tenants`、`/tenants/:tid`，按名称、所有者手机号和状态查询、代建与启停 |
 |🔒| `/customers/tenants/:tid` | 同上 | `features/customers/TenantDetailPage` | `/tenants/:tid`，查看成员、授权方和角色权限，管理租户状态 |
@@ -57,10 +58,11 @@
 | 信封 code | 含义 | 行为 |
 |-----------|------|------|
 | 401 | 未登录 / 会话过期 | 跳 `/login`，`state.from` 记住来源 |
-| 403 | **系统尚未初始化** | **先作废 `qk.setupStatus` 缓存再跳 `/setup`**（`gates.tsx` 的 `ToSetup`） |
+| 40304 | **系统尚未初始化** | 作废 `qk.setupStatus` 后跳 `/setup`（`ToSetup` 和 `SessionBridge`） |
+| 40301 | 权限不足 | 保留在当前位置，展示错误 |
 | 0 | 传输层失败（服务没起、Nginx 502、非 JSON 响应） | 页面上的 `ErrorBanner`，带重试 |
 
-**403 为什么要先作废缓存**：setup 状态是 `staleTime: Infinity` 的，而 403 恰恰说明那份缓存
+**40304 为什么要先作废缓存**：setup 状态是 `staleTime: Infinity` 的，而 403 恰恰说明那份缓存
 不成立了（典型场景：运维照恢复流程清空 `system_config` 并重启）。不作废就跳，`/setup` 那道门
 会拿着旧的 `initialized:true` 把人踢回 `/login`——两页之间来回弹，谁也进不去。
 
@@ -73,7 +75,7 @@
 
 | 模块 | 文件 | 职责 | 关键出口 |
 |------|------|------|---------|
-| **API 客户端** | `src/lib/api.ts` | **唯一碰 `fetch` 的地方**：解标准信封、`code != 200/201` 转异常、401/403 分流 | `API_BASE`、`ApiError`（含 `isTransport`）、`apiGet`/`apiPost`/**`apiPut`**/`apiDelete`、**`apiGetImage`**（二维码：成功是图片二进制、失败仍是 JSON 信封，按 Content-Type 分辨）、`setSessionHandlers`、`errorMessage`、`toQuery` |
+| **API 客户端** | `src/lib/api.ts` | **唯一碰 `fetch` 的地方**：解标准信封、`code != 200/201` 转异常、401/40304 分流并保留 `subCode` | `API_BASE`、`ApiError`（含 `isTransport`）、`apiGet`/`apiPost`/**`apiPut`**/`apiDelete`、**`apiGetImage`**（二维码：成功是图片二进制、失败仍是 JSON 信封，按 Content-Type 分辨）、`setSessionHandlers`、`errorMessage`、`toQuery` |
 | 查询层 | `src/lib/queries.ts` | 每个端点一个 hook；`queryKey` 集中在 `qk` | 会话与向导：`useSetupStatusQuery`/`useSessionQuery`/`useLogin`/`useLogout`/`useSetupUnlock`/`useSetupComplete`；授权方：`useAuthorizers`/`useAuthorizer`/`useAuthorizerFuncInfo`；平台：`usePlatformStatus`/`useCallbackEvents`/`useCallbackEvent`/`useReplayCallbackEvent`/`useDrafts`/`useCodeTemplates`/`useAddTemplate`/`useDeleteTemplate`/**`useAuthURL`**/**`useReconcile`**/**`useRefreshComponentToken`**/**`useRefreshAuthorizerToken`**（这四个都是 mutation：每次调用都有真实代价，做成 query 会被自动重取；`useReconcile` 还会写库，`onSettled` 作废 `qk.authorizers`；两个 `useRefresh*Token` 会清库并打微信，`useRefreshComponentToken` 成败都作废 `qk.platformStatus` —— 失败时旧令牌也已被清掉，那一格必须跟着变）；令牌审计：**`useTokenAudit`**（**不主动传 `start`/`end`**——默认窗口由服务端定，两边各定一份迟早对不上；返回体里的 `start`/`end` 是实际生效的那一段）；事件下推：**`useAuthorizerEndpoint`**（未配置时服务端回 `data: null`，那是正常页面状态不是错误）/**`useSaveEndpoint`**/**`useRotateEndpointSecret`**/**`useDeleteEndpoint`**（三个 mutation 都在 `onSettled` 作废 `qk.authorizerEndpoint`；**重置密钥必须是 mutation**——做成 query 会被自动重取，等于随机换密钥，下游会在某个说不清的时刻开始验签失败）；代小程序：`useMPSlots`/`useMPVersions`/`useMPQRCode`/`useMPCommit`/`useMPSubmitAudit`/`useMPWithdrawAudit`/`useMPRelease`/`useMPHistoryVersions`/`useMPRevert`/`useMPSync`/`useMPDomains`/`useMPSetDomains`/`useMPPrivacy`/`useMPSetPrivacy` |
 | 类型 | `src/lib/types.ts` | 响应类型，字段名与服务端 JSON 逐字一致（保留下划线） | `AuthorizerSummary`/`AuthorizerDetail`、`PlatformStatus`、`CallbackEvent`/`CallbackEventDetail`/`CallbackEventPage`、`SetupCompleteInput`、`MPStage`/`MPVersion`/`MPSlots`/`MPVersionPage`/`HistoryVersion`/`MPSyncResult`、`Domains`/`DomainSettings`、`PrivacySetting`、`TemplateDraft`/`CodeTemplate`、`AuthURLResult`/`ReconcileReport`（含 `ReconcileBackfill`/`ReconcileBackfillFailure`）、**`TokenRefreshResult`**（只有 `expires_at`——这里要是哪天多出 `*_token` 字段，先去查服务端是不是漏了「任何端点都不返回 token」那条铁律）、**`TokenAuditItem`**/**`TokenAuditPage`**/**`TokenAuditFilter`**（`TokenAuditItem` 里**没有也不该有**任何令牌值字段——哪天多出 `*_token`，先去查服务端是不是漏了那条铁律；`TokenAuditPage.start`/`end` 是服务端实际生效的时间段，**不传不等于查全表**）、**`AuthorizerEndpoint`**/**`EndpointSaveResult`**/**`EndpointSecretResult`**（`secret_masked` 是掩码，明文走**另一个字段名** `secret` 且只在服务端生成它的那一次出现——这是那条铁律唯一的、有边界的例外：该密钥由本服务生成并签发给下游，不是微信凭据） |
 | 枚举 | `src/lib/enums.ts` | 数值码 → 文案 + 状态色 | `accountTypeLabel`、`authStatusView`、`processStatusView`（**四态**：成功/失败/已接收/**跳过**，后两者都是灰——`PROCESS_SKIPPED = 3` 是「已落库、明确决定不处理」，`process_error` 那格此时存的是决策理由不是错误，界面上不染红）、`callbackSourceLabel`、`KNOWN_INFO_TYPES`、`serviceTypeLabel`/`verifyTypeLabel`、**`templateTypeLabel`**（代码模板 0 普通 / 1 标准；模板库页与上传对话框共用）、**`callerKindLabel`/`tokenKindLabel`/`auditActionLabel`/`auditResultView`**（`auditResultView` **只分成败两档**：`result_code` 分属三套命名空间——`/inner` 的 1001-1004、管理端 HTTP 码、取号失败的 1、panic 的 -1，逐码翻译既做不对也没必要，具体原因在 `fail_reason` 里）、**`CALLER_UNKNOWN`**（`unknown` 不是一个叫 unknown 的服务，而是「这次调用没带 `X-Caller` 头」，界面渲染成「未具名」） |
@@ -84,6 +86,7 @@
 | 主题 | `src/lib/theme.ts` | 明暗切换，写 `localStorage`；首帧之前由 `index.html` 内联脚本定好 | `useTheme` |
 | 装配 | `src/app/Providers.tsx` | `QueryClient`（`retry:false`、`staleTime` 30s）+ `BrowserRouter` | `Providers` |
 | 客户管理数据 | `src/lib/queries.ts`、`src/lib/types.ts` | 客户账号、租户及默认额度查询与编辑。手机号查看走独立 POST | `useCustomerAccounts`、`usePlatformTenants`、`usePlatformTenant`、`usePlatformSettings`、`requestAccountPhone` |
+| 平台管理员 | `src/lib/queries.ts`、`src/lib/types.ts` | 会话的 `AuthIdentity.role` 用于导航与路由；列表、创建、更新 | `AuthIdentity`、`PlatformAdminUser`、`usePlatformAdminUsers`/`useCreatePlatformAdminUser`/`useUpdatePlatformAdminUser` |
 | 外壳 | `src/app/AppShell.tsx` | 左栏账号列表、可折叠的「客户管理」与平台区，底部用户名 / 主题 / 登出 | `AppShell` |
 
 ## 组件
