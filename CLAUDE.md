@@ -10,15 +10,16 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Workspace Overview
 
-本仓库是**微信开放平台第三方平台（服务商）**项目的工作区，含三个子项目：
+本仓库是**微信开放平台第三方平台（服务商）**项目的工作区，含四个子项目：
 
 | 目录 | 角色 | 状态 |
 |------|------|------|
 | `wx-component-pro-public/` | 公开站（面向客户的官网，Astro 6 + TS + Tailwind，纯静态） | 开发中 |
+| `wx-component-pro-console/` | 客户控制台（客户登录和租户操作） | 已建仓 |
 | `wx-component-pro-server/` | Go 服务端（Gin + database/sql 纯 SQL + MySQL + Redis） | 开发中 |
 | `wx-component-pro-admin/` | 管理端前端（React 19 + TS + Vite + Tailwind + shadcn/ui） | 开发中 |
 
-三者都是 **git submodule**，各有独立的 git 历史。**提交或推送时进对应子目录操作**。
+四个子项目都是 **git submodule**，各有独立的 git 历史。**提交或推送时进对应子目录操作**。
 
 **项目定位**：提供微信服务商通道和租户管理入口，覆盖票据与令牌、授权链路、回调收验签解密和代小程序开发。
 租户管理账号和会话由本服务管理。授权方终端用户体系、业务邀请关系、返利和业务会话归下游服务。
@@ -55,26 +56,25 @@ Redis key 前缀 `wxcp:`（含主键计数器 `wxcp:idseq:<表>`）、会话 Coo
 
 ## Submodule Setup
 
-各子模块跟踪分支：
+`.gitmodules` 的远端跟踪分支用于正式发布基线：
 
 | Submodule | Branch |
 |-----------|--------|
 | `wx-component-pro-public` | `master` |
+| `wx-component-pro-console` | `master` |
 | `wx-component-pro-server` | `master` |
 | `wx-component-pro-admin` | `master` |
 
-**[注意] 服务端的日常开发分支 2026-08-16 起改为 `master`**（原为 `develop`）。
-改的原因是实际提交早已落在 `master` 上，而 `.gitmodules` 还写着 `develop`——
-两者不一致时 `git submodule update --remote` 会把子模块**回退**到落后的 `develop`。
-远端 `develop` 分支**仍然存在但已停滞**（pro 各仓的 `develop` 停在 Gitee 建仓时的 Initial commit）。
+**日常开发使用 `develop`。** 工作区和四个子项目分别从现有基线迁出 `develop`，后续开发在这些分支进行。Jenkins「华翠网络-测试」的四个任务固定构建各子项目的远端 `develop`，使用各仓的 Dockerfile 部署到 book K3s。同步开发代码时，在目标子项目的 `develop` 上操作。
+
 **服务端正式发布**：在 `master` 上运行 `bash scripts/server-release.sh` 查看计划，确认后加
 `--execute`。发版命令归档本版 SQL、创建并推送 `vX.Y.Z-YYYYMMDD` 注解 tag。
 Jenkins 通过 `RELEASE_TAG` 检出指定版本，构建后先执行本版增量 SQL，再部署服务。
-远端 `develop` 继续保留在原处。
 
 ```bash
 git config submodule.recurse true
 git config submodule.wx-component-pro-public.update merge
+git config submodule.wx-component-pro-console.update merge
 git config submodule.wx-component-pro-server.update merge
 git config submodule.wx-component-pro-admin.update merge
 

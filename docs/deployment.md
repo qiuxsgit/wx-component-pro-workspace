@@ -8,6 +8,7 @@
 |----|--------|
 | 管理端与微信回调的域名 | `wxcp.example.com` |
 | 公开站域名 | `www.example.com` |
+| 微信工作台域名 | `console.example.com` |
 | 服务端部署目录（下文记作 `$APP_DIR`） | `/web/deploy/wx-component-pro-server` |
 | 管理端静态目录 | `/web/deploy/wx-component-pro-admin` |
 | 公开站静态目录 | `/web/deploy/wx-component-pro-public` |
@@ -63,7 +64,7 @@ mysql -h "$DB_HOST" -u "$DB_USER" -p "$DB_NAME" < sqls/develop/develop.sql
 
 ## 3. 配置
 
-服务端的配置全部来自环境变量。模板是 `wx-component-pro-server/.env.example`，复制成 `$APP_DIR/.env`（权限 `0600`）后修改。
+服务端的基础设施配置来自环境变量。模板是 `wx-component-pro-server/.env.example`，复制成 `$APP_DIR/.env`（权限 `0600`）后修改。
 
 服务端和 `admin-cli` 启动时会自己找 `.env`：先看 `ENV_FILE` 指定的路径，再看可执行文件上一级目录（即 `$APP_DIR/.env`），最后看当前目录。已经存在的环境变量优先，文件只补缺的项。
 
@@ -86,6 +87,12 @@ mysql -h "$DB_HOST" -u "$DB_USER" -p "$DB_NAME" < sqls/develop/develop.sql
 其余变量（`LOG_LEVEL`、`IDGEN_*`、`TOKEN_AUDIT_*`）保持默认即可，含义见 `.env.example`。`IDGEN_HEAL` 目前没有接线，设了也不生效。
 
 老版本的 `COMPONENT_APPID` 等四个 `COMPONENT_*` 变量已经删除，留在 `.env` 里不会被读取，也不会报错。服务商凭据只通过 `/setup` 向导填写。
+
+在管理端的「短信供应商」配置阿里云 AccessKey、签名和模板后启用。凭据写入数据库前使用 `CONFIG_ENCRYPTION_KEY` 加密。旧 `.env` 中的 `ALIYUN_SMS_*` 已停止读取，升级后通过管理端重新录入。短信日额度及限频仍由平台统一控制。
+
+微信工作台独立托管。参照工作台的 `docker/nginx.conf.template` 同源反代 `/api/v1/` 并配置 SPA 回落。`USER_AUTH_REDIRECT_HOSTS` 填允许的工作台主机，第一项用于生成微信扫码回调。电脑授权回跳 `/tenants/:tid/authorizers/return` 和扫码回调 `/api/v1/auth/wechat/scan/callback` 的反代访问日志须省略查询字符串。生产切换微信授权发起域名前先确认管理端及 `/inner/auth-url` 的在用调用方已适配。
+
+官网与工作台共用会话时，使用同一主域下的 HTTPS 子域，例如 `www.example.com` 和 `console.example.com`。在管理端「平台 → 官网设置」填 `https://console.example.com`。官网在同源 `/api/public/v1/site` 读取该地址；留空时隐藏工作台和登录入口。服务端配置 `USER_AUTH_PUBLIC_ORIGINS=https://www.example.com`。多个官网访问地址以逗号分隔，每项填浏览器使用的完整来源，包含协议和必要的端口。官网通过工作台的 `/api/v1/auth/site-session` 读取脱敏登录状态。工作区 Compose 可在管理端填 `http://localhost:8083`，官网从 `http://localhost:8082` 访问。
 
 ### 3.2 每台机专属的值：`.env.host`
 
@@ -376,6 +383,11 @@ server {
     ssl_certificate_key /etc/nginx/cert/www.example.com.key;
 
     root /web/deploy/wx-component-pro-public;
+
+    location = /api/public/v1/site {
+        proxy_set_header Cookie "";
+        proxy_pass http://wx_component_pro;
+    }
 
     location / {
         try_files $uri $uri/ =404;

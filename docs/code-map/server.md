@@ -18,7 +18,7 @@
 > [多租户 P1 计划](../superpowers/plans/2026-12-03-multi-tenant-p1-foundation.md)。
 > **多租户 P2** 接入租户侧登录、会话、自助建租户与租户列表，见
 > [多租户 P2 计划](../superpowers/plans/2026-12-03-multi-tenant-p2-auth.md)。
-> **多租户 P3–P5** 覆盖租户成员与权限、授权方归属、模板与回调范围、平台管理和写操作审计，见
+> **多租户 P3–P5** 覆盖租户成员与权限、授权方归属、模板范围、平台管理和写操作审计，见
 > [多租户 P3–P5 计划](../superpowers/plans/2026-12-03-multi-tenant-p3-p5.md)。
 
 > **[重要] 服务商四件套不来自环境变量**：`component_appid` / `app_secret` / `token` /
@@ -147,6 +147,8 @@ ticket 每 10 分钟一推可自然补齐，**授权事件不会**。**窗口不
 |🔒| GET | /accounts | 管理员会话 | 租户账号分页，`phone` 按手机号前缀筛选 |
 |🔒| PATCH | /accounts/:id | 管理员会话 | 修改 `{status}` 或 `{tenant_quota}`，`tenant_quota: null` 恢复平台默认值 |
 |🔒| GET / PUT | /platform/settings | 管理员会话 | 读取或整组更新 `{tenant_quota_default,sms_daily_limit}` |
+|🔒| GET / PUT | /platform/public-site | 管理员会话 | 读取或保存 `{console_url}`，空字符串隐藏官网入口 |
+|🔒| GET / PUT | /platform/sms-providers | 管理员会话 | 读取脱敏供应商状态或整组保存启用顺序、凭据、签名和模板 |
 |🔒| GET | /authorizers | 管理员会话 | 授权方摘要含 `tenant_id`、`tenant_name`，支持按 `tenant_id` 筛选，`none` 查询未归属 |
 |🔒| GET | /authorizers/:appid | 管理员会话 | 授权方详情。`appid` 过 `^[A-Za-z0-9_-]{1,32}$` |
 |🔒| GET | /authorizers/:appid/funcinfo | 管理员会话 | `{appid, func_ids}`，`func_ids` 为空时给 `[]` 不给 `null` |
@@ -252,9 +254,15 @@ token 字段时，直接序列化会静默泄露。同理 `authorizers/:appid` �
 **会话 Cookie 带 `Secure`**（还有 `HttpOnly` + `SameSite=Strict`），所以管理端**必须经 HTTPS 访问**：
 纯 HTTP 下浏览器不会存这个 Cookie，表现为 unlock/login 看着成功、下一个请求就 401。
 
+## 官网接口
+
+| | METHOD | 路径 | 文件 | 说明 |
+|--|--------|------|------|------|
+| 🌐 | GET | /api/public/v1/site | `internal/router/router.go` | 从 `platformsetting.Repository` 读取官网展示的 `{console_url}`，响应禁止缓存 |
+
 ## 租户侧接口（前缀 `/api/v1`）
 
-`internal/userapi/api.go` → `Register`。已登录接口由 `requireUser` 校验会话与账号状态。
+`internal/userapi/api.go` → `Register`。已登录接口由 `requireUser` 校验会话与账号状态。回调流水列表、详情与重放通过管理端 `/api/admin/v1/platform/callback-events` 路由组提供。
 
 | | METHOD | 路径 | 文件 | 说明 |
 |--|--------|------|------|------|
@@ -263,8 +271,10 @@ token 字段时，直接序列化会静默泄露。同理 `authorizers/:appid` �
 | 🌐 | POST | /auth/login/sms | `internal/userapi/auth.go` | 短信登录，首次登录建账号 |
 | 🌐 | POST | /auth/login/password | `internal/userapi/auth.go` | 密码登录，连续输错触发锁定 |
 | 🌐 | POST | /auth/password | `internal/userapi/auth.go` | 验证重置场景短信、更新密码与吊销该账号会话 |
+| 🌐 | GET | /auth/wechat/scan/callback | `internal/userapi/scan.go` | 微信扫码回调，使用一次性 state，重定向到无授权参数的结果页 |
 | 🔒 | POST | /auth/logout | `internal/userapi/auth.go` | 吊销当前会话 |
 | 🔒 | GET | /auth/me | `internal/userapi/auth.go` | 当前账号及密码设置状态 |
+| 🔒 | GET | /auth/site-session | `internal/userapi/auth.go` | 用工作台会话返回 `{phone_masked}`。仅 `USER_AUTH_PUBLIC_ORIGINS` 配置的官网来源可跨域读取 |
 | 🔒 | GET | /tenants | `internal/userapi/tenants.go` | 当前账号的租户成员关系 |
 | 🔒 | POST | /tenants | `internal/userapi/tenants.go` | 按平台默认额度或账号覆盖值自助建租户 |
 | 🔒 | GET | /invitations | `internal/userapi/management.go` | 查当前账号待办邀请 |
@@ -283,18 +293,18 @@ token 字段时，直接序列化会静默泄露。同理 `authorizers/:appid` �
 | GET / POST | /invitations | `internal/userapi/management.go` | `member.manage` 查邀请、创建邀请，邀请 admin 需 owner |
 | DELETE | /invitations/:id | `internal/userapi/management.go` | `member.manage` 撤回，撤回 admin 邀请需 owner |
 | GET / PUT | /members/:account_id/authorizers | `internal/userapi/management.go` | `member.assign` 查询或覆盖 user 的授权方分配 |
-| GET | /permission-catalog | `internal/userapi/management.go` | 权限点清单 |
+| GET | /permission-catalog | `internal/userapi/management.go` | 13 项权限点，来自 `internal/tenantperm/perm.go` 的 `Catalog` |
 | GET / PUT | /roles/:role/permissions | `internal/userapi/management.go` | 成员查看，owner 整组覆盖 |
 | GET | /oplog | `internal/userapi/operation_log.go` | `oplog.view` 查看本租户操作审计 |
-| GET | /authorizers | `internal/userapi/authorizers.go` | 当前租户授权方，user 只列分配给自己的授权方 |
+| GET | /authorizers | `internal/userapi/authorizers.go` | 当前租户授权方和原始 `service_type`，user 只列分配给自己的授权方 |
 | GET | /auth-url | `internal/userapi/authorization.go` | `authorizer.authorize` 生成授权链接。仅允许 `USER_AUTH_REDIRECT_HOSTS` 列出的回跳主机 |
 | POST | /authorizers/claim | `internal/userapi/authorization.go` | `authorizer.authorize` 用一次性 state 与授权码认领，成功返回 appid |
+| POST / GET | /authorizers/scan-attempts、/authorizers/scan-attempts/:attempt_id | `internal/userapi/scan.go` | `authorizer.authorize` 发起扫码及查询结果，绑定发起账号和租户 |
 | GET | /templates | `internal/userapi/authorizers.go` | 成员可列出通用模板、分配给本租户的专用模板 |
-| GET | /callback-events、/callback-events/:id | `internal/userapi/authorizers.go` | `callback.view` 按接收时的租户快照过滤，user 还须有当前授权方分配。明文只在单条详情返回，失败和跳过使用固定状态文案 |
 
 ### 授权方操作（前缀 `/tenants/:tid/authorizers/:appid`）
 
-`internal/adminapi/tenant_authorizers.go` 的 `TenantAuthorizers.Routes` 列出共享业务处理器，`internal/userapi/authorizers.go` 为每条路由接权限链与审计。`WithOwnershipCheck` 绑定向微信或回放管线发起写操作前的归属复核。
+`internal/adminapi/tenant_authorizers.go` 的 `TenantAuthorizers.Routes` 列出共享业务处理器，`internal/userapi/authorizers.go` 为每条路由接权限链与审计。`WithOwnershipCheck` 绑定向微信发起写操作前的归属复核。
 
 | METHOD | 路径 | 权限 |
 |------|------|------|
@@ -307,7 +317,6 @@ token 字段时，直接序列化会静默泄露。同理 `authorizers/:appid` �
 | POST | /privacy | `mp.privacy` |
 | GET / PUT / DELETE | /endpoint | `dispatch.manage`，配置读取用 `GetForTenant` 匹配当前归属 |
 | POST | /endpoint/secret | `dispatch.manage` |
-| POST | /callback-events/:id/replay | `callback.replay`，要求流水快照租户和路径 appid 匹配。业务下推可重放，本地审核处理器不暴露给租户重放 |
 | POST | /token/refresh | `token.refresh` |
 | DELETE | /ownership | `authorizer.unbind`，解除系统内归属并清理成员分配、下推配置 |
 
@@ -345,7 +354,7 @@ token 字段时，直接序列化会静默泄露。同理 `authorizers/:appid` �
 | 授权方 | `internal/authorizer/` | 授权方令牌与账号信息存取 | `NewRepository`、`GetToken`、**五个窄写入方法**`SaveRefreshToken`/`SaveAccessToken`/**`ClearAccessToken`**/`SaveProfile`/`SetAuthStatus`、`GetProfile`/`ListProfiles`（管理端列表）、**`ListAppIDsWithRefreshToken`（凭据判据）**/`ListAppIDs`（账号信息）、`NewTokenService`(**末参 `RefreshHook func(appID, expiresAt, err)`，比 component 那个多一个 appID——本服务一个授权方一台状态机**)、**`RefreshHook`**、`(*TokenService).Token`/`Invalidate`/**`ForceRefresh`**、`ErrNeedReauth`/`ErrNotFound`。`ClearAccessToken` 同样是窄方法：**SQL 层面碰不到 `refresh_token`** —— 后者不可再生，误清就要商户重新授权 |
 | 授权方租户范围 | `internal/authorizer/tenants.go` | 读取归属，查询本租户并按 user 分配过滤，平台可按租户筛选全局摘要 | `TenantOf`、`ListProfilesForTenant`、`ListPlatformSummaries`、`Summary`、`PlatformSummary` |
 | 授权方归属事务 | `internal/authorizer/ownership.go` | 原租户失去归属时，事务内清成员分配和下推配置 | `ClaimOwnership`、`ClaimOwnershipForPlatform`、`UnbindOwnership`、`MoveOwnership` 返回 `OwnershipChange` |
-| 回调租户范围 | `internal/callback/` | 授权方回调记录租户快照，列表与详情还可按当前分配过滤，租户重放校验下推地址归属 | `PipelineDeps.TenantOf`、`TenantScope`、`Repository.GetFiltered`、`ReplayEvent`、`ErrTenantLocalReplay` |
+| 回调租户范围 | `internal/callback/` | 授权方回调入库时记录租户快照。回调查询和重放 HTTP 入口在 `internal/adminapi/platform.go` | `PipelineDeps.TenantOf`、`TenantScope`、`Repository.GetFiltered`、`ReplayEvent`、`ErrTenantLocalReplay` |
 | **授权链路** | `internal/authflow/` | 授权页链接、授权码换信息落库、三个授权事件处理器、**账号信息刷新** | `BuildAuthURL(kind,...)`、`KindPC`/`KindMobile`、`NewService`、`PreAuthCode`/`CompleteAuthorization`/**`RefreshProfile`**、`NewAuthorizedHandler`/`NewUpdateAuthorizedHandler`/`NewUnauthorizedHandler`、`AuthorizerStore` 接口。**`RefreshProfile` 不需要 auth_code**（只要 appid），是缺账号信息的授权方补账号信息与权限集的唯一路径；它只在本地状态确实不对时才写状态——无条件写会把 `authorized_at`（最近一次授权成功时刻）刷成对账时刻 |
 | 内网接口 | `internal/innerapi/` | `/inner` 组的 handler 与错误码分流 | `New(Deps)`、`Register`、`ComponentTokenProvider`/`AuthorizerTokenProvider`/`AuthFlowProvider`/`AuthorizerProfileProvider`/`SessionProvider` 接口。`Deps` 新增 **`TokenAudit tokenaudit.Recorder`**；`Register` 把审计中间件**只挂两条令牌路由**，不挂整组——其余端点不签发令牌，给它们记「取用」会让那张表语义糊掉 |
 | **令牌审计** | `internal/tokenaudit/` | 记录「谁在什么时候申请了哪个账号的 access_token」。文件：`model.go`/`recorder.go`/`repository.go`/**`middleware.go`**（无 handler/service） | `Recorder` 接口（**只有 `Record(Record)`：不收 ctx、不返回错误**）、`Nop`、`NewAsync(store,Config,logger)`/`Start`/`Close(ctx)`/`SetClock`、`Store` 接口、`NewRepository`、`BatchInsert`/`List`/`CountByFilter`/`Prune`、`Middleware(rec,MiddlewareConfig)`、`QueryAppID`/`StaticAppID`、`CallerHeader`(`X-Caller`)、`Record`/`Item`/`ListFilter`、枚举 `CallerDownstream|Admin|System`·`TokenComponent|Authorizer`·`ActionIssue|ForceRefresh|Fetch`、`CallerUnknown`/`CallerSystemName`/`ResultCodeFetchFailed`/`ResultCodeUnknown`。**`Record` 不收 ctx 不返错**是本包的核心约束：前者因为调用方 ctx 随时可能被取消（微信 5 秒断连那类），后者在语法层面堵死「审计失败连累令牌接口」 |
@@ -357,7 +366,7 @@ token 字段时，直接序列化会静默泄露。同理 `authorizers/:appid` �
 | **管理端会话** | `internal/adminsession/` | Redis 原子续期，管理员鉴权核对数据库状态与版本，初始化短会话由同包的独立存储处理 | `NewStore`、`CreateAdmin`/`DestroyAdmin`/`DestroyVersion`、`Require`、`Subject`/`UserID`、`CookieAdmin`/`CookieSetup`、`TTLAdmin`(7d)/`TTLSetup`(15m) |
 | 租户侧接口 | `internal/userapi/` | 租户登录、会话、成员、邀请、角色权限、分配和审计查询 | `api.go` 注册入口，`scope.go` 权限链，`management.go` 租户管理，`operation_log.go` 审计查询 |
 | 图形验证码 | `internal/captcha/` | 生成 base64 PNG，校验时原子消费挑战 | `Verifier`、`Challenge`、`NewImage`、`ErrInvalid` |
-| 短信验证码 | `internal/sms/` | 发送限频与额度、按场景保存和消费验证码、阿里云发送适配 | `Sender`、`NewService`、`Send`/`Verify`、`NewAliyun` |
+| 短信验证码 | `internal/sms/` | 发送限频与额度、按场景保存和消费验证码、按手机号在已启用供应商中轮换 | `Sender`、`ProviderStore`、`NewService`、`Send`/`Verify`、`NewAliyun` |
 | 租户会话 | `internal/usersession/` | Redis 原子续期，按账号和会话版本索引，鉴权核对数据库中的状态、版本和密码绑定。Cookie 为 `wxcp_user_session` | `NewStore`、`Create`/`Resolve`/`Destroy`/`DestroyVersion`、`MatchesCredential`、`SetCookie`/`ClearCookie` |
 | 租户账号 | `internal/account/` | 按手机号管理租户侧全局账号、密码哈希、独立额度和登录记录 | `NewRepository`、`Create`/`GetByID`/`GetByPhone`/`GetOrCreateByPhone`、`UpdatePassword`/`SetStatus`/`SetTenantQuota`/`TouchLogin`/`List`、`ValidPhone`/`MaskPhone` |
 | 租户与成员 | `internal/tenant/` | 租户创建与注销、owner 转让、成员管理和角色权限 | `repository.go` 负责创建与查询、`members.go` 提供 `Delete`/`TransferOwner`/`Leave`/`SetMemberRole`/`RemoveMember` |
@@ -367,7 +376,7 @@ token 字段时，直接序列化会静默泄露。同理 `authorizers/:appid` �
 | 授权方分配 | `internal/tenant/assignments.go` | 查询 user 的授权方分配并整组替换 | `ListMemberAuthorizers`/`ReplaceMemberAuthorizers`/`HasMemberAuthorizer` |
 | 租户权限清单 | `internal/tenantperm/perm.go` | owner、admin、user 角色与 15 个可配置权限点，校验角色授予上限 | `Role`、`Key`、`ParseRole`、`Catalog`/`Lookup`/`Grantable`/`Defaults`/`Normalize` |
 | 模板可见性 | `internal/mpdev/visibility.go` | 存储通用、专用及分配租户，未配置视为专用、未分配 | `VisibilityRepository.Policies/Save/Delete`、`TemplatePolicy.VisibleTo` |
-| 平台设置 | `internal/platformsetting/` | 默认租户额度与全平台每日短信上限 | `NewRepository`、`Get`/`Update`、`Settings.Validate` |
+| 平台设置 | `internal/platformsetting/` | 默认租户额度、全平台每日短信上限与官网的工作台入口地址 | `NewRepository`、`Get`/`Update`、`Settings.Validate`、`ConsoleURL`/`UpdateConsoleURL` |
 | **初始化向导** | `internal/setup/` | 初始 token 生命周期 + 首次初始化流程 | `NewService(Deps)`、`Prepare`（启动时调）/`Initialized`/`Unlock`/`Complete(CompleteInput)`（顺序：**校验凭据 → 建管理员 → insert-only 写库 → 装配**，每步位置都有理由，见其 doc 注释）、`GenerateToken`/`HashToken`/`TokenMatches`/`WriteTokenFile`/`RemoveTokenFile`、`UserStore` 接口、`ErrAlreadyInitialized`/`ErrBadSetupToken` |
 | **管理端接口** | `internal/adminapi/` | `/api/admin/v1` 的 handler。文件按分组切：`setup.go`/`auth.go`/`authorizers.go`/`platform.go`/`templates.go`/**`tokens.go`**/**`dispatch.go`**/`mp.go`（接口与适配器在 `registry.go`） | `New(Deps)`、`Register`、`FromRegistry`、`SetupService`/`UserStore`/`Pinger`/`Registry`（含 `Ready`/`MPDev`/`PreAuthCode`/`Reconcile`/**两个 `ForceRefresh*`**）/`AuthorizerStore`/`CallbackStore`/`ComponentSecretStore`/`Replayer`/**`EndpointService`**/`MPDevService` 接口、`requireInitialized` 就绪门、`endpointFail` 与 `internal/upstreamerr` 错误分流。**`dispatch.go` 收下推配置四端点**（同理由）。`Registry.Endpoints()` **不收 ctx、不返回错误** —— 下推配置是本地配置，没有「未初始化所以拿不到」这回事。**`tokens.go` 收「令牌」这一个主题**：两个作废端点 + 令牌审计列表（`listTokenAudit`）。两个作废端点共用 `upstreamerr.TokenFail`，拆开挂进 platform.go 与 authorizers.go 会让两个调用方隔着一整个文件各自漂移；审计列表放一起是因为它与那两个端点是同一件事的两面——一个产生流水，一个看流水。**`upstreamerr.TokenFailStatus` 统一映射**：响应走 `upstreamerr.TokenFail`、审计走 `recordForceRefresh`，两处各写一遍必然漂移，而漂移的结果是审计里的 `result_code` 与调用方实际收到的状态码对不上。`Deps` 新增 **`TokenAudit tokenaudit.Recorder`**，`Registry` 接口新增 **`TokenAuditRepo() TokenAuditStore`** |
 | **代小程序开发** | `internal/mpdev/` | 三槽位、commit/提审/撤回/发布/回退/校准、域名、隐私协议、代码模板库；三个代码审核回调处理器 | `NewService(Deps)`、`Slots`/`ListVersions`/`Commit`/`QRCode`/`SubmitAudit`/`WithdrawAudit`/`Release`/`HistoryVersions`/`Revert`/`SyncFromWeixin`/`Domains`/`SetDomains`/`Privacy`/`SetPrivacy`/`Drafts`/`Templates`/`AddTemplate`/`DeleteTemplate`、`NewAuditSuccessHandler`/`NewAuditFailHandler`/`NewAuditDelayHandler`、`WxClient`/`VersionStore`/`ProfileStore`/`ComponentTokenProvider`/`AuthorizerTokenProvider` 接口、`ErrNotMiniProgram`/`ErrNoTrialVersion`/`ErrAuditInProgress`/`ErrNoAuditing`/`ErrNoApprovedVersion`/`ErrMissingAppID`。版本仓储在 `mpversion`，模板可见性仓储在 `visibility.go` |
@@ -525,7 +534,7 @@ AppId 校验用**解密后**返回的 appid，而非外层未签名信封里的 
 | 表 | 仓储 | 说明 |
 |----|------|------|
 | `component_secret` | `internal/component/repository.go` | 服务商级**运行时**凭据（`verify_ticket` / `access_token` 各一行），`(component_appid, kind)` 唯一。`updated_at` 是「最近收到 ticket 的时间」健康信号，`platform/status` 直接读它。`ClearAccessToken` 是人工作废入口，**只清 `access_token` 那一行的值与过期时刻**（清值不删行，id 与 `created_at` 留着）。**与静态配置的 `system_config` 分表**，见下 |
-| `callback_event` | `internal/callback/repository.go` | 回调流水 + 第二道幂等。`process_status` **0 收到 / 1 成功 / 2 失败 / 3 跳过**（3 是 2026-08-17 新增，语义「已落库、明确决定不处理」，理由写在 `process_error`——那一格此时存的不是错误）。`payload` **有意落全量明文**（含凭据）支撑审计与重放；`raw_encrypted` 存原始密文供从验签起点重放。两列都**不进列表查询**（`listColumns` 排除），只在平台单条详情与通过租户范围过滤的单条详情返回明文。`tenant_id` 在授权方回调入库时记录，重推保留原快照，归属读取失败时写 NULL |
+| `callback_event` | `internal/callback/repository.go` | 回调流水 + 第二道幂等。`process_status` **0 收到 / 1 成功 / 2 失败 / 3 跳过**（3 是 2026-08-17 新增，语义「已落库、明确决定不处理」，理由写在 `process_error`——那一格此时存的不是错误）。`payload` **有意落全量明文**（含凭据）支撑审计与重放；`raw_encrypted` 存原始密文供从验签起点重放。两列都**不进列表查询**（`listColumns` 排除），平台单条详情返回明文。`tenant_id` 在授权方回调入库时记录，重推保留原快照，归属读取失败时写 NULL |
 | `authorizer_endpoint` | `internal/dispatch/repository.go` | 授权方事件下推配置，`authorizer_appid` 唯一。`secret_enc` 是 AES-256-GCM 密文（主密钥同 `system_config`），但语义相反——它由**本服务生成并签发给下游**，不是微信凭据，所以允许在生成的那一次响应里出明文。**严格逐授权方配，没有全局默认**：没配 = 不转发（流水标 `3 skipped`）。保留 `enabled` 让下游维护窗口能临时停推而不丢密钥。`public_only` 随地址保存。租户写入 `1`，平台普通编辑沿用现值，显式 `allow_private: true` 时可置 `0`。下推配置独立存储，更新微信账号信息时沿用原配置，归属迁走时由归属事务清理 |
 | `authorizer_token` | `internal/authorizer/repository.go` | 授权方令牌。**写入只有三个窄方法**：`SaveRefreshToken`（只动 refresh 列）、`SaveAccessToken` 与 `ClearAccessToken`（都只动 access 列）——全覆盖的 `UpsertToken` 已删除，因为"漏带字段静默清空"的形态曾两次发作 |
 | `authorizer` | `internal/authorizer/repository.go` | 授权方账号信息与授权状态。`SaveProfile` 更新账号资料，`SetAuthStatus` 更新授权状态和对应时间，`ownership.go` 更新 `tenant_id` 和 `tenant_bound_at`。`raw_info` 保存微信 `authorizer_info` 子对象的解析前快照 |
@@ -537,7 +546,7 @@ AppId 校验用**解密后**返回的 appid，而非外层未签名信封里的 
 | `tenant` | `internal/tenant/repository.go` | 租户、owner 与创建者。自助创建占额度，注销释放额度 |
 | `tenant_member` | `internal/tenant/repository.go` | 账号与租户间的成员关系，记录 owner、admin、user 角色 |
 | `tenant_role_permission` | `internal/tenant/repository.go` | 每租户一份 admin 和 user 的角色配置，一行一个权限点 |
-| `platform_setting` | `internal/platformsetting/repository.go` | 单行平台设置，DDL 预置 `id=-1` |
+| `platform_setting` | `internal/platformsetting/repository.go`、`internal/sms/providers.go` | 单行平台设置，DDL 预置 `id=-1`。`sms_providers_enc` 保存加密的有序短信供应商配置，`console_url` 保存官网展示的工作台地址。 |
 | `member_authorizer` | `internal/tenant/assignments.go` | user 的授权方分配 |
 | `tenant_invitation` | `internal/tenant/invitations.go` | 手机号邀请和处理状态 |
 | `template_visibility`、`template_tenant` | `sqls/develop/develop.sql` | 模板可见性、专用模板分配 |
@@ -557,7 +566,7 @@ DDL 三个目录：`sqls/develop/develop.sql`（未归档增量，新 DDL 只追
 | 数据库 | `internal/database/` | `Open()` 连接池 + 5s ping；`IsDuplicateKey(err, indexName)` **必须比对索引名**（1062 不区分 PRIMARY 与业务键） |
 | 发布 SQL | `internal/sqlscript/` | `Split` 切分 SQL，`Execute` 用同一 MySQL 会话持锁并逐条执行。只跳过单次新增列或索引的对应重复错误。 |
 | 缓存 | `internal/cache/` | `Cache` 与 Local/Redis 实现，`New(ctx, cfg)` 构造并探活。`auth_local.go`、`auth_redis.go` 提供原子消费、条件更新、滑动计数、额度预留和索引会话操作 |
-| 租户账号与授权配置 | `internal/config/tenant_auth.go` | `LoadTenantAuth` 读取 `CAPTCHA_PROVIDER`、四项阿里云短信环境变量和逗号分隔的 `USER_AUTH_REDIRECT_HOSTS` |
+| 租户账号与授权配置 | `internal/config/tenant_auth.go` | `LoadTenantAuth` 读取 `CAPTCHA_PROVIDER`、`USER_AUTH_REDIRECT_HOSTS`、`USER_AUTH_PUBLIC_ORIGINS`。回跳主机首项用于扫码 HTTPS 回调。 |
 | 响应助手 | `internal/httpx/envelope.go`、`subcode.go`、`inner.go` | 标准信封入口 `OK`/`Created`/`NoData`/`ErrorL`/`ErrorS`/`Fail`，操作审计用 `Result` 取实际响应码。通用错误子码为 `code*100`。`InnerOK`/`InnerFail` 写兼容信封，并设置 `InnerCodeKey`/`InnerMsgKey` 供令牌审计读取 |
 | 操作审计 | `internal/oplog/` | `Middleware` 记录已认证的写操作，`SetActor`/`SetTarget`/`SetDetail` 补充快照，`Repository.Append`/`List` 追加与查询。`adminapi.API.write` 使用当前平台账号 ID 与用户名 |
 | 上游错误 | `internal/upstreamerr/errors.go` | 共享 `MPFail`、`TokenFail`、`TokenFailStatus`，保留管理端原有子码、状态码和文案 |

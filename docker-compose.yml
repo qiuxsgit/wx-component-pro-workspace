@@ -1,4 +1,4 @@
-# wx-component-pro 一键体验环境：MySQL + Redis + 服务端 + 管理端 + 公开站。
+# wx-component-pro 一键体验环境：MySQL + Redis + 服务端 + 管理端 + 公开站 + 微信工作台。
 # 用法见 README「快速上手」。生产部署见 docs/deployment.md。
 name: wx-component-pro
 
@@ -45,6 +45,7 @@ services:
       CONFIG_ENCRYPTION_KEY: ${CONFIG_ENCRYPTION_KEY:?请先在 .env 里设置 CONFIG_ENCRYPTION_KEY（openssl rand -hex 32）}
       OPS_TOKEN: ${OPS_TOKEN:-}
       USER_AUTH_REDIRECT_HOSTS: ${USER_AUTH_REDIRECT_HOSTS:-}
+      USER_AUTH_PUBLIC_ORIGINS: ${USER_AUTH_PUBLIC_ORIGINS:-http://localhost:8082}
     volumes:
       - server-data:/app/data
     ports:
@@ -65,9 +66,23 @@ services:
       - server
 
   public:
-    build: ./wx-component-pro-public
+    build:
+      context: ./wx-component-pro-public
+    environment:
+      API_UPSTREAM: http://server:8080
     ports:
       - "127.0.0.1:8082:80"
+    depends_on:
+      - server
+
+  console:
+    build: ./wx-component-pro-console
+    environment:
+      API_UPSTREAM: http://server:8080
+    ports:
+      - "127.0.0.1:8083:80"
+    depends_on:
+      - server
 
 volumes:
   mysql-data:

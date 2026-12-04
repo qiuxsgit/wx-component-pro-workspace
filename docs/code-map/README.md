@@ -13,8 +13,10 @@
 | [`server.md`](server.md) | `wx-component-pro-server/`（Go 服务端）：HTTP 接口全表、业务域、中间件与基础设施、`pkg/`、装配顺序 | 改任何后端逻辑 / 加接口 / 找某接口实现 |
 | [`admin.md`](admin.md) | `wx-component-pro-admin/`（管理端前端）：路由与门、引导三态、`lib/` 模块、组件、视觉令牌 | 改任何前端页面 / 加路由 / 找某页面数据来源 |
 | [`public.md`](public.md) | `wx-component-pro-public/`（公开站，Astro 静态站）：页面、布局与组件、`site.ts` 配置、部署 | 改公开站页面 / 品牌与备案信息 / 部署 |
+| [`console.md`](console.md) | `wx-component-pro-console/`（微信工作台）：会话、工作空间、微信账号和同源部署 | 改工作台页面或租户接口调用 |
 
 > 若两端出现跨端接口契约，再按需加 `api-contract.md`。
+
 
 ## 相关但不在这里的文档
 
@@ -30,7 +32,7 @@
 
 | 文件 | 职责 |
 |------|------|
-| `docker-compose.yml` / `.env.example` | 一键体验环境：MySQL 8 + Redis + 三个子模块的镜像。admin `127.0.0.1:8081`、public `127.0.0.1:8082`、server 只在 `127.0.0.1:8080`。`CONFIG_ENCRYPTION_KEY` 缺失时 compose 直接报错 |
+| `docker-compose.yml` / `.env.example` | 一键体验环境：MySQL 8、Redis、服务端、管理端、公开站和微信工作台。管理端 `127.0.0.1:8081`、公开站 `127.0.0.1:8082`、工作台 `127.0.0.1:8083`、服务端 `127.0.0.1:8080`。`CONFIG_ENCRYPTION_KEY` 缺失时 compose 直接报错 |
 | `scripts/docker/mysql-init.sh` | 首次建库时执行 `sqls/full/` 下版本号最大的完整脚本，再执行 `sqls/develop/develop.sql`；数据卷已有数据时不再跑 |
 | `scripts/server-release.sh` | 服务端发版命令。默认预览，`--execute` 按本版归档 SQL、创建并推送注解 tag，再同步父仓指针 |
 | `.mcp.json.example` | MCP 配置示例；复制为 `.mcp.json`（已 gitignore）后按需修改 |

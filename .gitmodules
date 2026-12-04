@@ -10,3 +10,7 @@
 	path = wx-component-pro-admin
 	url = https://gitee.com/qiuxsgit/wx-component-pro-admin.git
 	branch = master
+[submodule "wx-component-pro-console"]
+	path = wx-component-pro-console
+	url = https://gitee.com/qiuxsgit/wx-component-pro-console.git
+	branch = master

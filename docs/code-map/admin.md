@@ -23,6 +23,8 @@
 |🌐| `/login` | `RequireAnonymous`（未初始化 → 跳 `/setup`；已登录 → 跳来源页） | `features/auth/LoginPage` | `/auth/login` |
 |🔒| `/`（index） | `RequireSession` + `AppShell` | 重定向 `/platform/status` | — |
 |🔒| `/platform/status` | 同上 | `features/platform/PlatformStatusPage` | `/platform/status`（30s 轮询）、`/platform/component-token/refresh`（mutation，令牌那格的「强制刷新」） |
+|🔒| `/platform/sms-providers` | 同上 | `features/platform/SmsProvidersPage` | `GET/PUT /platform/sms-providers`，管理启用顺序、凭据和模板。读取仅提供凭据是否已设置。 |
+|🔒| `/platform/public-site` | 同上 | `features/platform/PublicSitePage` | `GET/PUT /platform/public-site`，保存官网展示的微信工作台地址。 |
 |🔒| `/platform/callback-events` | 同上 | `features/platform/CallbackEventsPage` | `/platform/callback-events`（+ 详情、重放） |
 |🔒| `/platform/token-audit` | 同上 | `features/platform/TokenAuditPage` | `/token-audit`（谁在什么时候申请了哪个账号的 access_token） |
 |🔒| `/platform/authorize` | 同上 | `features/platform/AuthorizePage` | `/platform/auth-url`（mutation，每次换新预授权码）。**结果卡片按响应里的 `kind` 分叉**：mobile 只给二维码（`QRFrame` + `qrcode.react`），刻意**不显示链接原文**、不给「在新窗口打开」——那条链接只能在微信内打开；pc 才有链接原文、Referer 告警与打开按钮。分叉读响应的 `kind` 而非表单当前值，生成完再动下拉框不会让已出的卡片变形 |
