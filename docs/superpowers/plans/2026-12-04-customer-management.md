@@ -33,7 +33,7 @@
 
 - [x] 扩展 `TestTenantOperationsRequireAdmin`，匿名 POST 应返回 HTTP 200、信封 `code:401,subCode:40101`，运行 `go test ./internal/adminapi -run TestTenantOperationsRequireAdmin` 观察新路由报 404。
 - [x] 添加无需 MySQL 或 Redis 的 `TestWriteRevealedAccountPhone`。在测试 Writer 的 `Append` 回调内断言响应尚未写入。Writer 缺失或返回错误时校验 HTTP 200、`code:500,subCode:50000` 和响应无明文。成功时校验 `Cache-Control: no-store`、恰好一次 `Append`、操作人、目标账号且审计详情无手机号。路由收到非法 ID 时返回 `code:400`，不触发审计。
-- [x] 扩展 `TestPlatformTenantOperations`。列表、详情和代建以 `19958000001` 验证返回 `199****0001`，保留各级字符串账号 ID，账号列表回显昵称。两个 PATCH 校验 `data:null`。所有上述响应均无完整号码。单号接口在目标不存在时返回 `code:404` 且无审计，成功时按请求 ID 查全部 `operation_log`，恰有一条记录且无明文手机号。子管理员会话读取平台设置和查看手机号均返回 HTTP 200、`code:200`。
+- [x] 扩展 `TestPlatformTenantOperations`。列表、详情和代建以 `19958000001` 验证返回 `199****0001`，保留各级字符串账号 ID，账号列表回显昵称。两个 PATCH 校验 `data:null`。所有上述响应均无完整号码。单号接口在目标不存在时返回 `code:404` 且无审计，成功时按请求 ID 查全部 `operation_log`，恰有一条记录且无明文手机号。管理员会话读取平台设置和查看手机号均返回 HTTP 200、`code:200`。
 - [x] 复用 `account.MaskPhone`。实现 `revealAccountPhone(c *gin.Context)`，校验正整数 ID，复用 `Accounts.GetByID`。在管理员鉴权组直接用 `g.POST` 注册。通过 `writeRevealedAccountPhone(c *gin.Context, customer *account.Account, actor oplog.Actor)` 同步写入审计。以当前管理员作为操作人，记录 `ActionPlatformAccountPhoneView` 和目标账号 ID。`Oplog.Append` 成功后返回禁止缓存的明文响应，写入失败或缺少 Writer 时返回失败信封。此路由不使用 `a.write`，避免响应后重复记审计。现有访问日志记录路径和状态，不读取响应内容。审计记录表示请求获准返回号码，浏览器取消时未必显示。
 - [x] 运行 `go test ./...`、`gofmt -l .`、`go vet ./...`、`golangci-lint run`。另运行 `go test -tags integration ./internal/adminapi -run TestPlatformTenantOperations -v`，核对实际执行或跳过原因。
 
