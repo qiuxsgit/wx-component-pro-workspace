@@ -575,4 +575,6 @@ WHERE process_status = 0 AND received_at < NOW() - INTERVAL 5 MINUTE;
 
 `./scripts/deploy.sh console` 部署工作台，`server`、`admin`、`public` 分别部署其他三个组件。`./scripts/deploy.sh all` 触发全部测试任务并等待结果。流水线检出各子仓的远端 `develop`，使用该仓 Dockerfile 构建并更新 book K3s。
 
+服务端测试流水线在滚动部署前用本次镜像创建一次性迁移 Job。Job 沿用测试服务的数据库配置，由 `admin-cli execute-sql` 执行 `sqls/develop/develop.sql`。迁移失败时流水线停止，现有 Deployment 继续运行。测试库须已建好基础表并补齐已归档的历史增量。
+
 脚本读取 `~/.zshenv` 中的 `JENKINS_URL`、`JENKINS_USER`、`JENKINS_TOKEN`，以及 `JENKINS_JOB_SERVER`、`JENKINS_JOB_ADMIN`、`JENKINS_JOB_PUBLIC`、`JENKINS_JOB_CONSOLE`。Jenkins 凭据保存在本机配置中。
