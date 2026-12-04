@@ -226,7 +226,7 @@ pro 尚未初始化、库里没有业务数据，本次不涉及存量数据迁�
 | GET | `/auth/captcha` | 无 | `{provider, captcha_id, image}`，见 §6.2 |
 | POST | `/auth/sms-code` | 无 | body `{phone, scene, captcha_id, captcha_value}`，`scene` 取 `register`、`login` 或 `reset_password` |
 | POST | `/auth/register` | 无 | body `{phone, code, password, nickname?}`。验证注册短信后创建账号并签发会话，手机号重复返回 `40916` |
-| POST | `/auth/login/sms` | 无 | body `{phone, code}`。验证登录短信后登录已有账号，未注册手机号返回 `40401` |
+| POST | `/auth/login/sms` | 无 | body `{phone, code}`。通过登录验证码后自动为未注册手机号创建无密码账号，随后签发会话 |
 | POST | `/auth/login/password` | 无 | body `{phone, password}`。未注册、没设过密码、密码错误一律 `40102` |
 | POST | `/auth/password` | 无 | body `{phone, code, new_password}`，用 `reset_password` 场景的验证码设置或重置密码。成功后销毁该账号所有会话 |
 | POST | `/auth/logout` | 登录 | |
