@@ -41,15 +41,15 @@
 
 ## 任务 1 · 账号角色和存量迁移
 
-**文件**　服务端 `sqls/develop/develop.sql`、`internal/adminuser/{model,repository}.go`、`internal/testdb/schema_integration_test.go`、`internal/adminuser/repository_integration_test.go`。
+**文件**　服务端 `sqls/develop/develop.sql`、`internal/adminuser/{model,repository}.go`、`internal/testdb/schema_integration_test.go`、`internal/adminuser/repository_integration_test.go`、`internal/sqlscript/split_test.go`。
 
 **接口**　增加 `type Role string`、`RoleOwner Role = "owner"`、`RoleAdmin Role = "admin"` 和 `User.Role Role`。现有 `Create(ctx context.Context, username, passwordHash string) (*User, error)` 仍是普通开账号入口，返回 `RoleAdmin`。
 
-- [ ] **写失败用例。** 在 `TestMultiTenantSchemaPresent` 增加 `admin_user.role` 和唯一索引 `uk_admin_user_owner` 的检查。仓储用例 `TestAdminRoleDefaultsAndOwnerUnique` 创建两个默认子管理员，断言两者的 `Role == RoleAdmin`。将其中一个设为总管理员，再尝试把另一个设为总管理员，断言第二次更新命中该唯一索引。
+- [ ] **写迁移用例。** 在 `TestMultiTenantSchemaPresent` 检查 `admin_user.role`、生成列 `owner_marker` 与唯一索引 `uk_admin_user_owner`。仓储用例 `TestAdminRoleDefaultsAndOwnerUnique` 创建两个默认子管理员，断言两者的 `Role == RoleAdmin`。将其中一个设为总管理员，再尝试把另一个设为总管理员，断言第二次更新命中该唯一索引。在 `internal/sqlscript/split_test.go` 用实际新增列和索引语句验证分类分别是 `AddColumn`、`AddColumn` 和 `AddIndex`。
 - [ ] **运行红灯。** 在服务端子仓用带已应用当前开发 SQL 的专用 MySQL 测试库运行 `go test -v -tags integration ./internal/adminuser ./internal/testdb -run 'TestAdminRoleDefaultsAndOwnerUnique|TestMultiTenantSchemaPresent'`。应看到缺角色类型、字段或索引。给测试进程提供现有 `WXC_TEST_DSN`，有跳过时继续准备测试库。
-- [ ] **增加可重跑的迁移。** 在 `develop.sql` 分别添加 `role VARCHAR(8) NOT NULL DEFAULT 'admin'` 与 `ADD UNIQUE KEY uk_admin_user_owner ((CASE WHEN role = 'owner' THEN 1 ELSE NULL END))`。回填用 `JOIN (SELECT MIN(id) AS id FROM admin_user HAVING COUNT(*) = 1) AS only_user` 找唯一记录，并要求 `status = 1`、`role = 'admin'`、`system_config.singleton = 'X'` 且 `initialized_at IS NOT NULL`。只更新角色列，保留账号 ID、密码、状态和会话版本。
+- [ ] **增加可重跑的迁移。** 在 `develop.sql` 用三条独立 ALTER 分别执行 `ADD COLUMN role VARCHAR(8) NOT NULL DEFAULT 'admin'`、`ADD COLUMN owner_marker TINYINT GENERATED ALWAYS AS (CASE WHEN role = 'owner' THEN 1 ELSE NULL END) VIRTUAL`、`ADD UNIQUE KEY uk_admin_user_owner (owner_marker)`。用生成列的常规唯一索引，保持项目的 MySQL 8.0 版本范围。回填用 `JOIN (SELECT MIN(id) AS id FROM admin_user HAVING COUNT(*) = 1) AS only_user` 找唯一记录，并要求 `status = 1`、`role = 'admin'`、`system_config.singleton = 'X'` 且 `initialized_at IS NOT NULL`。只更新角色列，保留账号 ID、密码、状态和会话版本。
 - [ ] **接入账号模型。** 在公共扫描列和 `scanUser` 加入角色，通过 `GetByUsername`、`GetByID`、`List` 返回数据库值。普通 `Create` 使用列默认值，返回模型显式设为 `RoleAdmin`。
-- [ ] **运行绿灯并核对升级。** 应用更新后的开发 SQL，重跑红灯命令，确认两个用例通过。用隔离测试库核对正式基线加开发 SQL 的路径。按用例准备空库、已初始化且仅一位启用管理员、已初始化且仅一位停用管理员、已初始化且有两位管理员但仅一位启用。对应所有者数量应为 0、1、0、0。通过 `admin-cli execute-sql --file sqls/develop/develop.sql` 重跑同一文件，确认已有所有者及会话版本不变。
+- [ ] **运行绿灯并核对升级。** 应用更新后的开发 SQL，重跑红灯命令和 `go test ./internal/sqlscript`。用隔离测试库核对正式基线加开发 SQL 的路径。按用例准备空库、已初始化且仅一位启用管理员、已初始化且仅一位停用管理员、已初始化且有两位管理员但仅一位启用。对应所有者数量应为 0、1、0、0。通过 `go run ./cmd/admin-cli execute-sql --file sqls/develop/develop.sql` 重跑同一文件，确认已有所有者及会话版本不变。
 
 ## 任务 2 · 原子初始化和凭据恢复
 
@@ -59,12 +59,12 @@
 
 - `systemconfig.Service.PrepareInit(cred config.ComponentConfig) (*Row, error)` 用现有加密逻辑生成待插入行。现有 `Init` 继续使用同一逻辑。
 - `systemconfig.Repository.CreateInTx(ctx context.Context, tx *sql.Tx, row *Row) error` 与现有 `Create` 共用 insert-only SQL、取号和唯一键错误映射。
-- `adminuser.Repository.InitializeOwner(ctx context.Context, tx *sql.Tx, username, passwordHash string) error` 只供初始化事务调用。恢复时用户名未匹配现任所有者则返回 `adminuser.ErrOwnerRequired`。
+- `adminuser.Repository.InitializeOwner(ctx context.Context, tx *sql.Tx, username, passwordHash string) error` 使用调用方传入的事务完成首次建所有者、遗留账号停用或恢复时仅更新所有者密码。恢复时用户名未匹配现任所有者则返回 `adminuser.ErrOwnerRequired`。
 - 新的 `setup.Repository` 用 `NewRepository(db *sql.DB, users *adminuser.Repository, config *systemconfig.Repository) *Repository` 装配，实现 `Initialize(ctx context.Context, username, passwordHash string, row *systemconfig.Row) error`。由 `setup.Deps.Store` 注入其接口，替换当前 `Users` 注入。
 
 - [ ] **写失败用例。** `TestInitializeCreatesOnlyOneOwner` 同时以相同及不同用户名提交，断言只有一组账号与配置成功提交，成功者的哈希不被覆盖。 `TestInitializeRollsBackConfigOnAccountFailure` 通过取号器注入管理员插入失败，断言 `system_config` 行回滚，重试成功。 `TestInitializeDisablesOtherLegacyAdmins` 复用同名遗留账号，断言该 ID 成为启用的总管理员，其他启用账号变为停用且 `session_version` 增一。 `TestRecoverConfigKeepsAdminAccess` 预置总管理员与子管理员，错误用户名失败且配置保持空，正确用户名恢复，只有总管理员密码和会话版本改变。补测 handler 把 `ErrOwnerRequired` 映射为 `400`，文案为「请使用现任总管理员账号恢复服务商配置」。
 - [ ] **运行红灯。** `go test -v -tags integration ./internal/setup ./internal/adminapi -run 'TestInitialize|TestRecoverConfig|TestSetupComplete'` 应因缺事务行为或新接口失败。
-- [ ] **实现事务。** `Complete` 保留密码校验和凭据校验，先用 `PrepareInit` 生成密文行，再调用 `Store.Initialize`。在同一个 SQL 事务里先插入未提交的 `system_config` 以取得单行唯一键，再选取或创建所有者。首次设置可以升级同名的旧账号，或经 Redis 取号新建。其他启用遗留账号在同一事务中停用并递增版本。恢复已有所有者时，按数据库用户名规则核对账号 ID，只更新该所有者。任何一步失败都回滚。配置唯一键冲突仍映射到 `setup.ErrAlreadyInitialized`，提交后才装配 Registry 和清理初始令牌。
+- [ ] **实现事务。** `Complete` 保留密码校验和凭据校验，先用 `PrepareInit` 生成密文行，再调用 `Store.Initialize`。由 `setup.Repository` 开启并提交事务。先用 `CreateInTx` 插入配置取得单行唯一键，再把同一事务传给 `InitializeOwner`。按 `owner_marker = 1` 加 `FOR UPDATE` 查所有者。已有所有者时，按数据库用户名规则核对是否为同一 ID，只更新其密码和会话版本，子管理员记录不参与该分支。没有所有者时，锁定并升级同名旧账号，或经 Redis 取号新建，再停用其他启用遗留账号并递增版本。普通账号更新锁定目标行后拒绝停用 `owner`，不靠剩余启用人数判断。任一步失败回滚，配置唯一键冲突映射到 `setup.ErrAlreadyInitialized`。提交后才装配 Registry 和清理初始令牌。
 - [ ] **打通正常入口。** 在 `cmd/server/main.go` 共享账号和配置仓储实例，注入 `setup.Repository`。更新向导服务的测试替身和旧初始化顺序注释。保留既有 setup Cookie 及错误处理，新增恢复错误提示。
 - [ ] **运行绿灯。** 重跑红灯命令并确保真实 MySQL 用例没有跳过。再运行 `go test ./internal/setup ./internal/systemconfig ./internal/adminapi` 验证向导和配置生命周期。
 
@@ -74,9 +74,9 @@
 
 **接口**　新增 `adminsession.Role(c *gin.Context) adminuser.Role`。登录和 `/auth/me` 成功时返回 `{username,role}`。`GET /admin-users` 返回 `{items: [...]}`，`POST /admin-users` 返回单个账号摘要。两者的账号摘要均增加 `role`，保留字符串 ID、状态和现有时间字段。`PATCH /admin-users/:id` 成功继续返回 `data: null`。
 
-- [ ] **补接口红灯用例。** 扩展 `TestPlatformAdminUsers`，为总管理员设置 `RoleOwner`，断言登录和 `/auth/me` 分别返回两个正确的角色。子管理员请求三个管理端点均返回 `40301`，请求 `/auth/me` 与正常业务端点成功。带 `role:"owner"` 创建的账号仍为 `admin`。停用总管理员返回 `40908`。保留现有的 Redis 清理失败与历史会话用例，补上恢复后旧 Cookie 仍返回 `40101`，以及总管理员本人重置密码后旧 Cookie 失效。
+- [ ] **补接口红灯用例。** 重写 `TestPlatformAdminUsers` 中的账号准备和权限断言，显式设置 `RoleOwner`。断言登录和 `/auth/me` 分别返回两个正确的角色。子管理员请求三个管理端点均返回 `40301`，请求 `/auth/me` 与正常业务端点成功。带 `role:"owner"` 创建的账号仍为 `admin`。存在其他正常管理员时停用总管理员仍返回 `40908`。保留现有的 Redis 清理失败与历史会话用例，补上恢复后旧 Cookie 仍返回 `40101`，以及总管理员本人重置密码后旧 Cookie 失效。
 - [ ] **运行红灯。** 用 `WXC_TEST_DSN` 与 `WXC_TEST_REDIS_ADDR` 运行 `go test -v -tags integration ./internal/adminapi -run TestPlatformAdminUsers`。现有代码应在角色字段或子管理员权限断言处失败。
-- [ ] **锁定唯一管理入口。** `adminsession.Require` 在已加载的数据库账号上取角色并写入请求上下文，沿用现有 Redis 格式。登录从签发前重读的账号返回角色。`registerAdminUsers` 的三个端点挂在总管理员鉴权组，权限不足时中止并返回 `httpx.SubForbidden`。保留写操作审计，以及只包含安全摘要的响应。
+- [ ] **锁定唯一管理入口。** `adminsession.Require` 在已加载的数据库账号上取角色，写入请求上下文的 `admin_role` 供 `adminsession.Role` 读取，沿用现有 Redis 格式。登录从签发前重读的账号返回角色。`registerAdminUsers` 的三个端点挂在总管理员鉴权组，权限不足时中止并返回 `httpx.SubForbidden`。继续用现有 `oplog.SetDetail` 在创建与更新中写入字符串 `admin_user_id`，保留现有操作结果审计和只包含安全摘要的响应。
 - [ ] **更新状态约束。** `Repository.Update(ctx context.Context, id int64, status *int, hash string) (*int64, error)` 锁定目标账号，拒绝停用 `owner` 并保持 `40908`。同步 `adminapi.UserStore` 和测试替身的签名。替换旧的最后一个可用账号全表扫描和并发测试，改测总管理员不可停用与正常状态变更。状态真变化或密码重置时递增版本，继续提交后清理旧版 Redis 会话。修改相关单测的角色样本和精确响应字段断言。
 - [ ] **验证服务端并提交。** 重跑红灯命令。`go test ./...` 和 `go test -v -tags integration ./internal/adminuser ./internal/setup ./internal/adminapi ./internal/testdb` 均通过后，确认 `gofmt -l .` 无输出、`go vet ./...` 和 `golangci-lint run` 通过。仅暂存任务 1–3 文件，提交服务端，然后在父仓同步服务端指针。
 
@@ -86,9 +86,9 @@
 
 **接口**　`type AdminRole = 'owner' | 'admin'`。`AuthIdentity` 包含 `username: string` 与 `role: AdminRole`。`PlatformAdminUser` 包含 `id: string`、`username`、`role`、`status: 0 | 1`、`last_login_at: IsoTime | null`、`last_login_ip: string`、`created_at: IsoTime` 和 `updated_at: IsoTime`。`usePlatformAdminUsers()` 查询列表。`useCreatePlatformAdminUser()` 接收 `{username,password}`。`useUpdatePlatformAdminUser()` 接收 `{id, patch: {status: 0 | 1} | {password: string}}`。成功时两个写操作刷新列表查询。
 
-- [ ] **更新失败用例。** `api.test.ts` 用 `{code: 403, subCode: 40301}` 断言 `ApiError.subCode === 40301` 且不会触发初始化跳转。将原有未初始化用例信封补为 `subCode: 40304`，继续断言跳转。`boot.test.tsx` 用登录成功返回 `role: 'owner'` 验证 Query 缓存中的身份包含角色，页面门可以读取该角色。
+- [ ] **更新失败用例。** `api.test.ts` 用 `{code: 403, subCode: 40301}` 断言 `ApiError.subCode === 40301` 且 `onNotInitialized` 未被调用。标准请求与二维码错误响应均覆盖这项行为。将原有未初始化用例信封补为 `subCode: 40304`，继续断言跳转。`boot.test.tsx` 用登录成功返回 `role: 'owner'` 验证 Query 缓存中的身份包含角色，页面门可以读取该角色。
 - [ ] **运行红灯。** `npm run test -- src/lib/api.test.ts src/app/boot.test.tsx` 应在权限不足分流或角色透传处失败。
-- [ ] **接入契约。** 在标准信封与 `ApiError` 保留 `subCode`。标准请求、二维码错误响应和引导路由只识别 `40304` 为未初始化，继续用 `401` 处理未登录，保留 `silentSession`。让 `RequireSession` 的子函数接收完整 `AuthIdentity`，从 `router.tsx` 继续向现有外壳传递 `identity.username`。增加 `apiPatch<T>(path: string, body: unknown, opts?: RequestOptions): Promise<T>` 和以上三个 hook，正常登录继续用响应填充 `qk.me`，退出或失效时避免保留上一身份的管理员数据。
+- [ ] **接入契约。** 在标准信封与 `ApiError` 保留 `subCode`。在标准请求、二维码错误响应和引导路由改用 `code === 403 && subCode === 40304` 识别未初始化，继续用 `401` 处理未登录，保留 `silentSession`。让 `RequireSession` 的子函数接收完整 `AuthIdentity`，从 `router.tsx` 继续向现有外壳传递 `identity.username`。增加 `apiPatch<T>(path: string, body: unknown, opts?: RequestOptions): Promise<T>` 和以上三个 hook，正常登录继续用响应填充 `qk.me`，退出或失效时避免保留上一身份的管理员数据。
 - [ ] **运行绿灯。** 重跑红灯命令，确认初始化、登录、权限以及网络错误分流均通过。
 
 ## 任务 5 · 平台管理员页面
@@ -106,6 +106,6 @@
 
 **文件**　父仓 `docs/deployment.md`、`docs/code-map/{server,admin}.md`、`docs/capability-inventory.md`。按仓库要求应用 `.claude/skills/code-map-update/SKILL.md`。
 
-- [ ] **写升级与恢复说明。** 记录先暂停旧版管理员管理请求，再执行服务端增量 SQL、确认恰有一位启用的所有者、升级服务端并发布管理端。列出多账号场景按原初始化记录核实 ID 的检查方式和手工设置步骤。恢复服务商配置时向导使用现任总管理员账号，并保留子管理员。
-- [ ] **同步地图和验收。** 更新角色、会话字段、状态与权限码、事务装配、管理端路由及 hooks。在测试环境按唯一总管理员、子管理员深链、停用后恢复登录、本人重置密码和配置恢复走一遍；同时确认租户和工作台入口仍使用原有权限。完成验证后再将能力清单的「正在开发」改为已实现，并记录对应子仓提交。
+- [ ] **写升级与恢复说明。** 记录先暂停旧版管理员管理请求，再执行服务端增量 SQL、确认恰有一位启用的所有者、升级服务端并发布管理端。回滚到旧版服务端时保留迁移列，三个账号管理端点继续暂停，直到恢复角色鉴权版本。列出存量核实 ID 与手工设置步骤，以及向导用现任总管理员恢复服务商配置的步骤。校正部署手册的 `admin-cli` 子命令列表，注明 `execute-sql` 也可在初始化之前运行。
+- [ ] **同步地图和验收。** 更新角色、会话字段、状态与权限码、事务装配、管理端路由及 hooks。把代码地图的「保护最后一个正常账号」更新为保护唯一总管理员。在测试环境按唯一总管理员、子管理员深链、停用后恢复登录、本人重置密码和配置恢复走一遍，同时确认租户和工作台入口仍使用原有权限。完成验证后再将能力清单的「正在开发」改为已实现，并记录对应子仓提交。
 - [ ] **提交并复核。** 只暂存本次验收文档和本任务推进的子仓指针。用 `git diff --check`、各仓 `git status --short --branch` 和父仓 `git submodule status` 检查提交及指针。
