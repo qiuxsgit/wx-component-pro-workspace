@@ -278,8 +278,8 @@ token 字段时，直接序列化会静默泄露。同理 `authorizers/:appid` �
 | 🔒 | GET | /auth/me | `internal/userapi/auth.go` | 当前账号、可选昵称及密码设置状态 |
 | 🔒 | PUT | /auth/nickname | `internal/userapi/auth.go` | 保存当前账号的 `{nickname}`，最多 40 个字符，空字符串清除 |
 | 🔒 | GET | /auth/site-session | `internal/userapi/auth.go` | 用工作台会话返回 `{phone_masked, nickname?}`。仅 `USER_AUTH_PUBLIC_ORIGINS` 配置的官网来源可跨域读取 |
-| 🔒 | GET | /tenants | `internal/userapi/tenants.go` | 当前账号的租户成员关系 |
-| 🔒 | POST | /tenants | `internal/userapi/tenants.go` | 按平台默认额度或账号覆盖值自助建租户 |
+| 🔒 | GET | /tenants | `internal/userapi/tenants.go` | 当前账号的租户成员关系，含标识和备注 |
+| 🔒 | POST | /tenants | `internal/userapi/tenants.go` | 按额度自助建租户，接收 `{name,identifier?,remark?}`。标识留空随机生成，重复返回 `40917` |
 | 🔒 | GET | /invitations | `internal/userapi/management.go` | 查当前账号待办邀请 |
 | 🔒 | POST | /invitations/:id/accept、/invitations/:id/decline | `internal/userapi/management.go` | 接受或拒绝发给当前账号的邀请 |
 
@@ -375,7 +375,7 @@ token 字段时，直接序列化会静默泄露。同理 `authorizers/:appid` �
 | 租户与成员 | `internal/tenant/` | 租户创建与注销、owner 转让、成员管理和角色权限 | `repository.go` 负责创建与查询、`members.go` 提供 `Delete`/`TransferOwner`/`Leave`/`SetMemberRole`/`RemoveMember` |
 | 平台租户与账号 | `internal/adminapi/platform_tenants.go`、`platform_accounts.go` | 平台代建、租户详情、客户账号列表、需审计的手机号查看、状态和额度调整、全局设置 | `registerTenantOperations`、`revealAccountPhone`，平台租户查询用 `tenant.Repository.List` |
 | 平台授权方与模板 | `internal/adminapi/ownership.go`、`templates.go` | 平台认领、强制迁移、全局模板分配和删除清理 | `platformClaim`、`moveOwnership`、`platformTemplateVisibility` |
-| 租户邀请 | `internal/tenant/invitations.go` | 查待办邀请、发出或撤回邀请、按手机号加入租户 | `ListInvitations`/`ListPendingInvitations`、`Invite`/`RevokeInvitation`/`RespondInvitation` |
+| 租户邀请 | `internal/tenant/invitations.go` | 查待办邀请、发出或撤回邀请、按手机号加入租户。个人邀请列表和接受操作仅适用于启用的租户 | `ListInvitations`/`ListPendingInvitations`、`Invite`/`RevokeInvitation`/`RespondInvitation` |
 | 授权方分配 | `internal/tenant/assignments.go` | 查询 user 的授权方分配并整组替换 | `ListMemberAuthorizers`/`ReplaceMemberAuthorizers`/`HasMemberAuthorizer` |
 | 租户权限清单 | `internal/tenantperm/perm.go` | owner、admin、user 角色与 15 个可配置权限点，校验角色授予上限 | `Role`、`Key`、`ParseRole`、`Catalog`/`Lookup`/`Grantable`/`Defaults`/`Normalize` |
 | 模板可见性 | `internal/mpdev/visibility.go` | 存储通用、专用及分配租户，未配置视为专用、未分配 | `VisibilityRepository.Policies/Save/Delete`、`TemplatePolicy.VisibleTo` |
@@ -546,7 +546,7 @@ AppId 校验用**解密后**返回的 appid，而非外层未签名信封里的 
 | `token_audit` | `internal/tokenaudit/repository.go` | 令牌申请审计流水。**append-only、无唯一键、不参与幂等**，因此「先查后写」那条禁令在这里没有适用场景。**绝不落 token 值本身**——与 `callback_event.payload` 的差异要分清：那张表有意存明文是为了支撑**重放**，审计没有重放需求，存了就是纯增加泄露面。`target_appid` 一列通吃两类令牌（服务商令牌填服务商自身 appid），靠 `token_kind` 区分归属，于是「按账号查」不必 union。**刻意不给 `caller` 建索引**：写多读少的表，每条二级索引都摊在每次 INSERT 上，而 caller 基数极低、选择性差。`Prune` 是唯一的删除入口，分批 `DELETE ... LIMIT` 避免大事务锁表（**全仓第二处允许用 `RowsAffected` 的地方**：DELETE 的已变更行数就是已删行数，不存在「已匹配 vs 已变更」的歧义） |
 | `admin_user` | `internal/adminuser/repository.go` | 平台管理员账号。`role` 默认 `admin`，`owner_marker` 的唯一索引约束唯一所有者。密码用 bcrypt，状态或密码变更递增 `session_version` |
 | `account` | `internal/account/repository.go` | 租户全局账号。手机号唯一，`nickname` 可留空，`tenant_quota` 为 NULL 时使用平台默认值。状态变化时递增 `session_version` |
-| `tenant` | `internal/tenant/repository.go` | 租户、owner 与创建者。自助创建占额度，注销释放额度 |
+| `tenant` | `internal/tenant/repository.go` | 租户、owner 与创建者。自助创建占额度，注销释放额度。`identifier` 全平台唯一且只在创建时写入，`remark` 可留空 |
 | `tenant_member` | `internal/tenant/repository.go` | 账号与租户间的成员关系，记录 owner、admin、user 角色 |
 | `tenant_role_permission` | `internal/tenant/repository.go` | 每租户一份 admin 和 user 的角色配置，一行一个权限点 |
 | `platform_setting` | `internal/platformsetting/repository.go`、`internal/sms/providers.go` | 单行平台设置，DDL 预置 `id=-1`。`sms_providers_enc` 保存加密的有序短信供应商配置，`console_url` 保存官网展示的工作台地址。 |
