@@ -25,6 +25,9 @@
 |🔒| `/platform/status` | 同上 | `features/platform/PlatformStatusPage` | `/platform/status`（30s 轮询）、`/platform/component-token/refresh`（mutation，令牌那格的「强制刷新」） |
 |🔒| `/platform/sms-providers` | 同上 | `features/platform/SmsProvidersPage` | `GET/PUT /platform/sms-providers`，管理启用顺序、凭据和模板。读取仅提供凭据是否已设置。 |
 |🔒| `/platform/public-site` | 同上 | `features/platform/PublicSitePage` | `GET/PUT /platform/public-site`，保存官网展示的微信工作台地址。 |
+|🔒| `/customers/accounts` | 同上 | `features/customers/CustomerAccountsPage` | `/accounts`、`/accounts/:id`、`/platform/settings`，按手机号前缀查询，管理账号状态和自助建租户额度 |
+|🔒| `/customers/tenants` | 同上 | `features/customers/TenantsPage` | `/tenants`、`/tenants/:tid`，按名称、所有者手机号和状态查询、代建与启停 |
+|🔒| `/customers/tenants/:tid` | 同上 | `features/customers/TenantDetailPage` | `/tenants/:tid`，查看成员、授权方和角色权限，管理租户状态 |
 |🔒| `/platform/callback-events` | 同上 | `features/platform/CallbackEventsPage` | `/platform/callback-events`（+ 详情、重放） |
 |🔒| `/platform/token-audit` | 同上 | `features/platform/TokenAuditPage` | `/token-audit`（谁在什么时候申请了哪个账号的 access_token） |
 |🔒| `/platform/authorize` | 同上 | `features/platform/AuthorizePage` | `/platform/auth-url`（mutation，每次换新预授权码）。**结果卡片按响应里的 `kind` 分叉**：mobile 只给二维码（`QRFrame` + `qrcode.react`），刻意**不显示链接原文**、不给「在新窗口打开」——那条链接只能在微信内打开；pc 才有链接原文、Referer 告警与打开按钮。分叉读响应的 `kind` 而非表单当前值，生成完再动下拉框不会让已出的卡片变形 |
@@ -80,7 +83,8 @@
 | 类名合并 | `src/lib/utils.ts` | shadcn 原语层的 `clsx` + `tailwind-merge` | `cn` |
 | 主题 | `src/lib/theme.ts` | 明暗切换，写 `localStorage`；首帧之前由 `index.html` 内联脚本定好 | `useTheme` |
 | 装配 | `src/app/Providers.tsx` | `QueryClient`（`retry:false`、`staleTime` 30s）+ `BrowserRouter` | `Providers` |
-| 外壳 | `src/app/AppShell.tsx` | 左栏（账号列表 + 平台区）+ 主区；右下角用户名 / 主题 / 登出 | `AppShell` |
+| 客户管理数据 | `src/lib/queries.ts`、`src/lib/types.ts` | 客户账号、租户及默认额度查询与编辑。手机号查看走独立 POST | `useCustomerAccounts`、`usePlatformTenants`、`usePlatformTenant`、`usePlatformSettings`、`requestAccountPhone` |
+| 外壳 | `src/app/AppShell.tsx` | 左栏账号列表、可折叠的「客户管理」与平台区，底部用户名 / 主题 / 登出 | `AppShell` |
 
 ## 组件
 
@@ -91,6 +95,7 @@
 | `AccountRail` | `src/components/AccountRail.tsx` | 左栏账号列表。**刻意无搜索、无分页、无虚拟滚动**——只服务自己的 3 个账号 |
 | `StatusDot` / `StatusPill` | 同名文件 | 四种状态色的圆点与徽章。圆点让状态在色觉障碍下有第二重编码 |
 | `ErrorBanner` | `src/components/ErrorBanner.tsx` | 页面级失败条，带 `requestId` 与重试。**失败不用 toast**（设计 §12） |
+| `PhoneDisplay` / `PhoneDisplayScope` | `src/features/customers/PhoneDisplay.tsx` | 默认展示脱敏号码，点击才调用 `POST /accounts/:id/phone`。完整号码仅留在当前显示范围内 |
 | `InlineConfirm` | `src/components/InlineConfirm.tsx` | 就地二次确认 + **常驻**结果文案（同上条铁律：失败原因不许自己消失）。收 `{isPending,isSuccess,isError,error}` 结构类型而非 `UseMutationResult`，调用方入参类型与它无关。用在两处强制刷新令牌的按钮上 |
 | `EmptyState` / `PageHeader` / `Pagination` / `DescList` / `CopyButton` / `Mono` | 同名文件 | 通用件。`Mono` 用于要逐字符比对的内容（appid / 时间戳 / 错误码） |
 | shadcn 原语 | `src/components/ui/*` | button · input · label · card · badge · table · tabs · dialog · select · separator · skeleton · alert。源码在仓内可改，颜色只引用设计令牌 |

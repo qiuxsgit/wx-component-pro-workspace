@@ -142,9 +142,10 @@ ticket 每 10 分钟一推可自然补齐，**授权事件不会**。**窗口不
 |🔒| GET | /auth/me | 管理员会话 | `{username}` |
 |🔒| GET / POST | /admin-users | 管理员会话 | 管理员账号列表、新建 `{username,password}` |
 |🔒| PATCH | /admin-users/:id | 管理员会话 | 提交 `{status}` 或 `{password}`。不能停用自己或最后一个正常账号 |
-|🔒| GET / POST | /tenants | 管理员会话 | 分页以 `q` 搜索租户名或 owner 手机号，按 `status` 筛选。平台代建提交 `{name,owner_phone}`，不占自助创建额度 |
-|🔒| GET / PATCH | /tenants/:tid | 管理员会话 | 租户详情含成员、授权方和两类角色权限。修改 `{status}` 在停用和启用之间切换 |
-|🔒| GET | /accounts | 管理员会话 | 租户账号分页，`phone` 按手机号前缀筛选 |
+|🔒| GET / POST | /tenants | 管理员会话 | 分页以 `q` 搜索租户名或所有者手机号，按 `status` 筛选。平台代建提交 `{name,owner_phone}`，不占自助创建额度。响应的所有者手机号脱敏 |
+|🔒| GET / PATCH | /tenants/:tid | 管理员会话 | 租户详情含成员、授权方和两类角色权限，所有者和成员手机号脱敏。修改 `{status}` 在停用和启用之间切换 |
+|🔒| GET | /accounts | 管理员会话 | 客户账号分页，`phone` 按手机号前缀筛选。响应含 `nickname` 和脱敏 `phone` |
+|🔒| POST | /accounts/:id/phone | 管理员会话 | `revealAccountPhone` 同步写入 `platform.account.phone.view` 审计后返回 `{phone}`，成功响应禁止缓存 |
 |🔒| PATCH | /accounts/:id | 管理员会话 | 修改 `{status}` 或 `{tenant_quota}`，`tenant_quota: null` 恢复平台默认值 |
 |🔒| GET / PUT | /platform/settings | 管理员会话 | 读取或整组更新 `{tenant_quota_default,sms_daily_limit}` |
 |🔒| GET / PUT | /platform/public-site | 管理员会话 | 读取或保存 `{console_url}`，空字符串隐藏官网入口 |
@@ -372,7 +373,7 @@ token 字段时，直接序列化会静默泄露。同理 `authorizers/:appid` �
 | 租户会话 | `internal/usersession/` | Redis 原子续期，按账号和会话版本索引，鉴权核对数据库中的状态、版本和密码绑定。Cookie 为 `wxcp_user_session` | `NewStore`、`Create`/`Resolve`/`Destroy`/`DestroyVersion`、`MatchesCredential`、`SetCookie`/`ClearCookie` |
 | 租户账号 | `internal/account/` | 按手机号管理租户侧全局账号、密码哈希、独立额度和登录记录 | `NewRepository`、`Create`/`GetByID`/`GetByPhone`/`GetOrCreateByPhone`、`UpdatePassword`/`SetStatus`/`SetTenantQuota`/`TouchLogin`/`List`、`ValidPhone`/`MaskPhone` |
 | 租户与成员 | `internal/tenant/` | 租户创建与注销、owner 转让、成员管理和角色权限 | `repository.go` 负责创建与查询、`members.go` 提供 `Delete`/`TransferOwner`/`Leave`/`SetMemberRole`/`RemoveMember` |
-| 平台租户与账号 | `internal/adminapi/platform_tenants.go`、`platform_accounts.go` | 平台代建、租户详情、状态和额度调整、全局设置 | `registerTenantOperations`，平台租户查询用 `tenant.Repository.List` |
+| 平台租户与账号 | `internal/adminapi/platform_tenants.go`、`platform_accounts.go` | 平台代建、租户详情、客户账号列表、需审计的手机号查看、状态和额度调整、全局设置 | `registerTenantOperations`、`revealAccountPhone`，平台租户查询用 `tenant.Repository.List` |
 | 平台授权方与模板 | `internal/adminapi/ownership.go`、`templates.go` | 平台认领、强制迁移、全局模板分配和删除清理 | `platformClaim`、`moveOwnership`、`platformTemplateVisibility` |
 | 租户邀请 | `internal/tenant/invitations.go` | 查待办邀请、发出或撤回邀请、按手机号加入租户 | `ListInvitations`/`ListPendingInvitations`、`Invite`/`RevokeInvitation`/`RespondInvitation` |
 | 授权方分配 | `internal/tenant/assignments.go` | 查询 user 的授权方分配并整组替换 | `ListMemberAuthorizers`/`ReplaceMemberAuthorizers`/`HasMemberAuthorizer` |
@@ -570,7 +571,7 @@ DDL 三个目录：`sqls/develop/develop.sql`（未归档增量，新 DDL 只追
 | 缓存 | `internal/cache/` | `Cache` 与 Local/Redis 实现，`New(ctx, cfg)` 构造并探活。`auth_local.go`、`auth_redis.go` 提供原子消费、条件更新、滑动计数、额度预留和索引会话操作 |
 | 租户账号与授权配置 | `internal/config/tenant_auth.go` | `LoadTenantAuth` 读取 `CAPTCHA_PROVIDER`、`USER_AUTH_REDIRECT_HOSTS`、`USER_AUTH_PUBLIC_ORIGINS`。回跳主机首项用于扫码 HTTPS 回调。 |
 | 响应助手 | `internal/httpx/envelope.go`、`subcode.go`、`inner.go` | 标准信封入口 `OK`/`Created`/`NoData`/`ErrorL`/`ErrorS`/`Fail`，操作审计用 `Result` 取实际响应码。通用错误子码为 `code*100`。`InnerOK`/`InnerFail` 写兼容信封，并设置 `InnerCodeKey`/`InnerMsgKey` 供令牌审计读取 |
-| 操作审计 | `internal/oplog/` | `Middleware` 记录已认证的写操作，`SetActor`/`SetTarget`/`SetDetail` 补充快照，`Repository.Append`/`List` 追加与查询。`adminapi.API.write` 使用当前平台账号 ID 与用户名 |
+| 操作审计 | `internal/oplog/` | `Middleware` 记录已认证的写操作，`SetActor`/`SetTarget`/`SetDetail` 补充快照，`Repository.Append`/`List` 追加与查询。`adminapi.API.write` 使用当前平台账号 ID 与用户名。手机号查看通过 `Writer.Append` 同步追加记录 |
 | 上游错误 | `internal/upstreamerr/errors.go` | 共享 `MPFail`、`TokenFail`、`TokenFailStatus`，保留管理端原有子码、状态码和文案 |
 | 集成测试库 | `internal/testdb/testdb.go` | `Open` 读取 `WXC_TEST_DSN` 并锁住共享测试库，`IDGen` 为测试构造本地取号器，`Exec` 执行造数与清理 |
 | 中间件 | `internal/middleware/` | `RequestID`（透传/生成 `X-Request-ID`）、`Recovery`（panic→500 信封+堆栈）、`AccessLog`（**日志调用在 defer 里**，否则 panic 路径丢日志）、`RequireInitialized(chk, logger)`（`/inner` 就绪门：`ErrNotInitialized`→1005，其余就绪失败→1003 + Error 日志；收 `InitializedChecker` 接口而非 bootstrap 具体类型，签名里不出现具体类型） |
