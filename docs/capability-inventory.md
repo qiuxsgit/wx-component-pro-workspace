@@ -25,6 +25,7 @@
 
 ## 最近完成
 
+- [x] **微信工作台首次使用引导**（2026-12-04）。没有可用工作空间时，可创建空间或处理邀请。创建支持选填备注和全局唯一标识，留空时自动生成标识。服务端 `aca42c0`，工作台 `0.1.0`（`37f6505`）。 [设计](superpowers/specs/2026-12-04-workspace-onboarding-design.md) · [实施计划](superpowers/plans/2026-12-04-workspace-onboarding.md)
 - [x] **平台管理员**（2026-12-04）。首次初始化设立唯一所有者。所有者可添加、停用和恢复管理员并重置密码，管理员可使用平台业务功能。服务端 `01ddc86`，管理端 `56a3bc4`。 [设计](superpowers/specs/2026-12-04-platform-admin-roles-design.md) · [实施计划](superpowers/plans/2026-12-04-platform-admin-roles.md)
 
 ## 待实现能力
