@@ -19,7 +19,7 @@
 | 文件 | 职责 |
 |------|------|
 | `src/layouts/BaseLayout.astro` | `<html>`/`<head>`（title = `页面标题 · SITE.name`、description、favicon）+ `Header` + `<main><slot/></main>` + `Footer`；引入 `styles/global.css` |
-| `src/components/Header.astro` | 品牌名与主导航。浏览器通过同源 `/api/public/v1/site` 获取工作台地址，经工作台 `/api/v1/auth/site-session` 切换「登录」与脱敏手机号。 |
+| `src/components/Header.astro` | 品牌名与主导航。浏览器通过同源 `/api/public/v1/site` 获取工作台地址，经工作台 `/api/v1/auth/site-session` 切换访客的「注册」「登录」和已登录用户的脱敏手机号。注册沿用工作台的短信登录页。 |
 | `src/components/Footer.astro` | 版权行 + ICP 备案号（链 `https://beian.miit.gov.cn/`）+ 公安备案号，**各自为空即不渲染** |
 
 ## 配置与样式
@@ -41,5 +41,6 @@
 | `scripts/deploy.sh` | 自检 Node ≥ 24 → 校验目标路径 → `npm ci` + `npm run build`（含 `astro check`）→ 写 `dist/version.json` → 两趟 rsync（先传后删，`--delete`）→ 目标机校验 `index.html` 引用的 `/_astro/*` 齐全 |
 
 | `Dockerfile` / `docker/nginx.conf` | `node:24` 构建 → `nginx:alpine` 托管 `dist/`，未知路径回 `404.html`（状态码 404）。站点资料用 `--build-arg SITE_*` 传入，`/api/public/v1/site` 由 Nginx 代理到 `API_UPSTREAM`。品牌素材放 `.site-assets/` 随构建上下文带入。 |
+| `scripts/build.mjs` | 将允许发布的图片拷入 `dist/site-assets/`，并设为 `0644` 供 Nginx 读取。 |
 
 Nginx 片段（`try_files $uri $uri/ =404` + `error_page 404 /404.html`、`/_astro/` 长缓存）见 `README.md`。
