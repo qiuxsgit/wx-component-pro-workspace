@@ -25,7 +25,7 @@
 |🔒| `/platform/status` | 同上 | `features/platform/PlatformStatusPage` | `/platform/status`（30s 轮询）、`/platform/component-token/refresh`（mutation，令牌那格的「强制刷新」） |
 |🔒| `/platform/sms-providers` | 同上 | `features/platform/SmsProvidersPage` | `GET/PUT /platform/sms-providers`，管理启用顺序、凭据和模板。读取仅提供凭据是否已设置。 |
 |🔒| `/platform/public-site` | 同上 | `features/platform/PublicSitePage` | `GET/PUT /platform/public-site`，保存官网展示的微信工作台地址。 |
-|🔒| `/platform/admin-users` | `RequireSession` + 总管理员角色 | `features/platform/PlatformAdminUsersPage` | `GET/POST /admin-users`、`PATCH /admin-users/:id`，子管理员直接访问显示无权限。 |
+|🔒| `/platform/admin-users` | `RequireSession` + 所有者角色 | `features/platform/PlatformAdminUsersPage` | `GET/POST /admin-users`、`PATCH /admin-users/:id`，管理员直接访问显示无权限。 |
 |🔒| `/customers/accounts` | 同上 | `features/customers/CustomerAccountsPage` | `/accounts`、`/accounts/:id`、`/platform/settings`，按手机号前缀查询，管理账号状态和自助建租户额度 |
 |🔒| `/customers/tenants` | 同上 | `features/customers/TenantsPage` | `/tenants`、`/tenants/:tid`，按名称、所有者手机号和状态查询、代建与启停 |
 |🔒| `/customers/tenants/:tid` | 同上 | `features/customers/TenantDetailPage` | `/tenants/:tid`，查看成员、授权方和角色权限，管理租户状态 |

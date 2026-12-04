@@ -136,12 +136,12 @@ ticket 每 10 分钟一推可自然补齐，**授权事件不会**。**窗口不
 |--|--------|------|------|------|
 |🌐| GET | /setup/status | 无 | `{initialized}`。**已初始化后仍要能回话**——前端靠它决定跳 `/setup` 还是跳登录页 |
 |🌐| POST | /setup/unlock | 无（凭初始 token） | body `{token}`。校验通过下发 setup 会话 Cookie（15 分钟） |
-|🌐| POST | /setup/complete | setup 会话 Cookie | body `{username,password,component_appid,app_secret,token,encoding_aes_key}`。校验凭据后，同一事务插入配置并创建总管理员。恢复时只接受现任总管理员用户名。提交后就地装配。密码 **6–72 字节**，越界回 400 |
+|🌐| POST | /setup/complete | setup 会话 Cookie | body `{username,password,component_appid,app_secret,token,encoding_aes_key}`。校验凭据后，同一事务插入配置并创建所有者。恢复时只接受现任所有者用户名。提交后就地装配。密码 **6–72 字节**，越界回 400 |
 |🌐| POST | /auth/login | 无 | body `{username,password}`，成功下发管理员会话 Cookie（7 天，滑动续期），返回 `{username,role}` |
 |🔒| POST | /auth/logout | 管理员会话 | 服务端销毁会话 + 清 Cookie |
 |🔒| GET | /auth/me | 管理员会话 | `{username,role}`，角色由当前数据库账号读取 |
-|🔒| GET / POST | /admin-users | 总管理员会话 | 管理员摘要含 `role`。新建 `{username,password}` 固定创建子管理员 |
-|🔒| PATCH | /admin-users/:id | 总管理员会话 | 提交 `{status}` 或 `{password}`。停用总管理员返回 `40908`。子管理员访问账号管理接口返回 `40301` |
+|🔒| GET / POST | /admin-users | 所有者会话 | 管理员摘要含 `role`。新建 `{username,password}` 固定创建管理员 |
+|🔒| PATCH | /admin-users/:id | 所有者会话 | 提交 `{status}` 或 `{password}`。停用所有者返回 `40908`。管理员访问账号管理接口返回 `40301` |
 |🔒| GET / POST | /tenants | 管理员会话 | 分页以 `q` 搜索租户名或所有者手机号，按 `status` 筛选。平台代建提交 `{name,owner_phone}`，不占自助创建额度。响应的所有者手机号脱敏 |
 |🔒| GET / PATCH | /tenants/:tid | 管理员会话 | 租户详情含成员、授权方和两类角色权限，所有者和成员手机号脱敏。修改 `{status}` 在停用和启用之间切换 |
 |🔒| GET | /accounts | 管理员会话 | 客户账号分页，`phone` 按手机号前缀筛选。响应含 `nickname` 和脱敏 `phone` |
@@ -365,7 +365,7 @@ token 字段时，直接序列化会静默泄露。同理 `authorizers/:appid` �
 | 令牌状态机 | `internal/token/` | 提前刷新 + 单飞 + 不阻塞，component 与 authorizer 共用 | `New(mc,Config,Fetcher,Store,logger)`、`Value`/`Invalidate`/**`ForceRefresh`**、`Store` 接口（`Load`/`Save`/**`Clear`**）、`ExpiresAtFrom`、`ErrNoStored`、`DefaultExpirySafetyPad`、**`Config.OnRefresh func(expiresAt, err)`**（一次**真实取号**结束后触发，成败都触发；没抢到锁、双检命中缓存这两条出口**不**触发——那时本实例并没向微信要过号。**持锁期间同步调用，实现必须非阻塞**；回调 panic 被 `notifyRefresh` 兜住，不带走刷新流程）。取号那段抽成了 `fetchAndPersist`，让「一次真实取号」有单一出入口——内联时 `store.Save` 那条 `if` 会用 `:=` 遮蔽外层 `err`，回调会把「持久化失败」谎报成成功。**人工作废的三步顺序收在本包的 `ForceRefresh`**，不在两个 TokenService 里各写一遍——那段时序是整件事唯一容易写错的地方，放这里才能用纯 fake 单测；`ForceRefresh` 只回过期时刻，令牌值不出这个函数 |
 | **运行时装配** | `internal/bootstrap/` | 持 `atomic.Pointer[Components]`；未初始化时为 nil，装配后整体替换。三类入口在请求时向它取组件 | `New(Deps)`、`Components(ctx)`/`Ready(ctx)`/`Initialized()`/`Assemble`/`Validate`、`Pipeline()`、三个 `*Provider()`、`Code2Session`、`ComponentAppID()`、三个 `*Repo()`、`PreAuthCode`/`Reconcile`、**`ForceRefreshComponentToken`/`ForceRefreshAuthorizerToken`（签名里只有 `time.Time`，拿不到令牌值）**、**`DispatchService()`**、**`TokenAuditRepo()`**、`ErrNotInitialized`。`Deps` 新增 **`Box *secretbox.Box`**（给 dispatch 用）、**`DispatchTimeout`** 与 **`TokenAudit tokenaudit.Recorder`**（为 nil 即装 `Nop`）。`build` 里把两个 `RefreshHook` 注进两个 TokenService（`componentFetchHook`/`authorizerFetchHook` → `recordFetch`），这是「本服务向微信取号」那类审计的唯一来源。**无 handler/service/repository 分层**：它是装配容器 |
 | **服务商配置** | `internal/systemconfig/` | `system_config` 单行表读写；**`system_config` 的加解密边界**（自 2026-08-17 不再是全仓唯一一处，见 `internal/dispatch`） | `NewRepository`、`NewService(store,box)`、`Load`（→ `config.ComponentConfig` + `initializedAt`）、**`Init`（首次初始化，insert-only，撞唯一键即 `ErrAlreadyInitialized`）**、`Save`（覆盖写，留给将来的改凭据端点）、`Store` 接口、`ErrNotInitialized`/`ErrAlreadyInitialized`。无 handler。**两条写路径刻意分开**：初始化时「谁先谁后」必须由 `uk_system_config_singleton` 裁决，覆盖写会让并发的两次初始化交错成「库里 A、某实例内存 B」且永不自愈 |
-| **管理员账号** | `internal/adminuser/` | 总管理员 `owner` 与子管理员 `admin`，bcrypt（cost 12），禁止停用总管理员 | `NewRepository`、`GetByUsername`/`GetByID`/`List`/`Create`/`Update`/`TouchLogin`/`InitializeOwner`、`HashPassword`/`VerifyPassword`、`MinPasswordLen`/`MaxPasswordLen`（6–72 字节） |
+| **管理员账号** | `internal/adminuser/` | 所有者 `owner` 与管理员 `admin`，bcrypt（cost 12），禁止停用所有者 | `NewRepository`、`GetByUsername`/`GetByID`/`List`/`Create`/`Update`/`TouchLogin`/`InitializeOwner`、`HashPassword`/`VerifyPassword`、`MinPasswordLen`/`MaxPasswordLen`（6–72 字节） |
 | **管理端会话** | `internal/adminsession/` | Redis 原子续期，管理员鉴权核对数据库状态与版本，初始化短会话由同包的独立存储处理 | `NewStore`、`CreateAdmin`/`DestroyAdmin`/`DestroyVersion`、`Require`、`Subject`/`UserID`/`Role`、`CookieAdmin`/`CookieSetup`、`TTLAdmin`(7d)/`TTLSetup`(15m) |
 | 租户侧接口 | `internal/userapi/` | 租户登录、会话、成员、邀请、角色权限、分配和审计查询 | `api.go` 注册入口，`scope.go` 权限链，`management.go` 租户管理，`operation_log.go` 审计查询 |
 | 图形验证码 | `internal/captcha/` | 生成 base64 PNG，校验时原子消费挑战 | `Verifier`、`Challenge`、`NewImage`、`ErrInvalid` |
@@ -544,7 +544,7 @@ AppId 校验用**解密后**返回的 appid，而非外层未签名信封里的 
 | `system_config` | `internal/systemconfig/repository.go` | 服务商自身配置与初始化标记。**单行表**：`singleton` 列恒为 `'X'` + `uk_system_config_singleton` 钉死。三项密钥为 AES-256-GCM 密文 `base64(nonce‖ct‖tag)`，`component_appid` 明文（不是秘密，对账与日志要用）。`initialized_at` 非 NULL 即已初始化。**刻意不复用 `component_secret`**：那张表存的是每 10 分钟到 2 小时轮换一次的运行时凭据、`updated_at` 当健康信号用，合表会让健康信号失真 |
 | `mp_version` | `internal/mpversion/repository.go` | 小程序版本流水。一行 = 一次 commit 产生的版本尝试，`stage` 随流程推进。**体验版必须本地记账**：微信有 `POST /wxa/commit` 却**没有**把体验版信息查回来的接口。**刻意不加 `(appid,user_version)` 唯一键**——微信允许用同一版本号反复 commit 覆盖体验版。索引用 `created_at` 而非设计稿写的 `id`（Redis INCR 不保证单调）。`committed` + `audit_id≠0` 表示**审核被撤回后退回体验版**，没有第七个 stage |
 | `token_audit` | `internal/tokenaudit/repository.go` | 令牌申请审计流水。**append-only、无唯一键、不参与幂等**，因此「先查后写」那条禁令在这里没有适用场景。**绝不落 token 值本身**——与 `callback_event.payload` 的差异要分清：那张表有意存明文是为了支撑**重放**，审计没有重放需求，存了就是纯增加泄露面。`target_appid` 一列通吃两类令牌（服务商令牌填服务商自身 appid），靠 `token_kind` 区分归属，于是「按账号查」不必 union。**刻意不给 `caller` 建索引**：写多读少的表，每条二级索引都摊在每次 INSERT 上，而 caller 基数极低、选择性差。`Prune` 是唯一的删除入口，分批 `DELETE ... LIMIT` 避免大事务锁表（**全仓第二处允许用 `RowsAffected` 的地方**：DELETE 的已变更行数就是已删行数，不存在「已匹配 vs 已变更」的歧义） |
-| `admin_user` | `internal/adminuser/repository.go` | 平台管理员账号。`role` 默认 `admin`，`owner_marker` 的唯一索引约束唯一总管理员。密码用 bcrypt，状态或密码变更递增 `session_version` |
+| `admin_user` | `internal/adminuser/repository.go` | 平台管理员账号。`role` 默认 `admin`，`owner_marker` 的唯一索引约束唯一所有者。密码用 bcrypt，状态或密码变更递增 `session_version` |
 | `account` | `internal/account/repository.go` | 租户全局账号。手机号唯一，`nickname` 可留空，`tenant_quota` 为 NULL 时使用平台默认值。状态变化时递增 `session_version` |
 | `tenant` | `internal/tenant/repository.go` | 租户、owner 与创建者。自助创建占额度，注销释放额度 |
 | `tenant_member` | `internal/tenant/repository.go` | 账号与租户间的成员关系，记录 owner、admin、user 角色 |
