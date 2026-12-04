@@ -120,7 +120,19 @@ mysql -h "$DB_HOST" -u "$DB_USER" -p "$DB_NAME" < sqls/develop/develop.sql
 1. 在库里执行 `DELETE FROM system_config;`。`admin_user` 保留，管理员账号不用重建。
 2. **重启每一个实例。** 已经装配过的实例会一直用内存里的旧凭据，漏重启一台，就会表现为「改完还是老样子」。
 3. 新的初始 token 出现在抢到生成权的那台机上：日志里 `grep 'INITIAL SETUP TOKEN'`，或读它的 `SETUP_TOKEN_FILE`。
-4. 重走 `/setup` 向导，使用一个状态正常的现有管理员用户名来更新密码。输入新用户名会创建一个管理员账号。
+4. 重走 `/setup` 向导，输入现任总管理员的用户名和新密码。恢复后总管理员重新登录，子管理员的角色、状态和会话保留。
+
+### 3.4 平台管理员角色升级
+
+已初始化的实例升级前，先完成正在进行的服务商凭据恢复，并暂停旧版的 `GET /api/admin/v1/admin-users`、`POST /api/admin/v1/admin-users` 和 `PATCH /api/admin/v1/admin-users/:id`。执行发布增量 SQL 后，查询当前管理员身份。
+
+```sql
+SELECT id, username, role, status, created_at FROM admin_user ORDER BY id;
+```
+
+已有且仅有一条正常管理员记录时，增量 SQL 会把它设为总管理员。已有多条记录或唯一账号已停用时，先从原初始化记录核实所有者，再按确认的账号 ID 设置 `role = 'owner'` 和 `status = 1`。已初始化但账号记录缺失时，先从备份恢复原账号。确认恰有一位已启用的总管理员，再升级全部服务端实例，随后发布管理端并恢复上述端点。尚未初始化的实例由向导创建总管理员。
+
+回滚到旧版服务端时，保留角色迁移和账号记录，暂停上述管理员管理端点，直到重新部署支持角色鉴权的版本。
 
 ## 4. 路线一：二进制部署
 
@@ -470,7 +482,7 @@ bash scripts/deploy.sh
 
 ### 8.1 `admin-cli`
 
-`admin-cli` 与服务端读同一份 `.env`，在任意目录执行都一样。它从库里读服务商凭据，所以必须在 `/setup` 完成之后才能用，未初始化时会直接退出并提示。目前只有一个子命令：
+`admin-cli` 与服务端读同一份 `.env`。`execute-sql --file PATH` 只读取数据库连接配置，初始化前也可执行。`sync-authorizers` 读取已保存的服务商凭据，需先完成 `/setup`。
 
 ```bash
 /web/deploy/wx-component-pro-server/bin/admin-cli sync-authorizers

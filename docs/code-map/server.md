@@ -136,12 +136,12 @@ ticket 每 10 分钟一推可自然补齐，**授权事件不会**。**窗口不
 |--|--------|------|------|------|
 |🌐| GET | /setup/status | 无 | `{initialized}`。**已初始化后仍要能回话**——前端靠它决定跳 `/setup` 还是跳登录页 |
 |🌐| POST | /setup/unlock | 无（凭初始 token） | body `{token}`。校验通过下发 setup 会话 Cookie（15 分钟） |
-|🌐| POST | /setup/complete | setup 会话 Cookie | body `{username,password,component_appid,app_secret,token,encoding_aes_key}`。顺序：校验凭据 → 建管理员 → insert-only 写配置 → 就地装配。密码 **6–72 字节**，越界回 400 |
-|🌐| POST | /auth/login | 无 | body `{username,password}`，成功下发管理员会话 Cookie（7 天，滑动续期） |
+|🌐| POST | /setup/complete | setup 会话 Cookie | body `{username,password,component_appid,app_secret,token,encoding_aes_key}`。校验凭据后，同一事务插入配置并创建总管理员。恢复时只接受现任总管理员用户名。提交后就地装配。密码 **6–72 字节**，越界回 400 |
+|🌐| POST | /auth/login | 无 | body `{username,password}`，成功下发管理员会话 Cookie（7 天，滑动续期），返回 `{username,role}` |
 |🔒| POST | /auth/logout | 管理员会话 | 服务端销毁会话 + 清 Cookie |
-|🔒| GET | /auth/me | 管理员会话 | `{username}` |
-|🔒| GET / POST | /admin-users | 管理员会话 | 管理员账号列表、新建 `{username,password}` |
-|🔒| PATCH | /admin-users/:id | 管理员会话 | 提交 `{status}` 或 `{password}`。不能停用自己或最后一个正常账号 |
+|🔒| GET | /auth/me | 管理员会话 | `{username,role}`，角色由当前数据库账号读取 |
+|🔒| GET / POST | /admin-users | 总管理员会话 | 管理员摘要含 `role`。新建 `{username,password}` 固定创建子管理员 |
+|🔒| PATCH | /admin-users/:id | 总管理员会话 | 提交 `{status}` 或 `{password}`。停用总管理员返回 `40908`。子管理员访问账号管理接口返回 `40301` |
 |🔒| GET / POST | /tenants | 管理员会话 | 分页以 `q` 搜索租户名或所有者手机号，按 `status` 筛选。平台代建提交 `{name,owner_phone}`，不占自助创建额度。响应的所有者手机号脱敏 |
 |🔒| GET / PATCH | /tenants/:tid | 管理员会话 | 租户详情含成员、授权方和两类角色权限，所有者和成员手机号脱敏。修改 `{status}` 在停用和启用之间切换 |
 |🔒| GET | /accounts | 管理员会话 | 客户账号分页，`phone` 按手机号前缀筛选。响应含 `nickname` 和脱敏 `phone` |
@@ -197,7 +197,7 @@ ticket 每 10 分钟一推可自然补齐，**授权事件不会**。**窗口不
 | 已就绪、无有效会话 | 401（会话门） |
 
 顺序不能反：未初始化时库里根本没有管理员账号，会话门先判会得到 401「未登录」，
-前端据此跳去一个**永远登不进去**的登录页。403 是前端唯一能据以跳 `/setup` 向导的信号
+前端据此跳去一个**永远登不进去**的登录页。`40304` 是前端据以跳 `/setup` 向导的信号
 （设计 §5.1 / §11：401 跳登录、403 跳 setup）。
 门走 `Registry.Ready(ctx)`（**读库自愈**）而非 `Initialized()`，否则多实例下先启动那台会一直锁死在 403。
 **`/setup/*` 与 `/auth/login` 刻意不挂这道门**：前者正是未初始化时唯一该活着的入口，
@@ -365,8 +365,8 @@ token 字段时，直接序列化会静默泄露。同理 `authorizers/:appid` �
 | 令牌状态机 | `internal/token/` | 提前刷新 + 单飞 + 不阻塞，component 与 authorizer 共用 | `New(mc,Config,Fetcher,Store,logger)`、`Value`/`Invalidate`/**`ForceRefresh`**、`Store` 接口（`Load`/`Save`/**`Clear`**）、`ExpiresAtFrom`、`ErrNoStored`、`DefaultExpirySafetyPad`、**`Config.OnRefresh func(expiresAt, err)`**（一次**真实取号**结束后触发，成败都触发；没抢到锁、双检命中缓存这两条出口**不**触发——那时本实例并没向微信要过号。**持锁期间同步调用，实现必须非阻塞**；回调 panic 被 `notifyRefresh` 兜住，不带走刷新流程）。取号那段抽成了 `fetchAndPersist`，让「一次真实取号」有单一出入口——内联时 `store.Save` 那条 `if` 会用 `:=` 遮蔽外层 `err`，回调会把「持久化失败」谎报成成功。**人工作废的三步顺序收在本包的 `ForceRefresh`**，不在两个 TokenService 里各写一遍——那段时序是整件事唯一容易写错的地方，放这里才能用纯 fake 单测；`ForceRefresh` 只回过期时刻，令牌值不出这个函数 |
 | **运行时装配** | `internal/bootstrap/` | 持 `atomic.Pointer[Components]`；未初始化时为 nil，装配后整体替换。三类入口在请求时向它取组件 | `New(Deps)`、`Components(ctx)`/`Ready(ctx)`/`Initialized()`/`Assemble`/`Validate`、`Pipeline()`、三个 `*Provider()`、`Code2Session`、`ComponentAppID()`、三个 `*Repo()`、`PreAuthCode`/`Reconcile`、**`ForceRefreshComponentToken`/`ForceRefreshAuthorizerToken`（签名里只有 `time.Time`，拿不到令牌值）**、**`DispatchService()`**、**`TokenAuditRepo()`**、`ErrNotInitialized`。`Deps` 新增 **`Box *secretbox.Box`**（给 dispatch 用）、**`DispatchTimeout`** 与 **`TokenAudit tokenaudit.Recorder`**（为 nil 即装 `Nop`）。`build` 里把两个 `RefreshHook` 注进两个 TokenService（`componentFetchHook`/`authorizerFetchHook` → `recordFetch`），这是「本服务向微信取号」那类审计的唯一来源。**无 handler/service/repository 分层**：它是装配容器 |
 | **服务商配置** | `internal/systemconfig/` | `system_config` 单行表读写；**`system_config` 的加解密边界**（自 2026-08-17 不再是全仓唯一一处，见 `internal/dispatch`） | `NewRepository`、`NewService(store,box)`、`Load`（→ `config.ComponentConfig` + `initializedAt`）、**`Init`（首次初始化，insert-only，撞唯一键即 `ErrAlreadyInitialized`）**、`Save`（覆盖写，留给将来的改凭据端点）、`Store` 接口、`ErrNotInitialized`/`ErrAlreadyInitialized`。无 handler。**两条写路径刻意分开**：初始化时「谁先谁后」必须由 `uk_system_config_singleton` 裁决，覆盖写会让并发的两次初始化交错成「库里 A、某实例内存 B」且永不自愈 |
-| **管理员账号** | `internal/adminuser/` | 多管理员账号与 bcrypt（cost 12），停用事务保护最后一个正常账号 | `NewRepository`、`GetByUsername`/`GetByID`/`List`/`Create`/`Update`/`TouchLogin`/`UpdatePassword`、`HashPassword`/`VerifyPassword`、`MinPasswordLen`/`MaxPasswordLen`（6–72 字节） |
-| **管理端会话** | `internal/adminsession/` | Redis 原子续期，管理员鉴权核对数据库状态与版本，初始化短会话由同包的独立存储处理 | `NewStore`、`CreateAdmin`/`DestroyAdmin`/`DestroyVersion`、`Require`、`Subject`/`UserID`、`CookieAdmin`/`CookieSetup`、`TTLAdmin`(7d)/`TTLSetup`(15m) |
+| **管理员账号** | `internal/adminuser/` | 总管理员 `owner` 与子管理员 `admin`，bcrypt（cost 12），禁止停用总管理员 | `NewRepository`、`GetByUsername`/`GetByID`/`List`/`Create`/`Update`/`TouchLogin`/`InitializeOwner`、`HashPassword`/`VerifyPassword`、`MinPasswordLen`/`MaxPasswordLen`（6–72 字节） |
+| **管理端会话** | `internal/adminsession/` | Redis 原子续期，管理员鉴权核对数据库状态与版本，初始化短会话由同包的独立存储处理 | `NewStore`、`CreateAdmin`/`DestroyAdmin`/`DestroyVersion`、`Require`、`Subject`/`UserID`/`Role`、`CookieAdmin`/`CookieSetup`、`TTLAdmin`(7d)/`TTLSetup`(15m) |
 | 租户侧接口 | `internal/userapi/` | 租户登录、会话、成员、邀请、角色权限、分配和审计查询 | `api.go` 注册入口，`scope.go` 权限链，`management.go` 租户管理，`operation_log.go` 审计查询 |
 | 图形验证码 | `internal/captcha/` | 生成 base64 PNG，校验时原子消费挑战 | `Verifier`、`Challenge`、`NewImage`、`ErrInvalid` |
 | 短信验证码 | `internal/sms/` | 发送限频与额度、按场景保存和消费验证码、按手机号在已启用供应商中轮换 | `Sender`、`ProviderStore`、`NewService`、`Send`/`Verify`、`NewAliyun` |
@@ -380,7 +380,7 @@ token 字段时，直接序列化会静默泄露。同理 `authorizers/:appid` �
 | 租户权限清单 | `internal/tenantperm/perm.go` | owner、admin、user 角色与 15 个可配置权限点，校验角色授予上限 | `Role`、`Key`、`ParseRole`、`Catalog`/`Lookup`/`Grantable`/`Defaults`/`Normalize` |
 | 模板可见性 | `internal/mpdev/visibility.go` | 存储通用、专用及分配租户，未配置视为专用、未分配 | `VisibilityRepository.Policies/Save/Delete`、`TemplatePolicy.VisibleTo` |
 | 平台设置 | `internal/platformsetting/` | 默认租户额度、全平台每日短信上限与官网的工作台入口地址 | `NewRepository`、`Get`/`Update`、`Settings.Validate`、`ConsoleURL`/`UpdateConsoleURL` |
-| **初始化向导** | `internal/setup/` | 初始 token 生命周期 + 首次初始化流程 | `NewService(Deps)`、`Prepare`（启动时调）/`Initialized`/`Unlock`/`Complete(CompleteInput)`（顺序：**校验凭据 → 建管理员 → insert-only 写库 → 装配**，每步位置都有理由，见其 doc 注释）、`GenerateToken`/`HashToken`/`TokenMatches`/`WriteTokenFile`/`RemoveTokenFile`、`UserStore` 接口、`ErrAlreadyInitialized`/`ErrBadSetupToken` |
+| **初始化向导** | `internal/setup/` | 初始 token 生命周期 + 首次初始化流程 | `NewService(Deps)`、`Prepare`（启动时调）/`Initialized`/`Unlock`/`Complete(CompleteInput)`（顺序：校验凭据 → 单事务插入配置与初始化所有者 → 提交后装配）、`GenerateToken`/`HashToken`/`TokenMatches`/`WriteTokenFile`/`RemoveTokenFile`、`Store.Initialize` 接口与 `Repository`、`ErrAlreadyInitialized`/`ErrBadSetupToken` |
 | **管理端接口** | `internal/adminapi/` | `/api/admin/v1` 的 handler。文件按分组切：`setup.go`/`auth.go`/`authorizers.go`/`platform.go`/`templates.go`/**`tokens.go`**/**`dispatch.go`**/`mp.go`（接口与适配器在 `registry.go`） | `New(Deps)`、`Register`、`FromRegistry`、`SetupService`/`UserStore`/`Pinger`/`Registry`（含 `Ready`/`MPDev`/`PreAuthCode`/`Reconcile`/**两个 `ForceRefresh*`**）/`AuthorizerStore`/`CallbackStore`/`ComponentSecretStore`/`Replayer`/**`EndpointService`**/`MPDevService` 接口、`requireInitialized` 就绪门、`endpointFail` 与 `internal/upstreamerr` 错误分流。**`dispatch.go` 收下推配置四端点**（同理由）。`Registry.Endpoints()` **不收 ctx、不返回错误** —— 下推配置是本地配置，没有「未初始化所以拿不到」这回事。**`tokens.go` 收「令牌」这一个主题**：两个作废端点 + 令牌审计列表（`listTokenAudit`）。两个作废端点共用 `upstreamerr.TokenFail`，拆开挂进 platform.go 与 authorizers.go 会让两个调用方隔着一整个文件各自漂移；审计列表放一起是因为它与那两个端点是同一件事的两面——一个产生流水，一个看流水。**`upstreamerr.TokenFailStatus` 统一映射**：响应走 `upstreamerr.TokenFail`、审计走 `recordForceRefresh`，两处各写一遍必然漂移，而漂移的结果是审计里的 `result_code` 与调用方实际收到的状态码对不上。`Deps` 新增 **`TokenAudit tokenaudit.Recorder`**，`Registry` 接口新增 **`TokenAuditRepo() TokenAuditStore`** |
 | **代小程序开发** | `internal/mpdev/` | 三槽位、commit/提审/撤回/发布/回退/校准、域名、隐私协议、代码模板库；三个代码审核回调处理器 | `NewService(Deps)`、`Slots`/`ListVersions`/`Commit`/`QRCode`/`SubmitAudit`/`WithdrawAudit`/`Release`/`HistoryVersions`/`Revert`/`SyncFromWeixin`/`Domains`/`SetDomains`/`Privacy`/`SetPrivacy`/`Drafts`/`Templates`/`AddTemplate`/`DeleteTemplate`、`NewAuditSuccessHandler`/`NewAuditFailHandler`/`NewAuditDelayHandler`、`WxClient`/`VersionStore`/`ProfileStore`/`ComponentTokenProvider`/`AuthorizerTokenProvider` 接口、`ErrNotMiniProgram`/`ErrNoTrialVersion`/`ErrAuditInProgress`/`ErrNoAuditing`/`ErrNoApprovedVersion`/`ErrMissingAppID`。版本仓储在 `mpversion`，模板可见性仓储在 `visibility.go` |
 | **小程序版本流水** | `internal/mpversion/` | `mp_version` 表读写 | `NewRepository`、`Insert`/`GetByID`/`Latest`/`LatestByStage`/`List`/`Count`/`Update`、`Stage*` 六个常量、`ErrNotFound`。无 handler/service |
@@ -544,7 +544,7 @@ AppId 校验用**解密后**返回的 appid，而非外层未签名信封里的 
 | `system_config` | `internal/systemconfig/repository.go` | 服务商自身配置与初始化标记。**单行表**：`singleton` 列恒为 `'X'` + `uk_system_config_singleton` 钉死。三项密钥为 AES-256-GCM 密文 `base64(nonce‖ct‖tag)`，`component_appid` 明文（不是秘密，对账与日志要用）。`initialized_at` 非 NULL 即已初始化。**刻意不复用 `component_secret`**：那张表存的是每 10 分钟到 2 小时轮换一次的运行时凭据、`updated_at` 当健康信号用，合表会让健康信号失真 |
 | `mp_version` | `internal/mpversion/repository.go` | 小程序版本流水。一行 = 一次 commit 产生的版本尝试，`stage` 随流程推进。**体验版必须本地记账**：微信有 `POST /wxa/commit` 却**没有**把体验版信息查回来的接口。**刻意不加 `(appid,user_version)` 唯一键**——微信允许用同一版本号反复 commit 覆盖体验版。索引用 `created_at` 而非设计稿写的 `id`（Redis INCR 不保证单调）。`committed` + `audit_id≠0` 表示**审核被撤回后退回体验版**，没有第七个 stage |
 | `token_audit` | `internal/tokenaudit/repository.go` | 令牌申请审计流水。**append-only、无唯一键、不参与幂等**，因此「先查后写」那条禁令在这里没有适用场景。**绝不落 token 值本身**——与 `callback_event.payload` 的差异要分清：那张表有意存明文是为了支撑**重放**，审计没有重放需求，存了就是纯增加泄露面。`target_appid` 一列通吃两类令牌（服务商令牌填服务商自身 appid），靠 `token_kind` 区分归属，于是「按账号查」不必 union。**刻意不给 `caller` 建索引**：写多读少的表，每条二级索引都摊在每次 INSERT 上，而 caller 基数极低、选择性差。`Prune` 是唯一的删除入口，分批 `DELETE ... LIMIT` 避免大事务锁表（**全仓第二处允许用 `RowsAffected` 的地方**：DELETE 的已变更行数就是已删行数，不存在「已匹配 vs 已变更」的歧义） |
-| `admin_user` | `internal/adminuser/repository.go` | 管理端运维账号，bcrypt cost 12。`status` 默认正常，改密或变更状态时递增 `session_version`，旧会话随即失效 |
+| `admin_user` | `internal/adminuser/repository.go` | 平台管理员账号。`role` 默认 `admin`，`owner_marker` 的唯一索引约束唯一总管理员。密码用 bcrypt，状态或密码变更递增 `session_version` |
 | `account` | `internal/account/repository.go` | 租户全局账号。手机号唯一，`nickname` 可留空，`tenant_quota` 为 NULL 时使用平台默认值。状态变化时递增 `session_version` |
 | `tenant` | `internal/tenant/repository.go` | 租户、owner 与创建者。自助创建占额度，注销释放额度 |
 | `tenant_member` | `internal/tenant/repository.go` | 账号与租户间的成员关系，记录 owner、admin、user 角色 |
