@@ -270,15 +270,18 @@ token 字段时，直接序列化会静默泄露。同理 `authorizers/:appid` �
 | | METHOD | 路径 | 文件 | 说明 |
 |--|--------|------|------|------|
 | 🌐 | GET | /auth/captcha | `internal/userapi/auth.go` | 图形验证码挑战，按 IP 限频 |
-| 🌐 | POST | /auth/sms-code | `internal/userapi/auth.go` | 消费挑战，发送注册或登录验证码，或统一受理重置验证码。三种验证码互不通用 |
+| 🌐 | POST | /auth/sms-code | `internal/userapi/auth.go` | 消费挑战，发送注册或登录验证码，或统一受理重置验证码。登录、重置验证码绑定当时的账号和会话版本。三种场景互不通用 |
 | 🌐 | POST | /auth/register | `internal/userapi/auth.go` | 使用注册验证码创建账号并登录。密码必填，昵称可选。手机号重复返回 `40916` |
 | 🌐 | POST | /auth/login/sms | `internal/userapi/auth.go` | 短信登录。未注册手机号通过登录验证码后创建无密码账号并登录 |
 | 🌐 | POST | /auth/login/password | `internal/userapi/auth.go` | 已创建且设置了密码的账号可用密码登录，连续输错触发锁定 |
-| 🌐 | POST | /auth/password | `internal/userapi/auth.go` | 验证重置场景短信、更新密码与吊销该账号会话 |
+| 🌐 | POST | /auth/password | `internal/userapi/auth.go` | 验证重置场景短信，条件更新密码并递增会话版本 |
 | 🌐 | GET | /auth/wechat/scan/callback | `internal/userapi/scan.go` | 微信扫码回调，使用一次性 state，重定向到无授权参数的结果页 |
 | 🔒 | POST | /auth/logout | `internal/userapi/auth.go` | 吊销当前会话 |
 | 🔒 | GET | /auth/me | `internal/userapi/auth.go` | 当前账号、可选昵称及密码设置状态 |
 | 🔒 | PUT | /auth/nickname | `internal/userapi/auth.go` | 保存当前账号的 `{nickname}`，最多 40 个字符，空字符串清除 |
+| 🔒 | POST | /auth/phone/sms-code | `internal/userapi/phone.go` | 消费图形验证码。省略 `new_phone` 时给当前手机号发码，指定新号时要求当前会话的旧号验证仍有效 |
+| 🔒 | POST | /auth/phone/verify | `internal/userapi/phone.go` | 消费当前手机号短信验证码，为当前账号和会话保存五分钟换号证明 |
+| 🔒 | PUT | /auth/phone | `internal/userapi/phone.go` | 消费绑定到换号证明的新号验证码并更新手机号。成功后清 Cookie 和旧会话。`40009` 表示需要重新验证旧号，`40916` 表示新号被其他账号使用 |
 | 🔒 | GET | /auth/site-session | `internal/userapi/auth.go` | 用工作台会话返回 `{phone_masked, nickname?}`。仅 `USER_AUTH_PUBLIC_ORIGINS` 配置的官网来源可跨域读取 |
 | 🔒 | GET | /tenants | `internal/userapi/tenants.go` | 当前账号的租户成员关系，含标识和备注 |
 | 🔒 | POST | /tenants | `internal/userapi/tenants.go` | 按额度自助建租户，接收 `{name,identifier?,remark?}`。标识留空随机生成，重复返回 `40917` |
@@ -373,7 +376,7 @@ token 字段时，直接序列化会静默泄露。同理 `authorizers/:appid` �
 | 图形验证码 | `internal/captcha/` | 生成 base64 PNG，校验时原子消费挑战 | `Verifier`、`Challenge`、`NewImage`、`ErrInvalid` |
 | 短信验证码 | `internal/sms/` | 发送限频与额度、按场景保存和消费验证码、按手机号在已启用供应商中轮换 | `Sender`、`ProviderStore`、`NewService`、`Send`/`Verify`、`NewAliyun` |
 | 租户会话 | `internal/usersession/` | Redis 原子续期，按账号和会话版本索引，鉴权核对数据库中的状态、版本和密码绑定。Cookie 为 `wxcp_user_session` | `NewStore`、`Create`/`Resolve`/`Destroy`/`DestroyVersion`、`MatchesCredential`、`SetCookie`/`ClearCookie` |
-| 租户账号 | `internal/account/` | 按手机号管理租户侧全局账号、密码哈希、独立额度和登录记录 | `NewRepository`、`Create`/`GetByID`/`GetByPhone`/`GetOrCreateByPhone`、`UpdatePassword`/`SetStatus`/`SetTenantQuota`/`TouchLogin`/`List`、`ValidPhone`/`MaskPhone` |
+| 租户账号 | `internal/account/` | 按手机号管理租户侧全局账号、密码哈希、独立额度和登录记录。更新凭据时检查账号快照和会话版本 | `NewRepository`、`Create`/`GetByID`/`GetByPhone`/`GetOrCreateByPhone`、`UpdatePassword`/`UpdatePhone`/`SetStatus`/`SetTenantQuota`/`TouchLogin`/`List`、`ValidPhone`/`MaskPhone` |
 | 租户与成员 | `internal/tenant/` | 租户创建与注销、owner 转让、成员管理和角色权限 | `repository.go` 负责创建与查询、`members.go` 提供 `Delete`/`TransferOwner`/`Leave`/`SetMemberRole`/`RemoveMember` |
 | 平台租户与账号 | `internal/adminapi/platform_tenants.go`、`platform_accounts.go` | 平台代建、租户详情、客户账号列表、需审计的手机号查看、状态和额度调整、全局设置 | `registerTenantOperations`、`revealAccountPhone`，平台租户查询用 `tenant.Repository.List` |
 | 平台授权方与模板 | `internal/adminapi/ownership.go`、`templates.go` | 平台认领、强制迁移、全局模板分配和删除清理 | `platformClaim`、`moveOwnership`、`platformTemplateVisibility` |
@@ -548,7 +551,7 @@ AppId 校验用**解密后**返回的 appid，而非外层未签名信封里的 
 | `mp_version` | `internal/mpversion/repository.go` | 小程序版本流水。一行 = 一次 commit 产生的版本尝试，`stage` 随流程推进。**体验版必须本地记账**：微信有 `POST /wxa/commit` 却**没有**把体验版信息查回来的接口。**刻意不加 `(appid,user_version)` 唯一键**——微信允许用同一版本号反复 commit 覆盖体验版。索引用 `created_at` 而非设计稿写的 `id`（Redis INCR 不保证单调）。`committed` + `audit_id≠0` 表示**审核被撤回后退回体验版**，没有第七个 stage |
 | `token_audit` | `internal/tokenaudit/repository.go` | 令牌申请审计流水。**append-only、无唯一键、不参与幂等**，因此「先查后写」那条禁令在这里没有适用场景。**绝不落 token 值本身**——与 `callback_event.payload` 的差异要分清：那张表有意存明文是为了支撑**重放**，审计没有重放需求，存了就是纯增加泄露面。`target_appid` 一列通吃两类令牌（服务商令牌填服务商自身 appid），靠 `token_kind` 区分归属，于是「按账号查」不必 union。**刻意不给 `caller` 建索引**：写多读少的表，每条二级索引都摊在每次 INSERT 上，而 caller 基数极低、选择性差。`Prune` 是唯一的删除入口，分批 `DELETE ... LIMIT` 避免大事务锁表（**全仓第二处允许用 `RowsAffected` 的地方**：DELETE 的已变更行数就是已删行数，不存在「已匹配 vs 已变更」的歧义） |
 | `admin_user` | `internal/adminuser/repository.go` | 平台管理员账号。`role` 默认 `admin`，`owner_marker` 的唯一索引约束唯一所有者。密码用 bcrypt，状态或密码变更递增 `session_version` |
-| `account` | `internal/account/repository.go` | 租户全局账号。手机号唯一，`nickname` 可留空，`tenant_quota` 为 NULL 时使用平台默认值。状态变化时递增 `session_version` |
+| `account` | `internal/account/repository.go` | 租户全局账号。手机号唯一，`nickname` 可留空，`tenant_quota` 为 NULL 时使用平台默认值。状态或登录凭据变化时递增 `session_version` |
 | `tenant` | `internal/tenant/repository.go` | 租户、owner 与创建者。自助创建占额度，注销释放额度。`identifier` 全平台唯一且只在创建时写入，`remark` 可留空 |
 | `tenant_member` | `internal/tenant/repository.go` | 账号与租户间的成员关系，记录 owner、admin、user 角色 |
 | `tenant_role_permission` | `internal/tenant/repository.go` | 每租户一份 admin 和 user 的角色配置，一行一个权限点 |
