@@ -154,13 +154,16 @@ Gitee 是主仓库，GitHub 上的同名仓库是镜像。
    sed -i.bak "s/^CONFIG_ENCRYPTION_KEY=.*/CONFIG_ENCRYPTION_KEY=$(openssl rand -hex 32)/" .env && rm .env.bak
    ```
 
-2. 构建并启动 MySQL、Redis、服务端、管理端、公开站：
+2. 启动 MySQL 和 Redis，手动迁移平台设置，再启动应用。
 
    ```bash
+   docker compose up -d --wait mysql redis
+   docker compose build server
+   docker compose run --rm --no-deps --entrypoint /app/bin/admin-cli server migrate-platform-settings
    docker compose up -d --build
    ```
 
-   首次启动时 MySQL 会自动建表。用 `docker compose ps` 查看状态，`server` 显示 `healthy` 即可继续。
+   首次启动时 MySQL 会自动建表。已有数据卷升级时，在手动迁移前先执行本版 DDL。用 `docker compose ps` 查看状态，`server` 显示 `healthy` 即可继续。[部署文档](docs/deployment.md#平台设置数据迁移)
 
 3. 取初始化用的一次性 token：
 

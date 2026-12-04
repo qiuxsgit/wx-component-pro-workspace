@@ -156,13 +156,16 @@ You need Docker (with the Compose plugin) and `openssl`. Run these commands in t
    sed -i.bak "s/^CONFIG_ENCRYPTION_KEY=.*/CONFIG_ENCRYPTION_KEY=$(openssl rand -hex 32)/" .env && rm .env.bak
    ```
 
-2. Build and start MySQL, Redis, the server, the admin console and the public site:
+2. Start MySQL and Redis, run the platform settings migration manually, then start the apps.
 
    ```bash
+   docker compose up -d --wait mysql redis
+   docker compose build server
+   docker compose run --rm --no-deps --entrypoint /app/bin/admin-cli server migrate-platform-settings
    docker compose up -d --build
    ```
 
-   MySQL creates the tables on first start. Check `docker compose ps` and continue once `server` is `healthy`.
+   MySQL creates the tables on first start. When upgrading an existing volume, apply the release DDL before the manual migration. Check `docker compose ps` and continue once `server` is `healthy`.
 
 3. Read the one-time setup token:
 

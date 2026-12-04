@@ -24,7 +24,8 @@
 |🔒| `/`（index） | `RequireSession` + `AppShell` | 重定向 `/platform/status` | — |
 |🔒| `/platform/status` | 同上 | `features/platform/PlatformStatusPage` | `/platform/status`（30s 轮询）、`/platform/component-token/refresh`（mutation，令牌那格的「强制刷新」） |
 |🔒| `/platform/sms-providers` | 同上 | `features/platform/SmsProvidersPage` | `GET/PUT /platform/sms-providers`，管理启用顺序、凭据和模板。读取仅提供凭据是否已设置。 |
-|🔒| `/platform/public-site` | 同上 | `features/platform/PublicSitePage` | `GET/PUT /platform/public-site`，保存官网展示的微信工作台地址。 |
+|🔒| `/platform/settings` | 同上 | `features/platform/SystemSettingsPage` | `GET /platform/system-settings`、`PATCH /platform/system-settings/:key`，逐项编辑值和备注。 |
+|🔒| `/platform/public-site` | 同上 | `features/platform/PublicSitePage` | `GET/PUT /platform/public-site`、`POST /platform/public-site/upload-token`，修改名称、图标和工作台入口。 |
 |🔒| `/platform/admin-users` | `RequireSession` + 所有者角色 | `features/platform/PlatformAdminUsersPage` | `GET/POST /admin-users`、`PATCH /admin-users/:id`，管理员直接访问显示无权限。 |
 |🔒| `/customers/accounts` | 同上 | `features/customers/CustomerAccountsPage` | `/accounts`、`/accounts/:id`、`/platform/settings`，按手机号前缀查询，管理账号状态和自助建租户额度 |
 |🔒| `/customers/tenants` | 同上 | `features/customers/TenantsPage` | `/tenants`、`/tenants/:tid`，按名称、所有者手机号和状态查询、代建与启停 |
@@ -63,7 +64,7 @@
 | 0 | 传输层失败（服务没起、Nginx 502、非 JSON 响应） | 页面上的 `ErrorBanner`，带重试 |
 
 **40304 为什么要先作废缓存**：setup 状态是 `staleTime: Infinity` 的，而 403 恰恰说明那份缓存
-不成立了（典型场景：运维照恢复流程清空 `system_config` 并重启）。不作废就跳，`/setup` 那道门
+不成立了（典型场景：运维清除 `system_config` 的服务商初始化行并重启）。不作废就跳，`/setup` 那道门
 会拿着旧的 `initialized:true` 把人踢回 `/login`——两页之间来回弹，谁也进不去。
 
 **引导探测（`/setup/status`、`/auth/me`）与登录页必须带 `silentSession: true`**：
@@ -86,8 +87,9 @@
 | 主题 | `src/lib/theme.ts` | 明暗切换，写 `localStorage`；首帧之前由 `index.html` 内联脚本定好 | `useTheme` |
 | 装配 | `src/app/Providers.tsx` | `QueryClient`（`retry:false`、`staleTime` 30s）+ `BrowserRouter` | `Providers` |
 | 客户管理数据 | `src/lib/queries.ts`、`src/lib/types.ts` | 客户账号、租户及默认额度查询与编辑。手机号查看走独立 POST | `useCustomerAccounts`、`usePlatformTenants`、`usePlatformTenant`、`usePlatformSettings`、`requestAccountPhone` |
+| 系统设置与官网品牌 | `src/lib/queries.ts`、`src/lib/api.ts` | 逐项保存后刷新相关查询。品牌读公开配置。GFS 跨域请求使用独立直传处理，文件 ID 按字符串传递 | `useSystemSettings`、`useSaveSystemSetting`、`usePublicSite`、`useUploadPublicSiteIcon`、`apiGetPublicSite`、`uploadToGFS` |
 | 平台管理员 | `src/lib/queries.ts`、`src/lib/types.ts` | 会话的 `AuthIdentity.role` 用于导航与路由；列表、创建、更新 | `AuthIdentity`、`PlatformAdminUser`、`usePlatformAdminUsers`/`useCreatePlatformAdminUser`/`useUpdatePlatformAdminUser` |
-| 外壳 | `src/app/AppShell.tsx` | 左栏账号列表、可折叠的「客户管理」与平台区，底部用户名 / 主题 / 登出 | `AppShell` |
+| 外壳 | `src/app/AppShell.tsx`、`src/app/router.tsx` | 左栏可折叠的「客户管理」「平台设置」。当前图标用于导航品牌标和全局 favicon | `AppShell`、`AppRoutes` |
 
 ## 组件
 
