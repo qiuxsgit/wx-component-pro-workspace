@@ -12,7 +12,8 @@
 | 通知中心 | `src/workspace.tsx`、`src/pages/Spaces.tsx`、`src/ui.tsx` | 顶栏 `NotificationTrigger` 打开 `/notifications` 或 `/tenants/:tid/notifications`。两处共用 `NotificationCenter`，通过 `/invitations` 查询当前账号待办，接受后进入受邀空间。旧 `/invitations` 页面地址跳转到通知中心。 |
 | 角色首页、账号列表 | `src/pages/Accounts.tsx` | `/tenants/:tid/workbench`、`/authorizers`。只有所有者首页读取发出的邀请。 |
 | 电脑与扫码授权 | `src/lib/authorization.ts`、`src/pages/Accounts.tsx`、`src/pages/ScanCode.tsx` | 电脑授权和回跳在新标签页进行，回跳清理一次性参数，成功后通知同工作空间的标签页刷新账号。扫码用独立弹窗，关闭或进入终态时停止查询，成功后刷新列表。 |
-| 账号详情与业务页 | `src/pages/Accounts.tsx`、`src/pages/AccountTools.tsx` | `/tenants/:tid/authorizers/:appid`，子页包括版本、审核、域名隐私、权限集和事件转发。 |
+| 账号详情与业务页 | `src/pages/Accounts.tsx`、`src/pages/AccountTools.tsx`、`src/pages/Dispatch.tsx` | `/tenants/:tid/authorizers/:appid` 展示概览，`/versions`、`/audits`、`/permissions` 和 `/dispatch` 各自展示版本、审核、权限集与事件转发。 |
+| 小程序域名与隐私 | `src/pages/AccountTools.tsx`、`src/pages/MPSettings.tsx` | `/tenants/:tid/authorizers/:appid/domain` 保留旧深链，只读取 `/domain`。`/privacy` 独立展示用户隐私保护指引，只读取 `/privacy`。 |
 | 团队和工作空间设置 | `src/pages/Team.tsx`、`src/pages/WorkspaceSettings.tsx` | `/team`、`/team/invitations`、`/team/roles`、`/settings`。设置页展示只读标识和备注。 |
 | 模板和操作日志 | `src/pages/Records.tsx` | `/templates`、`/oplog`，日志入口按有效权限显示。 |
 | API 客户端 | `src/lib/api.ts`、`src/lib/useRequest.ts` | 同源 Cookie，读取业务信封及二进制二维码。路径变化取消前一次读取，业务子码 `40101` 触发会话恢复提示。 |
