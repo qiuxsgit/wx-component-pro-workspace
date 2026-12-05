@@ -7,7 +7,7 @@
 
 > **当前阶段：计划 B + C 完成，外加「事件下推」页**（2026-08-17）**与「令牌流水」页**（2026-09-12，
 > 平台区第六页，见 [`../superpowers/specs/2026-09-12-token-audit-design.md`](../superpowers/specs/2026-09-12-token-audit-design.md)）。设计 §6 的信息架构已全部落地：
-> 平台区**六页**、账号区小程序五页 / 公众号两页，**外加不按账号类型分的「事件下推」一页**。
+> 平台区**六页**、账号区小程序六页 / 公众号两页，**外加不按账号类型分的「事件下推」一页**。
 > 公众号少的那三页**不是没做**，是本服务不做代公众号运营 —— 不给不存在的能力画壳子。
 > 设计文档：[`../superpowers/specs/2026-08-15-admin-console-design.md`](../superpowers/specs/2026-08-15-admin-console-design.md)
 > 实施计划：[计划 B](../superpowers/plans/2026-08-16-admin-plan-b-frontend-console.md) ·
@@ -38,15 +38,17 @@
 |🔒| `/accounts/:appid` | 同上 + `AccountLayout` | `features/account/AccountOverviewPage` | `/authorizers/:appid`、`/authorizers/:appid/token/refresh`（mutation，「令牌」卡片的强制刷新） |
 |🔒| `/accounts/:appid/versions` | 同上 | `features/account/AccountVersionsPage` | `/slots`、`/versions`、`/qrcode`、`/commit`、`/audit`、`/release`、`/revert`、`/sync` |
 |🔒| `/accounts/:appid/audits` | 同上 | `features/account/AccountAuditsPage` | `/audits` |
-|🔒| `/accounts/:appid/settings` | 同上 | `features/account/AccountSettingsPage` | `/domain`、`/privacy` |
+|🔒| `/accounts/:appid/domain` | 同上 | `features/account/AccountSettingsPage` → `DomainEditor` | `/domain`，微信已保存和生效列表、编辑弹窗 |
+|🔒| `/accounts/:appid/privacy` | 同上 | `features/account/AccountSettingsPage` → `PrivacyEditor` | `/privacy`，开发版指引、官方信息类型和自定义条目。`useMPUploadPrivacyFile` 以 multipart 上传补充文件到 `/privacy/file` |
+|🔒| `/accounts/:appid/settings` | 同上 | 跳转到 `/accounts/:appid/domain` | — |
 |🔒| `/accounts/:appid/funcinfo` | 同上 | `features/account/AccountFuncInfoPage` | `/authorizers/:appid/funcinfo` |
 |🔒| `/accounts/:appid/dispatch` | 同上 | `features/account/AccountDispatchPage` | `/authorizers/:appid/endpoint`（GET/PUT/DELETE）、`.../endpoint/secret`（POST）。**这四个都是 mutation 或单条 query，重置密钥刻意不做成 query** |
 |🔒| 其它 | 同上 | 404 空态 | — |
 
 **账号区页签按类型分**（`AccountLayout`）：`account_type === 2`（小程序）才渲染
-版本与发布 / 审核记录 / 域名与隐私三页。
+版本与发布、审核记录、域名和隐私四页。
 
-**[重要] 「事件下推」是唯一不按类型分的页签**：上面那三页是小程序专属，而下推对公众号与小程序
+**[重要] 「事件下推」是唯一不按类型分的页签**：上面四页是小程序专属，而下推对公众号与小程序
 都适用 —— 公众号私信正是主要场景。所以公众号账号区现在是「概览 / 权限集 / 事件下推」三页。
 
 `src/app/gates.tsx` 是这三道门的实现。**顺序不能反：先问初始化，再问会话**——
@@ -96,7 +98,7 @@
 
 | 组件 | 文件 | 说明 |
 |------|------|------|
-| 代小程序各页组件 | `src/features/account/` | `VersionTable`（版本与发布、审核记录共用）· `QRCodeCard`（体验版二维码，图片由微信返回；白色衬底走 `QRFrame`）· `CommitDialog`（表单主体是私有 `CommitForm`，**挂在 `DialogContent` 里随关闭卸载**来重置 —— state 提到外层会把上次填的内容、甚至上一个账号的值留到下一次；选中模板即带出它的版本号与说明；`ext_json` 的 `extAppid` 在提交时按当前 appid 注入，**不让人手填**，它是微信必填项且只可能是本账号）· `AuditDialog`（同样拆出挂在 `DialogContent` 里的私有 `AuditForm` 随关闭卸载 —— 版本说明默认带出**当时那个体验版**的 `user_desc`，state 提到外层的话，撤回重传之后带出的还是上一版的说明）· `RevertDialog` · `DomainEditor` · `PrivacyEditor` · **`EndpointEditor`**（事件下推：接收地址 + 签名密钥 + 删除三块。明文密钥**内联展开在卡片里**配复制按钮与「关闭后无法再次查看」，不用 toast —— 那条规则的底层理由是「重要信息不能自己跑掉」，而这个还要留时间给人复制。`http://` 挂橙色提示但**不阻止保存**，下游大概率在内网）。三个 Editor 的表单初值都用 **key 重挂**而非 `useEffect` 同步，避免后台刷新冲掉改到一半的内容 |
+| 代小程序各页组件 | `src/features/account/` | `VersionTable`（版本与发布、审核记录共用）· `QRCodeCard`（体验版二维码，图片由微信返回；白色衬底走 `QRFrame`）· `CommitDialog`（表单主体是私有 `CommitForm`，**挂在 `DialogContent` 里随关闭卸载**来重置 —— state 提到外层会把上次填的内容、甚至上一个账号的值留到下一次；选中模板即带出它的版本号与说明；`ext_json` 的 `extAppid` 在提交时按当前 appid 注入，**不让人手填**，它是微信必填项且只可能是本账号）· `AuditDialog`（同样拆出挂在 `DialogContent` 里的私有 `AuditForm` 随关闭卸载 —— 版本说明默认带出**当时那个体验版**的 `user_desc`，state 提到外层的话，撤回重传之后带出的还是上一版的说明）· `RevertDialog` · `DomainEditor` · `PrivacyEditor` · **`EndpointEditor`**（事件下推：接收地址 + 签名密钥 + 删除三块。明文密钥**内联展开在卡片里**配复制按钮与「关闭后无法再次查看」，不用 toast —— 那条规则的底层理由是「重要信息不能自己跑掉」，而这个还要留时间给人复制。`http://` 挂橙色提示但**不阻止保存**，下游大概率在内网）。域名和隐私在弹窗打开时初始化草稿，事件下推用 **key 重挂**初始化表单 |
 | `QRFrame` | `src/components/QRFrame.tsx` | 二维码的白色衬底（`rounded-[4px]` + `p-[3px]`，设计 §7 的深色补偿）。深色底上直接贴二维码会掉识别率，**这块白是功能性的**，刻意写死不走令牌。两处用：体验版二维码（微信返图）、移动端授权二维码（`qrcode.react` 本地出 SVG，`marginSize={4}` 补足规范要求的静区——该库默认是 0） |
 | `AccountRail` | `src/components/AccountRail.tsx` | 左栏账号列表。**刻意无搜索、无分页、无虚拟滚动**——只服务自己的 3 个账号 |
 | `StatusDot` / `StatusPill` | 同名文件 | 四种状态色的圆点与徽章。圆点让状态在色觉障碍下有第二重编码 |

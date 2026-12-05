@@ -13,7 +13,7 @@
 | 角色首页、账号列表 | `src/pages/Accounts.tsx` | `/tenants/:tid/workbench`、`/authorizers`。只有所有者首页读取发出的邀请。 |
 | 电脑与扫码授权 | `src/lib/authorization.ts`、`src/pages/Accounts.tsx`、`src/pages/ScanCode.tsx` | 电脑授权和回跳在新标签页进行，回跳清理一次性参数，成功后通知同工作空间的标签页刷新账号。扫码用独立弹窗，关闭或进入终态时停止查询，成功后刷新列表。 |
 | 账号详情与业务页 | `src/pages/Accounts.tsx`、`src/pages/AccountTools.tsx`、`src/pages/Dispatch.tsx` | `/tenants/:tid/authorizers/:appid` 展示概览，`/versions`、`/audits`、`/permissions` 和 `/dispatch` 各自展示版本、审核、权限集与事件转发。 |
-| 小程序域名与隐私 | `src/pages/AccountTools.tsx`、`src/pages/MPSettings.tsx` | `/tenants/:tid/authorizers/:appid/domain` 保留旧深链，只读取 `/domain`。`/privacy` 独立展示用户隐私保护指引，只读取 `/privacy`。 |
+| 小程序设置旧地址 | `src/pages/Accounts.tsx`、`src/pages/MPSettings.tsx` | 旧 `/domain` 和 `/privacy` 深链显示账号概览和服务商维护提示。 |
 | 团队和工作空间设置 | `src/pages/Team.tsx`、`src/pages/WorkspaceSettings.tsx` | `/team`、`/team/invitations`、`/team/roles`、`/settings`。设置页展示只读标识和备注。 |
 | 模板和操作日志 | `src/pages/Records.tsx` | `/templates`、`/oplog`，日志入口按有效权限显示。 |
 | API 客户端 | `src/lib/api.ts`、`src/lib/useRequest.ts` | 同源 Cookie，读取业务信封及二进制二维码。路径变化取消前一次读取，业务子码 `40101` 触发会话恢复提示。 |

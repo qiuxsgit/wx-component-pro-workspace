@@ -194,7 +194,7 @@
 | 1.4.13 | 版本回退 / 查历史版本 | `GET /wxa/revertcoderelease` | ✅ 已完成 |
 | 1.4.14 | 获取用户手机号 | `POST /wxa/business/getuserphonenumber` | ✅ 已完成 |
 | 1.4.15 | 获取用户加密密钥 | `POST /wxa/business/getuserencryptkey` | ✅ 已完成 |
-| 1.4.16 | 设置 / 获取隐私协议 | `POST /cgi-bin/component/setprivacysetting`<br>`POST /cgi-bin/component/getprivacysetting` | ✅ 已完成 |
+| 1.4.16 | 设置 / 获取隐私协议、上传补充文件 | `POST /cgi-bin/component/setprivacysetting`<br>`POST /cgi-bin/component/getprivacysetting`<br>`POST /cgi-bin/component/uploadprivacyextfile` | ✅ 已完成 |
 | 1.4.17 | 修改服务器域名 | `POST /wxa/modify_domain` | ✅ 已完成 |
 | 1.4.18 | 获取生效的服务器域名 | `POST /wxa/get_effective_domain` | ✅ 已完成 |
 
