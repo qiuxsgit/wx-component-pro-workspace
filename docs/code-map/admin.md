@@ -33,7 +33,7 @@
 |🔒| `/platform/callback-events` | 同上 | `features/platform/CallbackEventsPage` | `/platform/callback-events`（+ 详情、重放） |
 |🔒| `/platform/token-audit` | 同上 | `features/platform/TokenAuditPage` | `/token-audit`（谁在什么时候申请了哪个账号的 access_token） |
 |🔒| `/platform/authorize` | 同上 | `features/platform/AuthorizePage` | `/platform/auth-url`（mutation，每次换新预授权码）。**结果卡片按响应里的 `kind` 分叉**：mobile 只给二维码（`QRFrame` + `qrcode.react`），刻意**不显示链接原文**、不给「在新窗口打开」——那条链接只能在微信内打开；pc 才有链接原文、Referer 告警与打开按钮。分叉读响应的 `kind` 而非表单当前值，生成完再动下拉框不会让已出的卡片变形 |
-|🔒| `/platform/templates` | 同上 | `features/platform/TemplatesPage` | `/platform/drafts`、`/platform/templates` |
+|🔒| `/platform/templates` | 同上 | `features/platform/TemplatesPage` | 模板库与草稿箱页签。`/platform/drafts`、`/platform/templates?template_type=0/1`、`PUT /platform/templates/:id/visibility`，租户选择复用 `/tenants` |
 |🔒| `/platform/reconcile` | 同上 | `features/platform/ReconcilePage` | `/platform/reconcile`（mutation：要打微信翻页，且**会写库**——顺带把账号信息补成最新，故 `onSettled` 作废 `qk.authorizers`） |
 |🔒| `/accounts/:appid` | 同上 + `AccountLayout` | `features/account/AccountOverviewPage` | `/authorizers/:appid`、`/authorizers/:appid/token/refresh`（mutation，「令牌」卡片的强制刷新） |
 |🔒| `/accounts/:appid/versions` | 同上 | `features/account/AccountVersionsPage` | `/slots`、`/versions`、`/qrcode`、`/commit`、`/audit`、`/release`、`/revert`、`/sync` |
@@ -87,6 +87,7 @@
 | 主题 | `src/lib/theme.ts` | 明暗切换，写 `localStorage`；首帧之前由 `index.html` 内联脚本定好 | `useTheme` |
 | 装配 | `src/app/Providers.tsx` | `QueryClient`（`retry:false`、`staleTime` 30s）+ `BrowserRouter` | `Providers` |
 | 客户管理数据 | `src/lib/queries.ts`、`src/lib/types.ts` | 客户账号、租户及默认额度查询与编辑。手机号查看走独立 POST | `useCustomerAccounts`、`usePlatformTenants`、`usePlatformTenant`、`usePlatformSettings`、`requestAccountPhone` |
+| 模板可见范围 | `src/lib/queries.ts`、`src/lib/types.ts` | `CodeTemplate.visibility` 为 `1` 通用或 `2` 专用，`tenant_ids` 是字符串数组。模板库按普通、标准分别读取，账号区上传对话框仍用无参数查询。模板更新作废共享缓存前缀 | `TemplateVisibility`、`useCodeTemplates(templateType?)`、`useUpdateTemplateVisibility`、`qk.templates` |
 | 系统设置与官网品牌 | `src/lib/queries.ts`、`src/lib/api.ts` | 逐项保存后刷新相关查询。品牌读公开配置。GFS 跨域请求使用独立直传处理，文件 ID 按字符串传递 | `useSystemSettings`、`useSaveSystemSetting`、`usePublicSite`、`useUploadPublicSiteIcon`、`apiGetPublicSite`、`uploadToGFS` |
 | 平台管理员 | `src/lib/queries.ts`、`src/lib/types.ts` | 会话的 `AuthIdentity.role` 用于导航与路由；列表、创建、更新 | `AuthIdentity`、`PlatformAdminUser`、`usePlatformAdminUsers`/`useCreatePlatformAdminUser`/`useUpdatePlatformAdminUser` |
 | 外壳 | `src/app/AppShell.tsx`、`src/app/router.tsx` | 左栏可折叠的「客户管理」「平台设置」。当前图标用于导航品牌标和全局 favicon | `AppShell`、`AppRoutes` |
@@ -99,6 +100,7 @@
 | `QRFrame` | `src/components/QRFrame.tsx` | 二维码的白色衬底（`rounded-[4px]` + `p-[3px]`，设计 §7 的深色补偿）。深色底上直接贴二维码会掉识别率，**这块白是功能性的**，刻意写死不走令牌。两处用：体验版二维码（微信返图）、移动端授权二维码（`qrcode.react` 本地出 SVG，`marginSize={4}` 补足规范要求的静区——该库默认是 0） |
 | `AccountRail` | `src/components/AccountRail.tsx` | 左栏账号列表。**刻意无搜索、无分页、无虚拟滚动**——只服务自己的 3 个账号 |
 | `StatusDot` / `StatusPill` | 同名文件 | 四种状态色的圆点与徽章。圆点让状态在色觉障碍下有第二重编码 |
+| 模板库对话框 | `src/features/platform/TemplateVisibilityDialog.tsx`、`TemplateDraftDialog.tsx`、`DeleteTemplateDialog.tsx` | 分配面板保存完整范围，跨租户搜索和分页保留勾选。加入前选择微信类型。删除失败后通过目标类型的新列表判断是否允许再次提交 |
 | `ErrorBanner` | `src/components/ErrorBanner.tsx` | 页面级失败条，带 `requestId` 与重试。**失败不用 toast**（设计 §12） |
 | `PhoneDisplay` / `PhoneDisplayScope` | `src/features/customers/PhoneDisplay.tsx` | 默认展示脱敏号码，点击才调用 `POST /accounts/:id/phone`。完整号码仅留在当前显示范围内 |
 | `InlineConfirm` | `src/components/InlineConfirm.tsx` | 就地二次确认 + **常驻**结果文案（同上条铁律：失败原因不许自己消失）。收 `{isPending,isSuccess,isError,error}` 结构类型而非 `UseMutationResult`，调用方入参类型与它无关。用在两处强制刷新令牌的按钮上 |
