@@ -223,10 +223,12 @@ curl -s -H 'X-Caller: order-service' \
 
 微信推到「消息与事件接收 URL」（`/wx/isv/app/$APPID$/callback`）的授权方消息与事件，本服务验签、解密、去重、落流水之后：
 
-- 代码审核结果 `weapp_audit_success`、`weapp_audit_fail`、`weapp_audit_delay` 由本服务自己处理，**不转发**。
+- 代码审核结果 `weapp_audit_success`、`weapp_audit_fail`、`weapp_audit_delay`：本服务先更新自己的版本记录，再**同步转发**。本地处理和转发任一步失败，流水都记为「失败」并让微信重推，重推时两步都会再执行一次，下游可能收到重复报文。
 - 其余一切（用户发来的消息、关注与取消关注、模板消息发送结果等）**同步转发**给该授权方配置的接收地址。
 
 服务商全局事件（ticket、授权、更新授权、取消授权）只由本服务消费，不转发。
+
+另外，本服务在代小程序**提交审核**、**撤回审核**调用微信成功后各推一条自定义事件（微信在这两个动作上不发事件），见 5.8。
 
 ### 5.2 配置接收地址
 
@@ -263,7 +265,7 @@ X-Wxc-Signature: <64 位十六进制>
 |--------|------|
 | `X-Wxc-Appid` | 授权方 appid |
 | `X-Wxc-Event-Id` | 本服务回调流水的 ID（字符串）。重推与重放时不变 |
-| `X-Wxc-Idempotency-Key` | 去重键，请当作不透明字符串使用，最长 128 字符。目前的形式：有 `MsgId` 的报文是 `msg:<MsgId>`，没有 `MsgId` 的事件是 `wevt:<Event>:<ToUserName>:<FromUserName>:<CreateTime>`，超长时是 `evth:<sha256>` |
+| `X-Wxc-Idempotency-Key` | 去重键，请当作不透明字符串使用，最长 128 字符。目前的形式：有 `MsgId` 的报文是 `msg:<MsgId>`，没有 `MsgId` 的事件是 `wevt:<Event>:<ToUserName>:<FromUserName>:<CreateTime>`，带 `AuditId` 的自定义事件在末尾再加 `:<AuditId>`，超长时是 `evth:<sha256>` |
 | `X-Wxc-Msg-Type` | 报文的 `MsgType`，不解析 XML 也能路由 |
 | `X-Wxc-Event` | 报文的 `Event`，只在 `MsgType` 为 `event` 时出现 |
 | `X-Wxc-Delivery` | `initial` 首次投递；`retry` 微信重推后再次投递；`replay` 管理员在管理端重放 |
@@ -369,6 +371,30 @@ def verify_wxc(secret: str, headers, body: bytes) -> bool:
 - 重放时 `X-Wxc-Delivery` 为 `replay`。重放时微信早已不再等待，所以**下游返回的被动回复会被丢弃**；需要回复用户的，下游据此改用客服消息接口。
 
 所以**下游必须按 `X-Wxc-Idempotency-Key` 去重**。最典型的重复投递是：下游已经处理完，但响应超过了超时时间，本服务判为失败，微信随后重推。
+
+### 5.8 提交审核与撤回审核事件
+
+微信在提交审核、撤回审核时都不发事件。管理员在本服务管理端为小程序提审、撤回，调用微信成功后，向该授权方的接收地址推一条与微信事件同形状的报文：
+
+```xml
+<xml><ToUserName><![CDATA[gh_0123456789ab]]></ToUserName><CreateTime>1796519174</CreateTime><MsgType><![CDATA[event]]></MsgType><Event><![CDATA[wxc_audit_submit]]></Event><AuditId>123456789</AuditId></xml>
+```
+
+| 字段 | 说明 |
+|------|------|
+| `ToUserName` | 小程序原始 ID。本服务没有该账号信息时为空，可改用 `X-Wxc-Appid` 识别 |
+| `CreateTime` | 调用微信成功时的 Unix 秒 |
+| `MsgType` | 固定 `event` |
+| `Event` | `wxc_audit_submit` 提交审核；`wxc_audit_withdraw` 撤回审核 |
+| `AuditId` | 微信审核单号。撤回事件带被撤回的那一单 |
+
+报文不带 `FromUserName`。请求头、签名和响应判定与 5.3 至 5.5 相同，`X-Wxc-Msg-Type` 为 `event`，`X-Wxc-Event` 为事件名。
+
+这两条不是微信推送，**没有微信重推**：
+
+- 投递失败不影响提审、撤回本身的结果。流水记为「失败」，修好下游后在「平台 → 回调流水」里重放。
+- 下游返回的被动回复会被丢弃。
+- 推送只覆盖经本服务发起的提审和撤回。在微信开发者工具或小程序后台直接操作时，本服务不知道，不会推送。
 
 ## 6. 授权一个新商户
 
