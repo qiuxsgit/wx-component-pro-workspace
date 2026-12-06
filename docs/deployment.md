@@ -92,6 +92,18 @@ mysql -h "$DB_HOST" -u "$DB_USER" -p "$DB_NAME" < sqls/develop/develop.sql
 
 微信工作台独立托管。参照工作台的 `docker/nginx.conf.template` 同源反代 `/api/v1/` 并配置 SPA 回落。`USER_AUTH_REDIRECT_HOSTS` 填允许的工作台主机，第一项用于生成微信扫码回调。电脑授权回跳 `/tenants/:tid/authorizers/return` 和扫码回调 `/api/v1/auth/wechat/scan/callback` 的反代访问日志须省略查询字符串。生产切换微信授权发起域名前先确认管理端及 `/inner/auth-url` 的在用调用方已适配。
 
+代注册回跳 `/tenants/:tid/mini-program-registration/:attempt_id` 由工作台以 HTTPS 提供，工作台主机须在 `USER_AUTH_REDIRECT_HOSTS` 中。工作台 Nginx 对此路径关闭访问日志并发送 `Referrer-Policy: no-referrer`。前置网关也应省略该回跳的查询串和 Referer，确认接口的读取超时设为 75 秒或更长。
+
+碰到注册结果待确认时，请先由公众号管理员在微信公众平台的「小程序管理」核对是否已创建。平台可按尝试编号查询只读摘要。需要按来源核对时，使用 `source_appid` 和发起时间筛选。
+
+```sql
+SELECT id, tenant_id, source_appid, status, registration_appid, recovery, request_id, created_at
+FROM mp_registration_attempt
+WHERE id = :attempt_id;
+```
+
+缺少小程序授权凭据时，由小程序管理员回到原工作空间授权该已有账号。已有凭据而归属未完成时，平台在管理端核对后处理归属。
+
 官网与工作台共用会话时，使用同一主域下的 HTTPS 子域，例如 `www.example.com` 和 `console.example.com`。在管理端「平台 → 官网设置」填 `https://console.example.com`。官网在同源 `/api/public/v1/site` 读取该地址；留空时隐藏工作台和登录入口。服务端配置 `USER_AUTH_PUBLIC_ORIGINS=https://www.example.com`。多个官网访问地址以逗号分隔，每项填浏览器使用的完整来源，包含协议和必要的端口。官网通过工作台的 `/api/v1/auth/site-session` 读取脱敏登录状态。工作区 Compose 可在管理端填 `http://localhost:8083`，官网从 `http://localhost:8082` 访问。
 
 ### 3.2 每台机专属的值：`.env.host`
