@@ -86,7 +86,7 @@
 | 权限集对照 | `src/lib/funcids.ts` | `func_id` → 中文名。**对照参考不是权威**，未收录返回 `null`，界面显示 `—`，不猜 | `funcIdName` |
 | 格式化 | `src/lib/format.ts` | 时间展示统一在这里定 | `formatTime`、`formatRelative`、`formatTimeWithRelative`、`isExpired`、**`formatUnixTime`**（秒级 unix 时间戳 → 展示格式；0 与负值当「没有这个时刻」回破折号 —— 微信对没填的时间字段就是回 0） |
 | 类名合并 | `src/lib/utils.ts` | shadcn 原语层的 `clsx` + `tailwind-merge` | `cn` |
-| 主题 | `src/lib/theme.ts` | 明暗切换，写 `localStorage`；首帧之前由 `index.html` 内联脚本定好 | `useTheme` |
+| 主题 | `src/lib/theme.ts`、`src/app/router.tsx`、`src/app/AppShell.tsx` | `index.html` 首帧读取 `localStorage`；`AppRoutes` 持有主题偏好并监听系统外观，`AppShell` 左栏底部提供亮色、跟随系统、暗色三档 | `useTheme` |
 | 装配 | `src/app/Providers.tsx` | `QueryClient`（`retry:false`、`staleTime` 30s）+ `BrowserRouter` | `Providers` |
 | 客户管理数据 | `src/lib/queries.ts`、`src/lib/types.ts` | 客户账号、租户及默认额度查询与编辑。手机号查看走独立 POST | `useCustomerAccounts`、`usePlatformTenants`、`usePlatformTenant`、`usePlatformSettings`、`requestAccountPhone` |
 | 模板可见范围 | `src/lib/queries.ts`、`src/lib/types.ts` | `CodeTemplate.visibility` 为 `1` 通用或 `2` 专用，`tenant_ids` 是字符串数组。模板库按普通、标准分别读取，账号区上传对话框仍用无参数查询。模板更新作废共享缓存前缀 | `TemplateVisibility`、`useCodeTemplates(templateType?)`、`useUpdateTemplateVisibility`、`qk.templates` |
