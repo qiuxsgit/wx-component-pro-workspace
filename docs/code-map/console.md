@@ -14,6 +14,9 @@
 | 电脑与扫码授权 | `src/lib/authorization.ts`、`src/pages/Accounts.tsx`、`src/pages/ScanCode.tsx` | 添加弹窗按三种账号类型分别提供电脑授权和微信扫码。电脑回跳 `/tenants/:tid/authorizers/return` 清理一次性参数，扫码关闭或进入终态时停止查询。成功时可打开结果账号详情，并刷新同空间各标签页的侧栏、对应账号详情和已打开的权限集。 |
 | 复用公众号主体注册小程序 | `src/workspace.tsx`、`src/pages/MiniProgramRegistration.tsx`、`src/lib/miniProgramRegistration.ts` | 侧栏和添加微信账号弹窗打开 `/tenants/:tid/mini-program-registration`。上方是四步注册流程，下方分页显示本人在同一空间发起的记录。`/mini-program-registration/:attemptId` 在同页打开单笔进度，兼容微信回跳并在启动时清除一次性参数。`/tenants/:tid/mini-program-registrations` 提供列表、发起、确认和取消。成功后刷新账号导航。 |
 | 账号详情与业务页 | `src/pages/Accounts.tsx`、`src/pages/AccountTools.tsx`、`src/pages/Dispatch.tsx` | `/tenants/:tid/authorizers/:appid` 展示概览，`/versions`、`/audits`、`/permissions` 和 `/dispatch` 各自展示版本、审核、权限集与事件转发。 |
+| 公众号内容管理 | `src/pages/officialContent/ContentPage.tsx`、`Materials.tsx`、`Drafts.tsx`、`Publications.tsx`、`ArticleDetail.tsx` | `/tenants/:tid/authorizers/:appid/content` 在顶栏显示选中账号，`?view=materials\|drafts\|records` 切换二级导航。历史图文、草稿和发布详情共用逐篇预览。 |
+| 公众号草稿编辑 | `src/pages/officialContent/DraftEditor.tsx`、`RichText.tsx`、`CoverPicker.tsx`、`CoverCrop.tsx` | `/tenants/:tid/authorizers/:appid/content/editor?media_id=…` 新标签页打开，经原工作空间门禁。四栏包含本组文章、发布设置、Tiptap 正文和实时预览。封面裁剪后保存为永久素材。 |
+| 公众号内容请求 | `src/lib/officialContent.ts`、`src/lib/api.ts`、`docker/nginx.conf.template` | 同源内容 API 与 FormData 上传，`BroadcastChannel` 按工作空间、公众号刷新列表。永久素材上传代理限制 12 MB，正文图片与草稿请求限制 2 MB。 |
 | 提交小程序代码 | `src/pages/AccountTools.tsx` → `VersionAction`、`src/pages/MPForms.tsx` → `ActionModal` | `GET /tenants/:tid/templates` 读取工作空间可用模板，`POST /tenants/:tid/authorizers/:appid/commit` 上传体验版。提交弹窗显示目标 AppID、常驻扩展配置和当前体验版覆盖提示。 |
 | 小程序设置旧地址 | `src/pages/Accounts.tsx`、`src/pages/MPSettings.tsx` | 旧 `/domain` 和 `/privacy` 深链显示账号概览和服务商维护提示。 |
 | 团队和工作空间设置 | `src/pages/Team.tsx`、`src/pages/WorkspaceSettings.tsx` | `/team`、`/team/invitations`、`/team/roles`、`/settings`。设置页展示只读标识和备注。 |

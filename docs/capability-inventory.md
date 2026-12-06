@@ -200,17 +200,18 @@
 | 1.4.17 | 修改服务器域名 | `POST /wxa/modify_domain` | ✅ 已完成 |
 | 1.4.18 | 获取生效的服务器域名 | `POST /wxa/get_effective_domain` | ✅ 已完成 |
 
-### 1.5 代公众号与服务号运营（计划）
+### 1.5 代公众号与服务号运营
 
-以下是计划中的基础运营接口，当前拆项和优先级见[服务端功能清单](../wx-component-pro-server/FEATURES.md)。自动回复规则、关键词匹配和文章模板由下游业务服务负责。
+内容管理由微信工作台提供。其余基础运营接口的拆项和优先级见[服务端功能清单](../wx-component-pro-server/FEATURES.md)。自动回复规则、关键词匹配和文章模板由下游业务服务负责。
 
 | # | 能力 | 微信接口 | 状态 |
 |---|---|---|---|
 | 1.5.1 | 自定义菜单创建 / 查询 / 删除 | `/cgi-bin/menu/create` · `/cgi-bin/menu/get` · `/cgi-bin/menu/delete` | 计划 |
 | 1.5.2 | 用户列表 / 用户信息 / 批量查询 | `/cgi-bin/user/get` · `/cgi-bin/user/info` · `/cgi-bin/user/info/batchget` | 计划 |
-| 1.5.3 | 素材管理（图片上传、图文素材、批量拉取） | `/cgi-bin/media/uploadimg` · `/cgi-bin/material/add_material` · `/cgi-bin/material/batchget_material` | 计划 |
-| 1.5.4 | 草稿箱（新增 / 更新 / 删除 / 批量拉取） | `/cgi-bin/draft/add` · `/update` · `/delete` · `/batchget` | 计划 |
+| 1.5.3 | 永久图片、视频、语音和历史图文，正文图片上传 | `POST /cgi-bin/media/uploadimg` · `POST /cgi-bin/material/{add_material,batchget_material,get_material,del_material}` | 服务端、工作台已实现，真实微信联调待完成 |
+| 1.5.4 | 多篇草稿组、独立编辑和实时预览 | `POST /cgi-bin/draft/{add,update,delete,batchget,get}` | 服务端、工作台已实现，真实微信联调待完成 |
 | 1.5.5 | 模板消息（模板列表、发送） | `/cgi-bin/template/get_all_private_template` · `/cgi-bin/message/template/send` | 计划 |
+| 1.5.6 | 公开发布图文与发布记录 | `POST /cgi-bin/freepublish/{submit,get,batchget,getarticle}` · `PUBLISHJOBFINISH` | 服务端、工作台已实现，真实微信联调待完成 |
 
 **几个微信接口的坑，实现时注意**：
 

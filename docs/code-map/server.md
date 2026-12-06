@@ -56,7 +56,7 @@
 | | METHOD | 路径 | Handler | 说明 |
 |--|--------|------|---------|------|
 |📡| POST | /wx/isv/callback | `callback.NewGinHandler(Registry.Pipeline, SourceComponent, log)` | 服务商全局：ticket 推送、授权事件 |
-|📡| POST | /wx/isv/app/:appid/callback | `callback.NewGinHandler(Registry.Pipeline, SourceAuthorizer, log)` | 授权方消息与事件。**代码审核结果**（`weapp_audit_success`/`fail`/`delay`）走这里，本地处理后**也转发**下游；其余业务消息落到**兜底槽位**转发给该授权方配置的下游（`internal/dispatch`）|
+|📡| POST | /wx/isv/app/:appid/callback | `callback.NewGinHandler(Registry.Pipeline, SourceAuthorizer, log)` | 授权方消息与事件。**代码审核结果**（`weapp_audit_success`/`fail`/`delay`）和**公众号发布结果**（`PUBLISHJOBFINISH`）在此处理，之后也转发下游；其余业务消息落到**兜底槽位**转发给该授权方配置的下游（`internal/dispatch`）|
 
 **首参是「取管线的函数」而非管线本身**：路由无条件注册，管线在**请求时**才解析——
 进程可能在未初始化状态下就已经监听端口了，那时管线还不存在。
@@ -332,6 +332,24 @@ token 字段时，直接序列化会静默泄露。同理 `authorizers/:appid` �
 | POST | /token/refresh | `token.refresh` |
 | DELETE | /ownership | `authorizer.unbind`，解除系统内归属并清理成员分配、下推配置 |
 
+### 公众号内容管理（`/api/v1/tenants/:tid/authorizers/:appid/content`）
+
+`internal/userapi/official_content.go` 的 `registerOfficialContent` 沿用授权方归属与成员分配检查。写接口要求同源工作台请求头 `X-Workspace-Request: 1`，并审计。账号需要对应的微信权限集。存量空间可由所有者给角色授予新增权限。
+
+| METHOD | 路径 | 权限与说明 |
+|---|---|---|
+| GET | /capabilities | 已通过账号范围检查的成员，读取素材、草稿和发布权限 |
+| GET | /materials、/materials/detail、/materials/file | 读取永久素材及历史图文分组。文件同源读取，支持 Range |
+| POST | /materials、/article-images | `oa.content.manage`，分别上传永久素材与正文图片 |
+| DELETE | /materials | `oa.content.manage`，图片、视频、语音支持删除 |
+| GET | /drafts、/drafts/detail | 分组读取，其中详情返回组版本及各篇版本 |
+| POST / PATCH / DELETE | /drafts | `oa.content.manage`，新建或另存整组、按篇更新、删除整组 |
+| POST | /publish-jobs | `oa.publish`，按草稿版本提交发布 |
+| GET | /publish-jobs、/publish-jobs/:job_id | 查看本空间任务和提交快照 |
+| POST | /publish-jobs/:job_id/refresh | 已通过账号范围检查的成员，主动查询微信任务 |
+| POST | /publish-jobs/:job_id/resolve、/publish-block/resolve | `oa.publish`，人工核对后解除待核对任务的草稿限制 |
+| GET | /published、/published/detail | 按微信 `article_id` 分组读取已公开发布的文章 |
+
 ## 运维接口（前缀 `/ops`，共享密钥头鉴权）
 
 实现在 `internal/opsapi/`（单文件 `api.go`，**无分层**：一个鉴权中间件 + 一个 handler）。
@@ -387,7 +405,8 @@ token 字段时，直接序列化会静默泄露。同理 `authorizers/:appid` �
 | 平台授权方与模板 | `internal/adminapi/ownership.go`、`templates.go` | 平台认领、强制迁移、全局模板分配和删除清理 | `platformClaim`、`moveOwnership`、`platformTemplateVisibility` |
 | 租户邀请 | `internal/tenant/invitations.go` | 查待办邀请、发出或撤回邀请、按手机号加入租户。个人邀请列表和接受操作仅适用于启用的租户 | `ListInvitations`/`ListPendingInvitations`、`Invite`/`RevokeInvitation`/`RespondInvitation` |
 | 授权方分配 | `internal/tenant/assignments.go` | 查询 user 的授权方分配并整组替换 | `ListMemberAuthorizers`/`ReplaceMemberAuthorizers`/`HasMemberAuthorizer` |
-| 租户权限清单 | `internal/tenantperm/perm.go` | owner、admin、user 角色与 15 个可配置权限点，校验角色授予上限 | `Role`、`Key`、`ParseRole`、`Catalog`/`Lookup`/`Grantable`/`Defaults`/`Normalize` |
+| 公众号内容与发布 | `internal/officialcontent/` | 素材、按篇和分组校验草稿版本、发布快照、并发槽位与回调更新 | `Service.Capabilities`、`GetDraft`/`CreateDraft`/`UpdateDraft`、`SubmitPublish`/`RefreshPublishJob`/`ResolvePublishJob`、`Handle`。微信客户端见 `pkg/wxopen/official_account.go`，由 `bootstrap.Registry.OfficialContent` 装配。 |
+| 租户权限清单 | `internal/tenantperm/perm.go` | owner、admin、user 角色与 13 个可配置权限点，校验角色授予上限 | `Role`、`Key`、`ParseRole`、`Catalog`/`Lookup`/`Grantable`/`Defaults`/`Normalize` |
 | 模板可见性 | `internal/mpdev/visibility.go` | 存储通用、专用及分配租户，未配置视为专用、未分配 | `VisibilityRepository.Policies/Save/Delete`、`TemplatePolicy.VisibleTo` |
 | 平台设置 | `internal/platformsetting/` | 额度读写、可编辑 KV、GFS 凭据加密及官网配置 | `Get`/`Update`、`ListSettings`/`UpdateSetting`、`GFSConfig`、`PublicSite`/`Site`/`UpdateSite` |
 | GFS 直传与品牌 | `internal/gfs/client.go`、`internal/adminapi/public_site.go` | GFS 上传及读取签名。绑定图标前核对上传目录及 PNG 元信息 | `UploadPolicy`、`ReadURL`、`ValidateIcon`、`publicSiteUploadToken` |
@@ -558,6 +577,7 @@ AppId 校验用**解密后**返回的 appid，而非外层未签名信封里的 
 | `authorizer` | `internal/authorizer/repository.go` | 授权方账号信息与授权状态。`SaveProfile` 更新账号资料，`SetAuthStatus` 更新授权状态和对应时间，`ownership.go` 更新 `tenant_id` 和 `tenant_bound_at`。`raw_info` 保存微信 `authorizer_info` 子对象的解析前快照 |
 | `system_config` | `internal/systemconfig/repository.go`、`internal/platformsetting/kv.go` | `singleton='X'` 唯一保留给服务商凭据和初始化。运营配置使用 `singleton=NULL`，按 `config_key` 唯一，记录值和备注。GFS 两项密钥加密并绑定服务地址。预置 KV 通过 CLI 手动迁移 |
 | `mp_version` | `internal/mpversion/repository.go` | 小程序版本流水。一行 = 一次 commit 产生的版本尝试，`stage` 随流程推进。**体验版必须本地记账**：微信有 `POST /wxa/commit` 却**没有**把体验版信息查回来的接口。**刻意不加 `(appid,user_version)` 唯一键**——微信允许用同一版本号反复 commit 覆盖体验版。索引用 `created_at` 而非设计稿写的 `id`（Redis INCR 不保证单调）。`committed` + `audit_id≠0` 表示**审核被撤回后退回体验版**，没有第七个 stage |
+| `official_publish_job` | `internal/officialcontent/repository.go` | 按空间和账号读取发布快照。微信任务 ID 在账号内唯一，草稿在账号内只能有一个活动槽位，按递增版本更新。DDL 在 `sqls/develop/develop.sql`。 |
 | `mp_registration_attempt` | `internal/mpregistration/repository.go` | 按发起账号和空间读取尝试，唯一票据摘要防重复提交，可空的唯一来源槽位阻止并行创建 |
 | `token_audit` | `internal/tokenaudit/repository.go` | 令牌申请审计流水。**append-only、无唯一键、不参与幂等**，因此「先查后写」那条禁令在这里没有适用场景。**绝不落 token 值本身**——与 `callback_event.payload` 的差异要分清：那张表有意存明文是为了支撑**重放**，审计没有重放需求，存了就是纯增加泄露面。`target_appid` 一列通吃两类令牌（服务商令牌填服务商自身 appid），靠 `token_kind` 区分归属，于是「按账号查」不必 union。**刻意不给 `caller` 建索引**：写多读少的表，每条二级索引都摊在每次 INSERT 上，而 caller 基数极低、选择性差。`Prune` 是唯一的删除入口，分批 `DELETE ... LIMIT` 避免大事务锁表（**全仓第二处允许用 `RowsAffected` 的地方**：DELETE 的已变更行数就是已删行数，不存在「已匹配 vs 已变更」的歧义） |
 | `admin_user` | `internal/adminuser/repository.go` | 平台管理员账号。`role` 默认 `admin`，`owner_marker` 的唯一索引约束唯一所有者。密码用 bcrypt，状态或密码变更递增 `session_version` |
