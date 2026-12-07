@@ -170,9 +170,14 @@ ticket 每 10 分钟一推可自然补齐，**授权事件不会**。**窗口不
 |🔒| GET | /token-audit | 管理员会话 | 令牌申请审计流水分页。`caller`/`target_appid`/`token_kind`/`action`/`result`(**只收 `ok`/`failed`**)/`start`/`end` 过滤。**`start`/`end` 有默认值（最近 24 小时），不传不等于查全表**——与 `/platform/callback-events` 刻意不一致，那张表量级小两三个数量级，本表无时间下界的 offset 深翻页就是全表扫。响应回显生效的 `start`/`end` |
 |🔒| POST | /platform/reconcile | 管理员会话 | 授权方对账**并补齐账号信息**。三组结论分开出参，标签文案与 `admin-cli sync-authorizers` 同源（`internal/reconcile`）；另出 `backfill`（已刷新/失败逐条带原因/跳过）。**本端点会写库**——两侧都有的账号逐个拉 `api_get_authorizer_info` 覆盖成最新（含权限集与原文快照）。CLI 那条仍是只读，两条入口刻意不同 |
 |🔒| GET | /platform/drafts | 管理员会话 | 草稿箱列表（服务商级） |
-|🔒| GET+POST | /platform/templates | 管理员会话 | 代码模板列表含 `visibility`、`tenant_ids`。草稿加入模板库提交 `{draft_id,template_type}` |
-|🔒| PUT | /platform/templates/:id/visibility | 管理员会话 | `{visibility,tenant_ids}` 设置通用或专用模板。切换通用时清除分配 |
-|🔒| DELETE | /platform/templates/:id | 管理员会话 | 删除微信模板成功后清除本地可见性与分配 |
+|🔒| GET+POST | /platform/templates | 管理员会话 | 列表附 `project`（未归项目为 null）。加入提交草稿 ID、上传时间、微信类型和项目 ID，返回已归属或待确认 |
+|🔒| GET+POST | /platform/template-projects | 管理员会话 | 项目、通用或专用范围、已分配租户和模板数 |
+|🔒| PUT | /platform/template-projects/:id/visibility | 管理员会话 | 替换项目范围及租户分配 |
+|🔒| PUT | /platform/templates/:id/project | 管理员会话 | 设置既有模板所属项目，提交项目 ID 和微信类型 |
+|🔒| GET | /platform/template-imports | 管理员会话 | 待确认入库记录及原选项目 |
+|🔒| POST | /platform/template-imports/:id/resolve | 管理员会话 | 重查微信列表，或明确选择候选模板并确认归属 |
+|🔒| DELETE | /platform/template-imports/:id | 管理员会话 | 重查后结束微信未确认且无候选的入库记录 |
+|🔒| DELETE | /platform/templates/:id | 管理员会话 | 拦截待确认版本；删除微信模板后清理本地归属和已完成入库记录 |
 |🔒| GET | /authorizers/:appid/slots | 管理员会话 | **三个并行槽位** `{trial,auditing,released,approved}`，任一为 null 即该格为空 |
 |🔒| GET | /authorizers/:appid/versions | 管理员会话 | 版本流水分页 |
 |🔒| GET | /authorizers/:appid/audits | 管理员会话 | 只列提审过的行（`audit_id <> 0`） |
@@ -314,7 +319,7 @@ token 字段时，直接序列化会静默泄露。同理 `authorizers/:appid` �
 | POST | /mini-program-registrations | `internal/userapi/mp_registration.go` | `authorizer.authorize` 建立尝试并返回微信确认链接或来源冲突。遇待核对的冲突须确认精确尝试编号后再发起 |
 | GET | /mini-program-registrations/latest、/mini-program-registrations/:attempt_id | `internal/userapi/mp_registration.go` | `authorizer.authorize` 读取本人在当前空间发起的最近一次或指定尝试 |
 | POST | /mini-program-registrations/:attempt_id/confirm、/mini-program-registrations/:attempt_id/cancel | `internal/userapi/mp_registration.go` | `authorizer.authorize` 使用回跳 state 和一次性 ticket 注册，或在取得调用权前取消 |
-| GET | /templates | `internal/userapi/authorizers.go` | 成员可列出通用模板、分配给本租户的专用模板 |
+| GET | /templates | `internal/userapi/authorizers.go` | 成员可列出归入通用项目或项目范围包含本租户的版本 |
 
 ### 授权方操作（前缀 `/tenants/:tid/authorizers/:appid`）
 
@@ -324,7 +329,7 @@ token 字段时，直接序列化会静默泄露。同理 `authorizers/:appid` �
 |------|------|------|
 | GET | /、/funcinfo、/slots、/versions、/audits、/history-versions、/qrcode | 已通过归属及分配检查的成员 |
 | GET | /privacy | 已通过归属及分配检查的成员。共用管理端查询处理器，`privacy_ver=1/2` 查现网版或开发版 |
-| POST | /commit | `mp.code.commit`，提交前检查模板对本租户可见 |
+| POST | /commit | `mp.code.commit`，按模板所属项目检查本租户是否可使用 |
 | POST / DELETE | /audit | `mp.audit` |
 | POST | /sync | `mp.audit` |
 | POST | /release、/revert | `mp.release` |
@@ -404,12 +409,12 @@ token 字段时，直接序列化会静默泄露。同理 `authorizers/:appid` �
 | 租户与成员 | `internal/tenant/` | 租户创建与注销、owner 转让、成员管理和角色权限 | `repository.go` 负责创建与查询、`members.go` 提供 `Delete`/`TransferOwner`/`Leave`/`SetMemberRole`/`RemoveMember` |
 | 平台看板 | `internal/adminapi/dashboard.go` | 从 `account`、`tenant`、`authorizer` 和 `authorizer_token` 读取汇总，按北京时间生成日期桶 | `platformDashboard`、`readDashboard` |
 | 平台租户与账号 | `internal/adminapi/platform_tenants.go`、`platform_accounts.go` | 平台代建、租户详情、客户账号列表、需审计的手机号查看、状态和额度调整、全局设置 | `registerTenantOperations`、`revealAccountPhone`，平台租户查询用 `tenant.Repository.List` |
-| 平台授权方与模板 | `internal/adminapi/ownership.go`、`templates.go` | 平台强制迁移、全局模板分配和删除清理 | `moveOwnership`、`platformTemplateVisibility` |
+| 平台授权方与模板项目 | `internal/adminapi/ownership.go`、`templates.go`、`template_projects.go`、`template_imports.go` | 平台强制迁移、项目配置、模板归属和入库确认 | `moveOwnership`、`platformTemplateProjects`、`platformAssignTemplateProject`、`platformResolveTemplateImport` |
 | 租户邀请 | `internal/tenant/invitations.go` | 查待办邀请、发出或撤回邀请、按手机号加入租户。个人邀请列表和接受操作仅适用于启用的租户 | `ListInvitations`/`ListPendingInvitations`、`Invite`/`RevokeInvitation`/`RespondInvitation` |
 | 授权方分配 | `internal/tenant/assignments.go` | 查询 user 的授权方分配并整组替换 | `ListMemberAuthorizers`/`ReplaceMemberAuthorizers`/`HasMemberAuthorizer` |
 | 公众号内容与发布 | `internal/officialcontent/` | 素材、按篇和分组校验草稿版本、发布快照、并发槽位与回调更新 | `Service.Capabilities`、`GetDraft`/`CreateDraft`/`UpdateDraft`、`SubmitPublish`/`RefreshPublishJob`/`ResolvePublishJob`、`Handle`。微信客户端见 `pkg/wxopen/official_account.go`，由 `bootstrap.Registry.OfficialContent` 装配。 |
 | 租户权限清单 | `internal/tenantperm/perm.go` | owner、admin、user 角色与 13 个可配置权限点，校验角色授予上限 | `Role`、`Key`、`ParseRole`、`Catalog`/`Lookup`/`Grantable`/`Defaults`/`Normalize` |
-| 模板可见性 | `internal/mpdev/visibility.go` | 存储通用、专用及分配租户，未配置视为专用、未分配 | `VisibilityRepository.Policies/Save/Delete`、`TemplatePolicy.VisibleTo` |
+| 模板项目与入库 | `internal/mpdev/visibility.go`、`template_imports.go` | 读写项目和租户分配、管理模板归属和入库记录。未归项目的模板对租户不可见 | `TemplateProjectRepository`、`TemplatePolicy.VisibleTo`、`TemplateImport.Candidates` |
 | 平台设置 | `internal/platformsetting/` | 额度读写、可编辑 KV、GFS 凭据加密及官网配置 | `Get`/`Update`、`ListSettings`/`UpdateSetting`、`GFSConfig`、`PublicSite`/`Site`/`UpdateSite` |
 | GFS 直传与品牌 | `internal/gfs/client.go`、`internal/adminapi/public_site.go` | GFS 上传及读取签名。绑定图标前核对上传目录及 PNG 元信息 | `UploadPolicy`、`ReadURL`、`ValidateIcon`、`publicSiteUploadToken` |
 | **初始化向导** | `internal/setup/` | 初始 token 生命周期 + 首次初始化流程 | `NewService(Deps)`、`Prepare`（启动时调）/`Initialized`/`Unlock`/`Complete(CompleteInput)`（顺序：校验凭据 → 单事务插入配置与初始化所有者 → 提交后装配）、`GenerateToken`/`HashToken`/`TokenMatches`/`WriteTokenFile`/`RemoveTokenFile`、`Store.Initialize` 接口与 `Repository`、`ErrAlreadyInitialized`/`ErrBadSetupToken` |
@@ -590,7 +595,7 @@ AppId 校验用**解密后**返回的 appid，而非外层未签名信封里的 
 | `platform_setting` | `internal/platformsetting/site.go`、`internal/sms/providers.go` | 预置行 `id=-1`，保存加密的短信供应商配置、工作台地址和图标字段 `public_site_icon_file_id`、`public_site_icon_origin`。旧额度列供迁移和回滚使用。 |
 | `member_authorizer` | `internal/tenant/assignments.go` | user 的授权方分配 |
 | `tenant_invitation` | `internal/tenant/invitations.go` | 手机号邀请和处理状态 |
-| `template_visibility`、`template_tenant` | `sqls/develop/develop.sql` | 模板可见性、专用模板分配 |
+| `template_project`、`template_project_tenant`、`template_project_assignment`、`template_import` | `sqls/develop/develop.sql` | 项目范围、租户分配、模板归属与入库记录 |
 | `operation_log` | `internal/oplog/repository.go` | 写操作审计，按发生时的租户分页和筛选 |
 
 `authorizer.tenant_id`、`authorizer.tenant_bound_at` 和 `callback_event.tenant_id` 的 DDL 见

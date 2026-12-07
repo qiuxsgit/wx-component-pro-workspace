@@ -28,7 +28,7 @@
 |🔒| `/customers/tenants/:tid` | 同上 | `features/customers/TenantDetailPage` | `/tenants/:tid`，查看成员、授权方和角色权限，管理租户状态 |
 |🔒| `/platform/callback-events` | 同上 | `features/platform/CallbackEventsPage` | `/platform/callback-events`（+ 详情、重放） |
 |🔒| `/platform/token-audit` | 同上 | `features/platform/TokenAuditPage` | `/token-audit`（谁在什么时候申请了哪个账号的 access_token） |
-|🔒| `/platform/templates` | 同上 | `features/platform/TemplatesPage` | 模板库与草稿箱页签。`/platform/drafts`、`/platform/templates?template_type=0/1`、`PUT /platform/templates/:id/visibility`，租户选择复用 `/tenants` |
+|🔒| `/platform/templates` | 同上 | `features/platform/TemplatesPage` | 模板库、草稿箱、模板项目。读取模板项目范围，处理待确认归属 |
 |🔒| `/platform/reconcile` | 同上 | `features/platform/ReconcilePage` | `/platform/reconcile`（mutation：要打微信翻页，且**会写库**——顺带把账号信息补成最新，故 `onSettled` 作废 `qk.authorizers`） |
 |🔒| `/customers/tenants/:tid/authorizers/:appid` | 同上 + `WorkspaceAccountLayout` | `features/account/AccountOverviewPage` | `/authorizers/:appid`、`/authorizers/:appid/token/refresh`（mutation，「令牌」卡片的强制刷新） |
 |🔒| `/customers/tenants/:tid/authorizers/:appid/versions` | 同上 | `features/account/AccountVersionsPage` | `/slots`、`/versions`、`/qrcode`、`/commit`、`/audit`、`/release`、`/revert`、`/sync` |
@@ -87,7 +87,7 @@
 | 主题 | `src/lib/theme.ts`、`src/app/router.tsx`、`src/app/AppShell.tsx` | `index.html` 首帧读取 `localStorage`；`AppRoutes` 持有主题偏好并监听系统外观，`AppShell` 左栏底部提供亮色、跟随系统、暗色三档 | `useTheme` |
 | 装配 | `src/app/Providers.tsx` | `QueryClient`（`retry:false`、`staleTime` 30s）+ `BrowserRouter` | `Providers` |
 | 客户管理数据 | `src/lib/queries.ts`、`src/lib/types.ts` | 客户账号、租户及默认额度查询与编辑。手机号查看走独立 POST | `useCustomerAccounts`、`usePlatformTenants`、`usePlatformTenant`、`usePlatformSettings`、`requestAccountPhone` |
-| 模板可见范围 | `src/lib/queries.ts`、`src/lib/types.ts` | `CodeTemplate.visibility` 为 `1` 通用或 `2` 专用，`tenant_ids` 是字符串数组。模板库按普通、标准分别读取，账号区上传对话框仍用无参数查询。模板更新作废共享缓存前缀 | `TemplateVisibility`、`useCodeTemplates(templateType?)`、`useUpdateTemplateVisibility`、`qk.templates` |
+| 模板项目 | `src/lib/queries.ts`、`src/lib/types.ts` | `CodeTemplate.project` 是范围来源，未归项目为 null。模板库分别读取普通、标准，平台上传保留原查询方式 | `TemplateProject`、`TemplateImport`、`useTemplateProjects`、`useSaveTemplateProject`、`useAssignTemplateProject`、`useResolveTemplateImport` |
 | 系统设置与官网品牌 | `src/lib/queries.ts`、`src/lib/api.ts` | 逐项保存后刷新相关查询。品牌读公开配置。GFS 跨域请求使用独立直传处理，文件 ID 按字符串传递 | `useSystemSettings`、`useSaveSystemSetting`、`usePublicSite`、`useUploadPublicSiteIcon`、`apiGetPublicSite`、`uploadToGFS` |
 | 平台管理员 | `src/lib/queries.ts`、`src/lib/types.ts` | 会话的 `AuthIdentity.role` 用于导航与路由；列表、创建、更新 | `AuthIdentity`、`PlatformAdminUser`、`usePlatformAdminUsers`/`useCreatePlatformAdminUser`/`useUpdatePlatformAdminUser` |
 | 外壳 | `src/app/AppShell.tsx`、`src/app/router.tsx` | 左栏分首页、客户管理、平台运维和平台设置。顶栏常驻服务商状态。当前图标用于导航品牌标和全局 favicon | `AppShell`、`AppRoutes` |
@@ -101,7 +101,7 @@
 | 顶栏服务商状态 | `src/features/platform/PlatformStatusControl.tsx` | 30 秒查询 `/platform/status`，居中弹窗查看检查详情及刷新令牌。轮询错误就地显示。 |
 | 数据看板 | `src/features/platform/DashboardPage.tsx`、`DashboardTrend.tsx` | `usePlatformDashboard` 读取汇总与序列，ECharts 折线按需加载并支持键盘查看每日数据。 |
 | `StatusDot` / `StatusPill` | 同名文件 | 四种状态色的圆点与徽章。圆点让状态在色觉障碍下有第二重编码 |
-| 模板库对话框 | `src/features/platform/TemplateVisibilityDialog.tsx`、`TemplateDraftDialog.tsx`、`DeleteTemplateDialog.tsx` | 分配面板保存完整范围，跨租户搜索和分页保留勾选。加入前选择微信类型。删除失败后通过目标类型的新列表判断是否允许再次提交 |
+| 模板项目与入库 | `src/features/platform/TemplateProjectsPanel.tsx`、`TemplateProjectDialog.tsx`、`TemplateProjectAssignmentDialog.tsx`、`TemplateDraftDialog.tsx`、`TemplateImportDialog.tsx`、`DeleteTemplateDialog.tsx` | 项目范围编辑、逐条归入与移动、选择微信类型和项目后入库、待确认恢复和删除 |
 | `ErrorBanner` | `src/components/ErrorBanner.tsx` | 页面级失败条，带 `requestId` 与重试。**失败不用 toast**（设计 §12） |
 | `PhoneDisplay` / `PhoneDisplayScope` | `src/features/customers/PhoneDisplay.tsx` | 默认展示脱敏号码，点击才调用 `POST /accounts/:id/phone`。完整号码仅留在当前显示范围内 |
 | `InlineConfirm` | `src/components/InlineConfirm.tsx` | 就地二次确认 + **常驻**结果文案（同上条铁律：失败原因不许自己消失）。收 `{isPending,isSuccess,isError,error}` 结构类型而非 `UseMutationResult`，调用方入参类型与它无关。用在两处强制刷新令牌的按钮上 |

@@ -17,7 +17,7 @@
 | 公众号内容管理 | `src/pages/officialContent/ContentPage.tsx`、`Materials.tsx`、`Drafts.tsx`、`Publications.tsx`、`ArticleDetail.tsx` | `/tenants/:tid/authorizers/:appid/content` 使用统一的账号顶栏，`?view=materials\|drafts\|records` 切换二级导航。历史图文、草稿和发布详情共用逐篇预览。 |
 | 公众号草稿编辑 | `src/pages/officialContent/DraftEditor.tsx`、`RichText.tsx`、`CoverPicker.tsx`、`CoverCrop.tsx` | `/tenants/:tid/authorizers/:appid/content/editor?media_id=…` 新标签页打开，经原工作空间门禁。四栏包含本组文章、发布设置、Tiptap 正文和实时预览。封面裁剪后保存为永久素材。 |
 | 公众号内容请求 | `src/lib/officialContent.ts`、`src/lib/api.ts`、`docker/nginx.conf.template` | 同源内容 API 与 FormData 上传，`BroadcastChannel` 按工作空间、公众号刷新列表。永久素材上传代理限制 12 MB，正文图片与草稿请求限制 2 MB。 |
-| 提交小程序代码 | `src/pages/AccountTools.tsx` → `VersionAction`、`src/pages/MPForms.tsx` → `ActionModal` | `GET /tenants/:tid/templates` 读取工作空间可用模板，`POST /tenants/:tid/authorizers/:appid/commit` 上传体验版。提交弹窗显示目标 AppID、常驻扩展配置和当前体验版覆盖提示。 |
+| 提交小程序代码 | `src/pages/AccountTools.tsx` → `VersionAction`、`src/pages/MPForms.tsx` → `ActionModal` | `GET /tenants/:tid/templates` 按所属模板项目范围读取工作空间可用模板，`POST /tenants/:tid/authorizers/:appid/commit` 上传体验版，服务端复核模板项目范围。提交弹窗显示目标 AppID、常驻扩展配置和当前体验版覆盖提示。 |
 | 小程序隐私指引 | `src/pages/Accounts.tsx` → `src/pages/MPSettings.tsx` 的 `PrivacySettings` | `/tenants/:tid/authorizers/:appid/privacy` 打开隐私页签。同源 `GET /tenants/:tid/authorizers/:appid/privacy?privacy_ver=1/2` 只读查询，默认展示现网版。 |
 | 小程序域名旧地址 | `src/pages/Accounts.tsx`、`src/pages/MPSettings.tsx` | 旧 `/domain` 深链显示账号概览和服务商维护提示。 |
 | 团队和工作空间设置 | `src/pages/Team.tsx`、`src/pages/WorkspaceSettings.tsx` | `/team`、`/team/invitations`、`/team/roles`、`/settings`。设置页展示只读标识和备注。 |
