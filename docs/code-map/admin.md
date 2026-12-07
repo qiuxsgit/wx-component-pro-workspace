@@ -39,7 +39,7 @@
 |🔒| `/accounts/:appid/versions` | 同上 | `features/account/AccountVersionsPage` | `/slots`、`/versions`、`/qrcode`、`/commit`、`/audit`、`/release`、`/revert`、`/sync` |
 |🔒| `/accounts/:appid/audits` | 同上 | `features/account/AccountAuditsPage` | `/audits` |
 |🔒| `/accounts/:appid/domain` | 同上 | `features/account/AccountSettingsPage` → `DomainEditor` | `/domain`，微信已保存和生效列表、编辑弹窗 |
-|🔒| `/accounts/:appid/privacy` | 同上 | `features/account/AccountSettingsPage` → `PrivacyEditor` | `/privacy`，开发版指引、官方信息类型和自定义条目。`useMPUploadPrivacyFile` 以 multipart 上传补充文件到 `/privacy/file` |
+|🔒| `/accounts/:appid/privacy` | 同上 | `features/account/AccountSettingsPage` → `PrivacyEditor` | `GET /privacy?privacy_ver=1/2` 默认展示现网版，查询缓存按账号和版本分开。开发版编辑走 `POST /privacy`，`useMPUploadPrivacyFile` 上传补充文件到 `/privacy/file` |
 |🔒| `/accounts/:appid/settings` | 同上 | 跳转到 `/accounts/:appid/domain` | — |
 |🔒| `/accounts/:appid/funcinfo` | 同上 | `features/account/AccountFuncInfoPage` | `/authorizers/:appid/funcinfo` |
 |🔒| `/accounts/:appid/dispatch` | 同上 | `features/account/AccountDispatchPage` | `/authorizers/:appid/endpoint`（GET/PUT/DELETE）、`.../endpoint/secret`（POST）。**这四个都是 mutation 或单条 query，重置密钥刻意不做成 query** |

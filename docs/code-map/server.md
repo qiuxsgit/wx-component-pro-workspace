@@ -184,7 +184,8 @@ ticket 每 10 分钟一推可自然补齐，**授权事件不会**。**窗口不
 |🔒| GET | /authorizers/:appid/history-versions | 管理员会话 | 微信侧可回退的历史版本 |
 |🔒| POST | /authorizers/:appid/revert | 管理员会话 | 回退线上版，body `{app_version}`（空=退回上一个） |
 |🔒| GET+POST | /authorizers/:appid/domain | 管理员会话 | 服务器域名。GET 分别回 `configured` 和微信 `effective_domain`，POST 覆盖时保留 UDP/TCP 域名 |
-|🔒| GET+POST | /authorizers/:appid/privacy | 管理员会话 | 开发版隐私指引。GET 返回标准类型 `privacy_desc`，POST 保留 SDK 声明，`setting_list: null` 时沿用现有条目 |
+|🔒| GET | /authorizers/:appid/privacy | 管理员会话 | `privacy_ver=1` 查现网版，`privacy_ver=2` 或省略查开发版。返回配置和标准类型 `privacy_desc` |
+|🔒| POST | /authorizers/:appid/privacy | 管理员会话 | 保存并回读开发版。保留 SDK 声明，`setting_list: null` 时沿用现有条目 |
 |🔒| POST | /authorizers/:appid/privacy/file | 管理员会话 | `mpUploadPrivacyFile` 接收 multipart `file`，转微信 `UploadPrivacyFile`，返回 `ext_file_media_id` |
 |🔒| POST | /authorizers/:appid/sync | 管理员会话 | 与微信校准审核状态（回调丢失时的补救） |
 
@@ -323,6 +324,7 @@ token 字段时，直接序列化会静默泄露。同理 `authorizers/:appid` �
 | METHOD | 路径 | 权限 |
 |------|------|------|
 | GET | /、/funcinfo、/slots、/versions、/audits、/history-versions、/qrcode | 已通过归属及分配检查的成员 |
+| GET | /privacy | 已通过归属及分配检查的成员。共用管理端查询处理器，`privacy_ver=1/2` 查现网版或开发版 |
 | POST | /commit | `mp.code.commit`，提交前检查模板对本租户可见 |
 | POST / DELETE | /audit | `mp.audit` |
 | POST | /sync | `mp.audit` |
