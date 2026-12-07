@@ -20,7 +20,7 @@
 | 文件 | 职责 |
 |------|------|
 | `src/layouts/BaseLayout.astro` | 输出 HTML 文档、站点标题、内置开源 favicon 和触屏 PNG，以及页头、页脚和主内容 |
-| `src/components/Header.astro` | 从 `/api/public/v1/site` 获取名称、图标和工作台地址。更新品牌文字、图标和标签标题。使用 `/api/v1/auth/site-session` 决定工作台入口及登录状态。 |
+| `src/components/Header.astro` | 从 `/api/public/v1/site` 获取名称、图标和工作台地址。更新品牌文字、图标和标签标题。使用 `/api/v1/auth/site-session` 决定工作台入口及登录状态。已登录账号按钮在当前标签页打开工作台的 `/settings/profile`。 |
 | `src/components/Footer.astro` | 版权行 + ICP 备案号（链 `https://beian.miit.gov.cn/`）+ 公安备案号，**各自为空即不渲染** |
 
 ## 配置与样式
