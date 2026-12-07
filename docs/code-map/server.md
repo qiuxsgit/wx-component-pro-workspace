@@ -161,12 +161,11 @@ ticket 每 10 分钟一推可自然补齐，**授权事件不会**。**窗口不
 |🔒| PUT | /authorizers/:appid/endpoint | 管理员会话 | body `{url, enabled?, allow_private?}`，`enabled` 省略即启用。已有公网限制的配置如需转发到内网须显式传 `allow_private: true`。首次创建时返回一次明文 `secret` |
 |🔒| POST | /authorizers/:appid/endpoint/secret | 管理员会话 | 重置签名密钥，明文返回一次。POST 而非 PUT：每次调用都换一把新钥匙，不幂等 |
 |🔒| DELETE | /authorizers/:appid/endpoint | 管理员会话 | 删除配置。**不是**停用——停用改 `enabled`，删会连带删掉密钥 |
-|🔒| GET | /platform/status | 管理员会话 | 服务商健康信号，见下 |
+|🔒| GET | /platform/dashboard | 管理员会话 | 读取平台总量、有效授权账号构成及北京时间每日新增，`days` 为 7 或 30，默认 30。 |
+|🔒| GET | /platform/status | 管理员会话 | 顶栏轮询的服务商健康信号。鉴权时不延长会话。 |
 |🔒| GET | /platform/callback-events | 管理员会话 | 回调流水分页，`info_type`/`authorizer_appid`/`status`(**0/1/2/3**) 过滤，`limit` 默认 50 上限 200 |
 |🔒| GET | /platform/callback-events/:id | 管理员会话 | 单条流水，**含 `payload`** |
 |🔒| POST | /platform/callback-events/:id/replay | 管理员会话 | 从密文重放一条流水。使用该行的 `authorizer_appid`、`source` 和去重用的 `id`。重放操作按当前授权方归属记审计 |
-|🔒| GET | /platform/auth-url | 管理员会话 | `redirect_uri`、`auth_type`、`kind` 与原契约一致，可传 `tenant_id`。回跳链接携带当前管理员的一次性 state |
-|🔒| POST | /platform/authorizers/claim | 管理员会话 | `{state,auth_code}` 确认授权。state 带目标租户时尝试建立归属，成功返回 appid |
 |🔒| POST | /platform/component-token/refresh | 管理员会话 | **人工作废服务商令牌并立即重新取号**，只回 `{expires_at}`。见下 |
 |🔒| GET | /token-audit | 管理员会话 | 令牌申请审计流水分页。`caller`/`target_appid`/`token_kind`/`action`/`result`(**只收 `ok`/`failed`**)/`start`/`end` 过滤。**`start`/`end` 有默认值（最近 24 小时），不传不等于查全表**——与 `/platform/callback-events` 刻意不一致，那张表量级小两三个数量级，本表无时间下界的 offset 深翻页就是全表扫。响应回显生效的 `start`/`end` |
 |🔒| POST | /platform/reconcile | 管理员会话 | 授权方对账**并补齐账号信息**。三组结论分开出参，标签文案与 `admin-cli sync-authorizers` 同源（`internal/reconcile`）；另出 `backfill`（已刷新/失败逐条带原因/跳过）。**本端点会写库**——两侧都有的账号逐个拉 `api_get_authorizer_info` 覆盖成最新（含权限集与原文快照）。CLI 那条仍是只读，两条入口刻意不同 |
@@ -396,15 +395,16 @@ token 字段时，直接序列化会静默泄露。同理 `authorizers/:appid` �
 | **运行时装配** | `internal/bootstrap/` | 持 `atomic.Pointer[Components]`；未初始化时为 nil，装配后整体替换。三类入口在请求时向它取组件 | `New(Deps)`、`Components(ctx)`/`Ready(ctx)`/`Initialized()`/`Assemble`/`Validate`、`Pipeline()`、三个 `*Provider()`、`Code2Session`、`ComponentAppID()`、三个 `*Repo()`、`PreAuthCode`/`Reconcile`、**`ForceRefreshComponentToken`/`ForceRefreshAuthorizerToken`（签名里只有 `time.Time`，拿不到令牌值）**、**`DispatchService()`**、**`TokenAuditRepo()`**、`ErrNotInitialized`。`Deps` 新增 **`Box *secretbox.Box`**（给 dispatch 用）、**`DispatchTimeout`** 与 **`TokenAudit tokenaudit.Recorder`**（为 nil 即装 `Nop`）。`build` 里把两个 `RefreshHook` 注进两个 TokenService（`componentFetchHook`/`authorizerFetchHook` → `recordFetch`），这是「本服务向微信取号」那类审计的唯一来源。**无 handler/service/repository 分层**：它是装配容器 |
 | **服务商配置** | `internal/systemconfig/` | 只读写 `system_config` 中 `singleton='X'` 的服务商凭据行 | `NewRepository`、`NewService(store,box)`、`Load`、`Init`（唯一键裁决并发初始化）、`Save`、`ErrNotInitialized`/`ErrAlreadyInitialized` |
 | **管理员账号** | `internal/adminuser/` | 所有者 `owner` 与管理员 `admin`，bcrypt（cost 12），禁止停用所有者 | `NewRepository`、`GetByUsername`/`GetByID`/`List`/`Create`/`Update`/`TouchLogin`/`InitializeOwner`、`HashPassword`/`VerifyPassword`、`MinPasswordLen`/`MaxPasswordLen`（6–72 字节） |
-| **管理端会话** | `internal/adminsession/` | Redis 原子续期，管理员鉴权核对数据库状态与版本，初始化短会话由同包的独立存储处理 | `NewStore`、`CreateAdmin`/`DestroyAdmin`/`DestroyVersion`、`Require`、`Subject`/`UserID`/`Role`、`CookieAdmin`/`CookieSetup`、`TTLAdmin`(7d)/`TTLSetup`(15m) |
+| **管理端会话** | `internal/adminsession/` | 管理员鉴权核对数据库状态与版本。普通请求原子续期，状态轮询只读会话，初始化使用独立短会话 | `NewStore`、`CreateAdmin`/`DestroyAdmin`/`DestroyVersion`、`Require`/`RequireWithoutRenewal`、`Subject`/`UserID`/`Role`、`CookieAdmin`/`CookieSetup`、`TTLAdmin`(7d)/`TTLSetup`(15m) |
 | 租户侧接口 | `internal/userapi/` | 租户登录、会话、成员、邀请、角色权限、分配和审计查询 | `api.go` 注册入口，`scope.go` 权限链，`management.go` 租户管理，`operation_log.go` 审计查询 |
 | 图形验证码 | `internal/captcha/` | 生成 base64 PNG，校验时原子消费挑战 | `Verifier`、`Challenge`、`NewImage`、`ErrInvalid` |
 | 短信验证码 | `internal/sms/` | 发送限频与额度、按场景保存和消费验证码、按手机号在已启用供应商中轮换 | `Sender`、`ProviderStore`、`NewService`、`Send`/`Verify`、`NewAliyun` |
 | 租户会话 | `internal/usersession/` | Redis 原子续期，按账号和会话版本索引，鉴权核对数据库中的状态、版本和密码绑定。Cookie 为 `wxcp_user_session` | `NewStore`、`Create`/`Resolve`/`Destroy`/`DestroyVersion`、`MatchesCredential`、`SetCookie`/`ClearCookie` |
 | 租户账号 | `internal/account/` | 按手机号管理租户侧全局账号、密码哈希、独立额度和登录记录。更新凭据时检查账号快照和会话版本 | `NewRepository`、`Create`/`GetByID`/`GetByPhone`/`GetOrCreateByPhone`、`UpdatePassword`/`UpdatePhone`/`SetStatus`/`SetTenantQuota`/`TouchLogin`/`List`、`ValidPhone`/`MaskPhone` |
 | 租户与成员 | `internal/tenant/` | 租户创建与注销、owner 转让、成员管理和角色权限 | `repository.go` 负责创建与查询、`members.go` 提供 `Delete`/`TransferOwner`/`Leave`/`SetMemberRole`/`RemoveMember` |
+| 平台看板 | `internal/adminapi/dashboard.go` | 从 `account`、`tenant`、`authorizer` 和 `authorizer_token` 读取汇总，按北京时间生成日期桶 | `platformDashboard`、`readDashboard` |
 | 平台租户与账号 | `internal/adminapi/platform_tenants.go`、`platform_accounts.go` | 平台代建、租户详情、客户账号列表、需审计的手机号查看、状态和额度调整、全局设置 | `registerTenantOperations`、`revealAccountPhone`，平台租户查询用 `tenant.Repository.List` |
-| 平台授权方与模板 | `internal/adminapi/ownership.go`、`templates.go` | 平台认领、强制迁移、全局模板分配和删除清理 | `platformClaim`、`moveOwnership`、`platformTemplateVisibility` |
+| 平台授权方与模板 | `internal/adminapi/ownership.go`、`templates.go` | 平台强制迁移、全局模板分配和删除清理 | `moveOwnership`、`platformTemplateVisibility` |
 | 租户邀请 | `internal/tenant/invitations.go` | 查待办邀请、发出或撤回邀请、按手机号加入租户。个人邀请列表和接受操作仅适用于启用的租户 | `ListInvitations`/`ListPendingInvitations`、`Invite`/`RevokeInvitation`/`RespondInvitation` |
 | 授权方分配 | `internal/tenant/assignments.go` | 查询 user 的授权方分配并整组替换 | `ListMemberAuthorizers`/`ReplaceMemberAuthorizers`/`HasMemberAuthorizer` |
 | 公众号内容与发布 | `internal/officialcontent/` | 素材、按篇和分组校验草稿版本、发布快照、并发槽位与回调更新 | `Service.Capabilities`、`GetDraft`/`CreateDraft`/`UpdateDraft`、`SubmitPublish`/`RefreshPublishJob`/`ResolvePublishJob`、`Handle`。微信客户端见 `pkg/wxopen/official_account.go`，由 `bootstrap.Registry.OfficialContent` 装配。 |

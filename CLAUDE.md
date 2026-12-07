@@ -139,9 +139,9 @@ Go 服务端。**完整的开发命令、架构、编码规范见 `wx-component-
 **Stack**: Node 20 · React 19 · TypeScript 5.9 · Vite 7 · Tailwind CSS 4 · shadcn/ui（源码在仓内）
 · TanStack Query · React Router · react-hook-form + zod · Vitest
 
-**当前阶段**：计划 B + C 完成 —— 平台区五页（服务商状态 / 授权新账号 / 代码模板库 / 回调流水 / 对账）、
-账号区小程序六页（概览 / 版本与发布 / 审核记录 / 域名 / 隐私 / 权限集）、公众号两页，
-外加**不按类型分的「事件下推」页**（2026-08-17）。
+**当前阶段**：管理端首页为平台数据看板，顶栏显示服务商状态。客户工作空间展示所属微信账号，
+账号页提供概览、代小程序开发、权限集和事件下推等既有操作。平台区含代码模板库、回调流水、
+令牌流水、对账及平台设置。
 
 **Key conventions**（细则在子仓 `.claude/rules/frontend.md`）：
 - 与 Go 服务**同源**部署（Nginx：`/` 静态、`/api/admin/v1` 反代）。Go 侧**不**托管静态文件、不用 `embed`
