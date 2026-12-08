@@ -213,6 +213,7 @@
 | 1.5.4 | 多篇草稿组、独立编辑和实时预览 | `POST /cgi-bin/draft/{add,update,delete,batchget,get}` | 服务端、工作台已实现，真实微信联调待完成 |
 | 1.5.5 | 模板消息（模板列表、发送） | `/cgi-bin/template/get_all_private_template` · `/cgi-bin/message/template/send` | 计划 |
 | 1.5.6 | 公开发布图文与发布记录 | `POST /cgi-bin/freepublish/{submit,get,batchget,getarticle}` · `PUBLISHJOBFINISH` | 服务端、工作台已实现，真实微信联调待完成 |
+| 1.5.7 | 图文 AI 编辑与初稿编排 | 工作台 `POST .../content/ai`，外接兼容模型 | 服务端、工作台已实现，模拟模型联调通过，真实模型联调待完成 |
 
 **几个微信接口的坑，实现时注意**：
 
