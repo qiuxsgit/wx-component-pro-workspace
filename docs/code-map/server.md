@@ -149,6 +149,8 @@ ticket 每 10 分钟一推可自然补齐，**授权事件不会**。**窗口不
 |🔒| PATCH | /accounts/:id | 管理员会话 | 修改 `{status}` 或 `{tenant_quota}`，`tenant_quota: null` 恢复平台默认值 |
 |🔒| GET / PUT | /platform/settings | 管理员会话 | 兼容接口，读取或整组更新两个额度 KV |
 |🔒| GET / PATCH | /platform/system-settings · /platform/system-settings/:key | 管理员会话 | 列出设置，逐项保存值和备注。GFS 密钥只显示配置状态 |
+|🔒| GET | /platform/ai-agent/prompts · /platform/ai-agent/prompts/:id/versions | 平台所有者或管理员 | 查各配置的当前内容和历史版本。列表一起返回当前公众号模型名称及配置项，ID 按字符串传递 |
+|🔒| POST / PUT | /platform/ai-agent/prompts/rules · /platform/ai-agent/prompts/:id · /platform/ai-agent/prompts/:id/restore | 平台所有者或管理员 | 新增规则、按当前版本保存、恢复旧内容为新版本。版本冲突返回 409，变更写入操作审计 |
 |🔒| GET / PUT | /platform/public-site | 管理员会话 | 官网名称、平台图标和工作台地址。PUT 按收到的字段更新，空 `icon_file_id` 恢复内置图标 |
 |🔒| POST | /platform/public-site/upload-token | 管理员会话 | 签发 GFS 直传策略和与本次目录绑定的上传凭证 |
 |🔒| GET / PUT | /platform/sms-providers | 管理员会话 | 读取脱敏供应商状态或整组保存启用顺序、凭据、签名和模板 |
@@ -414,7 +416,8 @@ token 字段时，直接序列化会静默泄露。同理 `authorizers/:appid` �
 | 租户邀请 | `internal/tenant/invitations.go` | 查待办邀请、发出或撤回邀请、按手机号加入租户。个人邀请列表和接受操作仅适用于启用的租户 | `ListInvitations`/`ListPendingInvitations`、`Invite`/`RevokeInvitation`/`RespondInvitation` |
 | 授权方分配 | `internal/tenant/assignments.go` | 查询 user 的授权方分配并整组替换 | `ListMemberAuthorizers`/`ReplaceMemberAuthorizers`/`HasMemberAuthorizer` |
 | 公众号内容与发布 | `internal/officialcontent/` | 素材、按篇和分组校验草稿版本、发布快照、并发槽位与回调更新 | `Service.Capabilities`、`GetDraft`/`CreateDraft`/`UpdateDraft`、`SubmitPublish`/`RefreshPublishJob`/`ResolvePublishJob`、`Handle`。微信客户端见 `pkg/wxopen/official_account.go`，由 `bootstrap.Registry.OfficialContent` 装配。 |
-| 公众号 AI 编辑 | `internal/oaedit/{model,client,agent}.go` | 以单篇为范围写文案、续写、排版、审稿和编排初稿。`Client.Stream` 读取 OpenAI 兼容 SSE，`Agent.Run` 产生结构化事件。`cmd/server/main.go` 依据 `config.Config.OfficialAI` 装配。 | `Validate`、`Client.Stream`、`Agent.Run`、`Request`、`Event`。`OFFICIAL_AI_ENDPOINT`、`OFFICIAL_AI_MODEL`、`OFFICIAL_AI_API_KEY` 控制可用性。 |
+| 公众号 AI 编辑 | `internal/oaedit/{model,client,agent,prompts,prompt_repository}.go`、`internal/userapi/official_ai.go` | 写文案、续写、排版、审稿及编排草稿。每次请求读取一次数据库提示词快照，所有阶段共用固定 system 前缀，文章及本次要求放在 user 消息。操作审计记录快照版本 ID。 | `Validate`、`Client.Stream`、`NewAgentWithPrompts`、`Agent.Run`、`PromptRepository.Snapshot`。模型仍由 `OFFICIAL_AI_ENDPOINT`、`OFFICIAL_AI_MODEL`、`OFFICIAL_AI_API_KEY` 配置。 |
+| 管理端 Agent 提示词 | `internal/adminapi/official_ai_prompts.go` | 分别管理人设、工作内容、多条规则及四项技能。用预期版本防止覆盖并校验组装总长。 | `registerOfficialAIPrompts`、`PromptRepository.List`、`CreateRule`、`Save`、`Versions`、`Restore` |
 | 租户权限清单 | `internal/tenantperm/perm.go` | owner、admin、user 角色与 13 个可配置权限点，校验角色授予上限 | `Role`、`Key`、`ParseRole`、`Catalog`/`Lookup`/`Grantable`/`Defaults`/`Normalize` |
 | 模板项目与入库 | `internal/mpdev/visibility.go`、`template_imports.go` | 读写项目和租户分配、管理模板归属和入库记录。未归项目的模板对租户不可见 | `TemplateProjectRepository`、`TemplatePolicy.VisibleTo`、`TemplateImport.Candidates` |
 | 平台设置 | `internal/platformsetting/` | 额度读写、可编辑 KV、GFS 凭据加密及官网配置 | `Get`/`Update`、`ListSettings`/`UpdateSetting`、`GFSConfig`、`PublicSite`/`Site`/`UpdateSite` |
@@ -585,6 +588,7 @@ AppId 校验用**解密后**返回的 appid，而非外层未签名信封里的 
 | `authorizer_token` | `internal/authorizer/repository.go` | 授权方令牌。**写入只有三个窄方法**：`SaveRefreshToken`（只动 refresh 列）、`SaveAccessToken` 与 `ClearAccessToken`（都只动 access 列）——全覆盖的 `UpsertToken` 已删除，因为"漏带字段静默清空"的形态曾两次发作 |
 | `authorizer` | `internal/authorizer/repository.go` | 授权方账号信息与授权状态。`SaveProfile` 更新账号资料，`SetAuthStatus` 更新授权状态和对应时间，`ownership.go` 更新 `tenant_id` 和 `tenant_bound_at`。`raw_info` 保存微信 `authorizer_info` 子对象的解析前快照 |
 | `system_config` | `internal/systemconfig/repository.go`、`internal/platformsetting/kv.go` | `singleton='X'` 唯一保留给服务商凭据和初始化。运营配置使用 `singleton=NULL`，按 `config_key` 唯一，记录值和备注。GFS 两项密钥加密并绑定服务地址。预置 KV 通过 CLI 手动迁移 |
+| `oa_prompt` · `oa_prompt_version` | `internal/oaedit/prompt_repository.go` | 配置项持有生效版本指针。保存和恢复在事务中校验版本并追加历史。初始配置和版本使用负数 ID |
 | `mp_version` | `internal/mpversion/repository.go` | 小程序版本流水。一行 = 一次 commit 产生的版本尝试，`stage` 随流程推进。**体验版必须本地记账**：微信有 `POST /wxa/commit` 却**没有**把体验版信息查回来的接口。**刻意不加 `(appid,user_version)` 唯一键**——微信允许用同一版本号反复 commit 覆盖体验版。索引用 `created_at` 而非设计稿写的 `id`（Redis INCR 不保证单调）。`committed` + `audit_id≠0` 表示**审核被撤回后退回体验版**，没有第七个 stage |
 | `official_publish_job` | `internal/officialcontent/repository.go` | 按空间和账号读取发布快照。微信任务 ID 在账号内唯一，草稿在账号内只能有一个活动槽位，按递增版本更新。DDL 在 `sqls/develop/develop.sql`。 |
 | `mp_registration_attempt` | `internal/mpregistration/repository.go` | 按发起账号和空间读取尝试，唯一票据摘要防重复提交，可空的唯一来源槽位阻止并行创建 |
