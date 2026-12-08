@@ -281,7 +281,7 @@ token 字段时，直接序列化会静默泄露。同理 `authorizers/:appid` �
 | 🌐 | POST | /auth/login/sms | `internal/userapi/auth.go` | 短信登录。未注册手机号通过登录验证码后创建无密码账号并登录 |
 | 🌐 | POST | /auth/login/password | `internal/userapi/auth.go` | 已创建且设置了密码的账号可用密码登录，连续输错触发锁定 |
 | 🌐 | POST | /auth/password | `internal/userapi/auth.go` | 验证重置场景短信，条件更新密码并递增会话版本 |
-| 🌐 | GET | /auth/wechat/scan/callback | `internal/userapi/scan.go` | 微信扫码回调，使用一次性 state，重定向到无授权参数的结果页 |
+| 🌐 | GET | /auth/wechat/scan/callback | `internal/userapi/scan.go`、`scanresult.go`、`scanresult.html` | 微信扫码回调，使用一次性 state，303 跳转到同路径的公开结果页。服务端渲染独立手机 HTML，品牌从同源 `/api/public/v1/site` 获取，处理中显示水波纹 |
 | 🔒 | POST | /auth/logout | `internal/userapi/auth.go` | 吊销当前会话 |
 | 🔒 | GET | /auth/me | `internal/userapi/auth.go` | 当前账号、可选昵称及密码设置状态 |
 | 🔒 | PUT | /auth/nickname | `internal/userapi/auth.go` | 保存当前账号的 `{nickname}`，最多 40 个字符，空字符串清除 |
