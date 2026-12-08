@@ -46,6 +46,9 @@ services:
       OPS_TOKEN: ${OPS_TOKEN:-}
       USER_AUTH_REDIRECT_HOSTS: ${USER_AUTH_REDIRECT_HOSTS:-}
       USER_AUTH_PUBLIC_ORIGINS: ${USER_AUTH_PUBLIC_ORIGINS:-http://localhost:8082}
+      OFFICIAL_AI_ENDPOINT: ${OFFICIAL_AI_ENDPOINT:-}
+      OFFICIAL_AI_MODEL: ${OFFICIAL_AI_MODEL:-}
+      OFFICIAL_AI_API_KEY: ${OFFICIAL_AI_API_KEY:-}
     volumes:
       - server-data:/app/data
     ports:
