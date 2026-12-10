@@ -359,7 +359,7 @@ token 字段时，直接序列化会静默泄露。同理 `authorizers/:appid` �
 | METHOD | 路径 | 权限与说明 |
 |---|---|---|
 | GET | /capabilities | 已通过账号范围检查的成员，读取素材、草稿、发布和 AI 编辑能力。AI 未配置时返回 `ai.available=false` |
-| 📡 POST | /ai | `internal/userapi/official_ai.go`，`oa.content.manage`、账号范围、微信草稿能力和同源请求头。开流前使用标准信封，成功后逐行返回 NDJSON，支持取消和阶段错误。各操作选择独立角色。计费启用时用 `X-AI-Run-ID` 幂等冻结；旧 `draft` 开流前返回不可用 |
+| 📡 POST | /ai | `internal/userapi/official_ai.go`，`oa.content.manage`、账号范围、微信草稿能力和同源请求头。开流前使用标准信封，成功后根据 `Accept` 返回 SSE 或兼容 NDJSON；SSE 客户端通过 `X-AI-Reasoning: 1` 接收独立思考事件。支持取消和阶段错误。各操作选择独立角色。计费启用时用 `X-AI-Run-ID` 幂等冻结；旧 `draft` 开流前返回不可用 |
 | GET | /materials、/materials/detail、/materials/file | 读取永久素材及历史图文分组。文件同源读取，支持 Range |
 | POST | /materials、/article-images | `oa.content.manage`，分别上传永久素材与正文图片 |
 | DELETE | /materials | `oa.content.manage`，图片、视频、语音支持删除 |
@@ -428,7 +428,7 @@ token 字段时，直接序列化会静默泄露。同理 `authorizers/:appid` �
 | 租户邀请 | `internal/tenant/invitations.go` | 查待办邀请、发出或撤回邀请、按手机号加入租户。个人邀请列表和接受操作仅适用于启用的租户 | `ListInvitations`/`ListPendingInvitations`、`Invite`/`RevokeInvitation`/`RespondInvitation` |
 | 授权方分配 | `internal/tenant/assignments.go` | 查询 user 的授权方分配并整组替换 | `ListMemberAuthorizers`/`ReplaceMemberAuthorizers`/`HasMemberAuthorizer` |
 | 公众号内容与发布 | `internal/officialcontent/` | 素材、按篇和分组校验草稿版本、发布快照、并发槽位与回调更新 | `Service.Capabilities`、`GetDraft`/`CreateDraft`/`UpdateDraft`、`SubmitPublish`/`RefreshPublishJob`/`ResolvePublishJob`、`Handle`。微信客户端见 `pkg/wxopen/official_account.go`，由 `bootstrap.Registry.OfficialContent` 装配。 |
-| 公众号 AI 编辑 | `internal/oaedit/{model,client,agent,prompts,agent_repository}.go`、`internal/userapi/official_ai.go` | 写文案、排版、续写、审稿各按角色取一个运行快照，包含 Agent、正文、连接和计费配置。审计记录 Agent、提供商和模型。 | `RoleForOperation`、`AgentRepository.Resolve` / `Available`、`Agent.Run`。旧 `draft` 在开流前返回不可用。 |
+| 公众号 AI 编辑 | `internal/oaedit/{model,client,agent,prompts,agent_repository}.go`、`internal/userapi/official_ai.go` | 写文案、排版、续写、审稿各按角色取一个运行快照，包含 Agent、正文、连接和计费配置。`ModelDelta` 单独传递提供商正文和 `reasoning_content`，支持思考的 SSE 客户端在正文开始前接收思考事件。写文案和续写按正文增量推送，旧客户端使用 NDJSON。审计记录 Agent、提供商和模型。 | `RoleForOperation`、`AgentRepository.Resolve` / `Available`、`Agent.Run` / `RunText`。旧 `draft` 在开流前返回不可用。 |
 | 管理端 AI 提供商 | `internal/adminapi/ai_agents.go`、`internal/oaedit/{provider_repository,model_endpoint}.go` | 连接集中配置，密钥加密。按同一出站规则调用目录和模型，目录请求禁止重定向。 | `ModelRepository.Providers` / `SaveProvider` / `DeleteProvider` / `ProviderModels` |
 | 管理端 AI 模型定价 | `internal/adminapi/official_ai_prices.go`、`internal/oaedit/{agent_billing,pricing,price_repository}.go` | 按提供商与上游型号维护倍率、用量及定价版本。默认档和时段档按北京时间匹配。 | `ModelRepository.ListModelBilling` / `SaveModelBilling` / `ListPrices` / `SavePrice` / `DeletePrice` |
 | 工作空间 AI 扣点 | `internal/aicredit/{service,cost,repository,model}.go`、`internal/adminapi/official_ai_credits.go` | 工作空间共享钱包。任务按 Agent 所选模型的用量上限冻结，按阶段报价和实际用量结算。缺少最终用量的阶段免扣点，异常超额进入待结算。 | `Service.Prepare`、`Run.Stream` / `Finish`、`Repository.Adjust` / `Reconcile` |
