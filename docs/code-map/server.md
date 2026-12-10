@@ -320,6 +320,7 @@ token 字段时，直接序列化会静默泄露。同理 `authorizers/:appid` �
 | GET | /permission-catalog | `internal/userapi/management.go` | 11 项权限点，来自 `internal/tenantperm/perm.go` 的 `Catalog` |
 | GET / PUT | /roles/:role/permissions | `internal/userapi/management.go` | 成员查看，owner 整组覆盖 |
 | GET | /oplog | `internal/userapi/operation_log.go` | `oplog.view` 查看本租户操作审计 |
+| GET | /ai-credits/balance、/ai-credits/ledger | `internal/userapi/workspace_credits.go` | 成员查看本空间点数及简化流水。流水支持获取或消耗筛选，按入账时间和记录 ID 向后分页。 |
 | GET | /authorizers | `internal/userapi/authorizers.go` | 当前租户授权方和原始 `service_type`，user 只列分配给自己的授权方 |
 | GET | /auth-url | `internal/userapi/authorization.go` | `authorizer.authorize` 生成授权链接。仅允许 `USER_AUTH_REDIRECT_HOSTS` 列出的回跳主机 |
 | POST | /authorizers/claim | `internal/userapi/authorization.go` | `authorizer.authorize` 用一次性 state 与授权码认领，成功返回 appid |
@@ -428,6 +429,7 @@ token 字段时，直接序列化会静默泄露。同理 `authorizers/:appid` �
 | 管理端 AI 模型 | `internal/adminapi/official_ai_models.go`、`internal/oaedit/{model_repository,model_endpoint}.go` | 管理 OpenAI 兼容地址、加密 API Key、每模型倍率与计费用量上限。 | `registerOfficialAIModels`、`ModelRepository.List` / `Create` / `Save` |
 | 管理端 AI 模型定价 | `internal/adminapi/official_ai_prices.go`、`internal/oaedit/{pricing,price_repository}.go` | 配置按版本生效的默认档和时段档，按北京时间匹配当前价格。 | `registerOfficialAIPrices`、`ModelRepository.ListPrices` / `SavePrice` / `DeletePrice`、`PriceWindow.Matches` |
 | 工作空间 AI 扣点 | `internal/aicredit/{service,cost,repository,model}.go`、`internal/adminapi/official_ai_credits.go` | 工作空间共享钱包。任务按 Agent 所选模型的用量上限冻结，按阶段报价和实际用量结算。缺少最终用量的阶段免扣点，异常超额进入待结算。 | `Service.Prepare`、`Run.Stream` / `Finish`、`Repository.Adjust` / `Reconcile` |
+| 工作台点数查询 | `internal/userapi/workspace_credits.go`、`internal/aicredit/ledger.go` | 本空间成员读取余额和已入账或免扣点的记录，流水仅返回事项所需字段。 | `Repository.Balance` / `ListLedger` |
 | 管理端公众号编辑 Agent | `internal/adminapi/official_ai_prompts.go` | 配置所用模型，分别管理人设、工作内容、规则及技能。提示词保存用预期版本防止覆盖。 | `registerOfficialAIPrompts`、`ModelRepository.AgentBinding` / `BindModel`、`PromptRepository.List` / `Save` / `Restore` |
 | 租户权限清单 | `internal/tenantperm/perm.go` | owner、admin、user 角色与 13 个可配置权限点，校验角色授予上限 | `Role`、`Key`、`ParseRole`、`Catalog`/`Lookup`/`Grantable`/`Defaults`/`Normalize` |
 | 模板项目与入库 | `internal/mpdev/visibility.go`、`template_imports.go` | 读写项目和租户分配、管理模板归属和入库记录。未归项目的模板对租户不可见 | `TemplateProjectRepository`、`TemplatePolicy.VisibleTo`、`TemplateImport.Candidates` |
