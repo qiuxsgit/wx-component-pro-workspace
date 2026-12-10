@@ -149,16 +149,19 @@ ticket 每 10 分钟一推可自然补齐，**授权事件不会**。**窗口不
 |🔒| PATCH | /accounts/:id | 管理员会话 | 修改 `{status}` 或 `{tenant_quota}`，`tenant_quota: null` 恢复平台默认值 |
 |🔒| GET / PUT | /platform/settings | 管理员会话 | 兼容接口，读取或整组更新两个额度 KV |
 |🔒| GET / PATCH | /platform/system-settings · /platform/system-settings/:key | 管理员会话 | 列出设置，逐项保存值和备注。GFS 密钥只显示配置状态 |
-|🔒| GET / POST | /platform/ai-models | 平台所有者或管理员 | 读取或新增模型、倍率和单次计费用量上限。密钥只返回设置状态。旧版管理端仍可读取公众号模型绑定。|
-|🔒| PUT | /platform/ai-models/:id · /platform/ai-models/active | 平台所有者或管理员 | 编辑模型。接口变更须重输密钥。`/active` 兼容上版管理端，写入公众号编辑 Agent 的模型绑定。|
+|🔒| GET / POST | /platform/ai-providers | 平台所有者或管理员 | 列出或创建提供商。密钥只返回配置状态，接口地址只在提供商管理响应中出现。 |
+|🔒| PUT / DELETE | /platform/ai-providers/:id | 同上 | 编辑提供商或删除未被 Agent、计费记录引用的提供商。 |
+|🔒| GET | /platform/ai-providers/:id/models | 同上 | 由服务端代理 `/models`，只返回上游模型 ID 与显示名。 |
+|🔒| GET / POST | /platform/ai-agents | 同上 | 列出预设角色和 Agent，新增默认停用。保存提供商、模型及四类配置引用。 |
+|🔒| PUT / DELETE | /platform/ai-agents/:id · PUT /platform/ai-agents/:id/status | 同上 | 更新、删除停用 Agent；启停提交 `expected_active_id`，同角色原子替换。 |
+|🔒| GET / POST / PUT / DELETE | /platform/ai-assets/:kind · /platform/ai-assets/:kind/:id | 同上 | 单独管理人设、工作内容、规则及技能的当前正文和引用数。 |
+|🔒| GET / PUT | /platform/ai-model-prices/billing | 同上 | 按提供商和上游型号更新倍率与输入、输出用量上限，保持数字计费 ID。 |
 |🔒| GET / POST | /platform/ai-model-prices | 平台所有者或管理员 | 查询或新增定价版本。以模型配置 ID 归属，支持默认价、缓存命中和未命中输入价、输出价及按星期的时段价。|
 |🔒| PUT / DELETE | /platform/ai-model-prices/:id | 平台所有者或管理员 | 修改或删除版本，写操作入审计。管理端按字符串传递 ID，迁移基准版本使用负 ID。|
 |🔒| GET / PUT | /platform/ai-credit-settings | 平台所有者或管理员 | 读取计费状态和点值，保存正数点值。 |
 |🔒| GET / POST | /tenants/:tid/ai-credits · /tenants/:tid/ai-credits/adjustments | 平台所有者或管理员 | 读取工作空间额度和分页记录，幂等发放或调减，调整前以工作空间为范围。 |
 |🔒| POST | /tenants/:tid/ai-credits/:id/reconcile | 平台所有者或管理员 | 按原价格快照核对待结算用量，事务结算。 |
-|🔒| GET | /platform/ai-agent/prompts · /platform/ai-agent/prompts/:id/versions | 平台所有者或管理员 | 查各配置的当前内容和历史版本。列表返回公众号编辑 Agent 绑定的模型 ID 和名称，ID 按字符串传递 |
-|🔒| PUT | /platform/ai-agent/model | 平台所有者或管理员 | 为公众号编辑 Agent 绑定已有模型。`model_id` 使用字符串。 |
-|🔒| POST / PUT | /platform/ai-agent/prompts/rules · /platform/ai-agent/prompts/:id · /platform/ai-agent/prompts/:id/restore | 平台所有者或管理员 | 新增规则、按当前版本保存、恢复旧内容为新版本。版本冲突返回 409，变更写入操作审计 |
+|🔒| 原方法 | /platform/ai-agent/prompts* · /platform/ai-agent/model · /platform/ai-models* | 平台所有者或管理员 | 旧入口返回升级提示 `40920`。 |
 |🔒| GET / PUT | /platform/public-site | 管理员会话 | 官网名称、平台图标和工作台地址。PUT 按收到的字段更新，空 `icon_file_id` 恢复内置图标 |
 |🔒| POST | /platform/public-site/upload-token | 管理员会话 | 签发 GFS 直传策略和与本次目录绑定的上传凭证 |
 |🔒| GET / PUT | /platform/sms-providers | 管理员会话 | 读取脱敏供应商状态或整组保存启用顺序、凭据、签名和模板 |
@@ -356,7 +359,7 @@ token 字段时，直接序列化会静默泄露。同理 `authorizers/:appid` �
 | METHOD | 路径 | 权限与说明 |
 |---|---|---|
 | GET | /capabilities | 已通过账号范围检查的成员，读取素材、草稿、发布和 AI 编辑能力。AI 未配置时返回 `ai.available=false` |
-| 📡 POST | /ai | `internal/userapi/official_ai.go`，`oa.content.manage`、账号范围、微信草稿能力和同源请求头。开流前使用标准信封，成功后逐行返回 NDJSON，支持取消和阶段错误。计费已启用时使用 `X-AI-Run-ID` 做工作空间内的幂等冻结 |
+| 📡 POST | /ai | `internal/userapi/official_ai.go`，`oa.content.manage`、账号范围、微信草稿能力和同源请求头。开流前使用标准信封，成功后逐行返回 NDJSON，支持取消和阶段错误。各操作选择独立角色。计费启用时用 `X-AI-Run-ID` 幂等冻结；旧 `draft` 开流前返回不可用 |
 | GET | /materials、/materials/detail、/materials/file | 读取永久素材及历史图文分组。文件同源读取，支持 Range |
 | POST | /materials、/article-images | `oa.content.manage`，分别上传永久素材与正文图片 |
 | DELETE | /materials | `oa.content.manage`，图片、视频、语音支持删除 |
@@ -425,12 +428,12 @@ token 字段时，直接序列化会静默泄露。同理 `authorizers/:appid` �
 | 租户邀请 | `internal/tenant/invitations.go` | 查待办邀请、发出或撤回邀请、按手机号加入租户。个人邀请列表和接受操作仅适用于启用的租户 | `ListInvitations`/`ListPendingInvitations`、`Invite`/`RevokeInvitation`/`RespondInvitation` |
 | 授权方分配 | `internal/tenant/assignments.go` | 查询 user 的授权方分配并整组替换 | `ListMemberAuthorizers`/`ReplaceMemberAuthorizers`/`HasMemberAuthorizer` |
 | 公众号内容与发布 | `internal/officialcontent/` | 素材、按篇和分组校验草稿版本、发布快照、并发槽位与回调更新 | `Service.Capabilities`、`GetDraft`/`CreateDraft`/`UpdateDraft`、`SubmitPublish`/`RefreshPublishJob`/`ResolvePublishJob`、`Handle`。微信客户端见 `pkg/wxopen/official_account.go`，由 `bootstrap.Registry.OfficialContent` 装配。 |
-| 公众号 AI 编辑 | `internal/oaedit/{model,client,agent,prompts,prompt_repository,model_repository}.go`、`internal/userapi/official_ai.go` | 写文案、续写、排版、审稿及编排草稿。请求启动时读取公众号编辑 Agent 的模型绑定和提示词快照，所有阶段复用配置。文章及本次要求放在 user 消息。审计记录提示词版本 ID。 | `ModelRepository.ModelForAgent`、`PromptRepository.Snapshot`、`NewAgentWithPrompts`、`Agent.Run`。公众号编辑未绑定且计费关闭时可沿用 `OFFICIAL_AI_*` 环境变量。 |
-| 管理端 AI 模型 | `internal/adminapi/official_ai_models.go`、`internal/oaedit/{model_repository,model_endpoint}.go` | 管理 OpenAI 兼容地址、加密 API Key、每模型倍率与计费用量上限。 | `registerOfficialAIModels`、`ModelRepository.List` / `Create` / `Save` |
-| 管理端 AI 模型定价 | `internal/adminapi/official_ai_prices.go`、`internal/oaedit/{pricing,price_repository}.go` | 配置按版本生效的默认档和时段档，按北京时间匹配当前价格。 | `registerOfficialAIPrices`、`ModelRepository.ListPrices` / `SavePrice` / `DeletePrice`、`PriceWindow.Matches` |
+| 公众号 AI 编辑 | `internal/oaedit/{model,client,agent,prompts,agent_repository}.go`、`internal/userapi/official_ai.go` | 写文案、排版、续写、审稿各按角色取一个运行快照，包含 Agent、正文、连接和计费配置。审计记录 Agent、提供商和模型。 | `RoleForOperation`、`AgentRepository.Resolve` / `Available`、`Agent.Run`。旧 `draft` 在开流前返回不可用。 |
+| 管理端 AI 提供商 | `internal/adminapi/ai_agents.go`、`internal/oaedit/{provider_repository,model_endpoint}.go` | 连接集中配置，密钥加密。按同一出站规则调用目录和模型，目录请求禁止重定向。 | `ModelRepository.Providers` / `SaveProvider` / `DeleteProvider` / `ProviderModels` |
+| 管理端 AI 模型定价 | `internal/adminapi/official_ai_prices.go`、`internal/oaedit/{agent_billing,pricing,price_repository}.go` | 按提供商与上游型号维护倍率、用量及定价版本。默认档和时段档按北京时间匹配。 | `ModelRepository.ListModelBilling` / `SaveModelBilling` / `ListPrices` / `SavePrice` / `DeletePrice` |
 | 工作空间 AI 扣点 | `internal/aicredit/{service,cost,repository,model}.go`、`internal/adminapi/official_ai_credits.go` | 工作空间共享钱包。任务按 Agent 所选模型的用量上限冻结，按阶段报价和实际用量结算。缺少最终用量的阶段免扣点，异常超额进入待结算。 | `Service.Prepare`、`Run.Stream` / `Finish`、`Repository.Adjust` / `Reconcile` |
 | 工作台点数查询 | `internal/userapi/workspace_credits.go`、`internal/aicredit/ledger.go` | 本空间成员读取余额和已入账或免扣点的记录，流水仅返回事项所需字段。 | `Repository.Balance` / `ListLedger` |
-| 管理端公众号编辑 Agent | `internal/adminapi/official_ai_prompts.go` | 配置所用模型，分别管理人设、工作内容、规则及技能。提示词保存用预期版本防止覆盖。 | `registerOfficialAIPrompts`、`ModelRepository.AgentBinding` / `BindModel`、`PromptRepository.List` / `Save` / `Restore` |
+| 管理端 Agent 与四类配置 | `internal/adminapi/ai_agents.go`、`internal/oaedit/{agent_repository,agent_assets}.go` | 启停与共享资源写入持同一锁，角色只有一个启用指针。保存配置后，后续任务读取当前正文。 | `AgentRepository.List` / `Save` / `SetActive` / `Delete` / `ListAssets` / `SaveAsset` / `DeleteAsset` |
 | 租户权限清单 | `internal/tenantperm/perm.go` | owner、admin、user 角色与 13 个可配置权限点，校验角色授予上限 | `Role`、`Key`、`ParseRole`、`Catalog`/`Lookup`/`Grantable`/`Defaults`/`Normalize` |
 | 模板项目与入库 | `internal/mpdev/visibility.go`、`template_imports.go` | 读写项目和租户分配、管理模板归属和入库记录。未归项目的模板对租户不可见 | `TemplateProjectRepository`、`TemplatePolicy.VisibleTo`、`TemplateImport.Candidates` |
 | 平台设置 | `internal/platformsetting/` | 额度读写、可编辑 KV、GFS 凭据加密及官网配置 | `Get`/`Update`、`ListSettings`/`UpdateSetting`、`GFSConfig`、`PublicSite`/`Site`/`UpdateSite` |
@@ -601,10 +604,11 @@ AppId 校验用**解密后**返回的 appid，而非外层未签名信封里的 
 | `authorizer_token` | `internal/authorizer/repository.go` | 授权方令牌。**写入只有三个窄方法**：`SaveRefreshToken`（只动 refresh 列）、`SaveAccessToken` 与 `ClearAccessToken`（都只动 access 列）——全覆盖的 `UpsertToken` 已删除，因为"漏带字段静默清空"的形态曾两次发作 |
 | `authorizer` | `internal/authorizer/repository.go` | 授权方账号信息与授权状态。`SaveProfile` 更新账号资料，`SetAuthStatus` 更新授权状态和对应时间，`ownership.go` 更新 `tenant_id` 和 `tenant_bound_at`。`raw_info` 保存微信 `authorizer_info` 子对象的解析前快照 |
 | `system_config` | `internal/systemconfig/repository.go`、`internal/platformsetting/kv.go` | `singleton='X'` 唯一保留给服务商凭据和初始化。运营配置使用 `singleton=NULL`，按 `config_key` 唯一，记录值和备注。GFS 两项密钥加密并绑定服务地址。预置 KV 通过 CLI 手动迁移 |
-| `oa_model` · `oa_model_selection` | `internal/oaedit/model_repository.go` | 模型连接凭据、倍率、单次计费用量上限。按 Agent 角色预置 ID 维护模型绑定，`-1` 为现有公众号编辑 Agent。 |
+| `oa_ai_provider` · `oa_ai_agent` · `oa_ai_role` | `internal/oaedit/{provider_repository,agent_repository}.go` | 提供商连接与加密密钥、Agent 模型和配置引用、四个预置角色的启用指针。 |
+| `oa_model` · `oa_model_selection` | `internal/oaedit/{agent_billing,model_repository}.go` | `oa_model` 按提供商和型号保存倍率及用量上限，保留计费 ID。`oa_model_selection` 供旧绑定迁移。 |
 | `oa_model_price` | `internal/oaedit/price_repository.go` | 按模型配置保存生效时间、三项 Token 成本、星期及时间窗、启用与备注。旧模型成本一次迁入负 ID 基准版本 |
 | `oa_credit_config` · `oa_credit_wallet` · `oa_credit_entry` | `internal/aicredit/repository.go` | 平台计费启用状态及点值。按工作空间维护可用、冻结和消耗，记录调整与逐次模型结算。旧模型上限字段供历史迁移使用。 |
-| `oa_prompt` · `oa_prompt_version` | `internal/oaedit/prompt_repository.go` | 配置项持有生效版本指针。保存和恢复在事务中校验版本并追加历史。初始配置和版本使用负数 ID |
+| `oa_prompt` · `oa_prompt_version` | `internal/oaedit/agent_assets.go` | `oa_prompt.content` 保存人设、工作内容、规则、技能的当前正文。`oa_prompt_version` 保留升级前的历史。 |
 | `mp_version` | `internal/mpversion/repository.go` | 小程序版本流水。一行 = 一次 commit 产生的版本尝试，`stage` 随流程推进。**体验版必须本地记账**：微信有 `POST /wxa/commit` 却**没有**把体验版信息查回来的接口。**刻意不加 `(appid,user_version)` 唯一键**——微信允许用同一版本号反复 commit 覆盖体验版。索引用 `created_at` 而非设计稿写的 `id`（Redis INCR 不保证单调）。`committed` + `audit_id≠0` 表示**审核被撤回后退回体验版**，没有第七个 stage |
 | `official_publish_job` | `internal/officialcontent/repository.go` | 按空间和账号读取发布快照。微信任务 ID 在账号内唯一，草稿在账号内只能有一个活动槽位，按递增版本更新。DDL 在 `sqls/develop/develop.sql`。 |
 | `mp_registration_attempt` | `internal/mpregistration/repository.go` | 按发起账号和空间读取尝试，唯一票据摘要防重复提交，可空的唯一来源槽位阻止并行创建 |
@@ -664,6 +668,7 @@ DDL 三个目录：`sqls/develop/develop.sql`（未归档增量，新 DDL 只追
 
 | 子命令 | 作用 | 关键限制 |
 |--------|------|---------|
+| `import-official-ai` | 导入旧环境变量配置。仅在升级 SQL 后、首次切换前运行。 | `AgentRepository.ImportLegacy`，加密保存提供商并幂等预置四个启用 Agent。 |
 | `execute-sql --file PATH [--count]` | 执行指定的发布 SQL，记录操作、行号和 MySQL 错误码 | 复用服务的数据库配置。`--count` 仅统计语句数。 |
 | `migrate-platform-settings [--rollback \| --from-legacy]` | 手动预置平台 KV，或按指定方向同步两项旧额度 | `cmd/admin-cli/migrate_platform_settings.go`，事务内执行。 |
 | `sync-authorizers [--dry-run]` | 拉微信侧全量 appid 与本地对账 | **[重要] 能发现"微信有本地无"，但补不回凭据**——`api_get_authorizer_list` 只返回 appid 不返回 `refresh_token`。分页三条终止条件：不足一页 / 返回 0 条 / `maxPages` 安全阀（**耗尽时返回 `nil` 报错，不返回部分结果**，否则对账结论会错得离谱却看不出来） |

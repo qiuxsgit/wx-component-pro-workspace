@@ -21,10 +21,12 @@
 |🔒| `/platform/status`、`/platform/authorize`（旧入口） | 同上 | 重定向 `/` | — |
 |🔒| `/platform/sms-providers` | 同上 | `features/platform/SmsProvidersPage` | `GET/PUT /platform/sms-providers`，管理启用顺序、凭据和模板。读取仅提供凭据是否已设置。 |
 |🔒| `/platform/settings` | 同上 | `features/platform/SystemSettingsPage` | `GET /platform/system-settings`、`PATCH /platform/system-settings/:key`，逐项编辑值和备注。 |
-|🔒| `/platform/ai-models` | `RequireSession` + `AppShell` | `features/platform/AIModelsPage` | `/platform/ai-models`，新增和编辑模型，配置连接、倍率与计费用量上限 |
-|🔒| `/platform/ai-model-prices` | 同上 | `features/platform/AIModelPricesPage`、`AIModelPriceForm` | `/platform/ai-model-prices`，模型定价版本、分时档明细、新建、编辑及删除 |
+|🔒| `/platform/ai-models` | `RequireSession` + `AppShell` | 旧链接重定向 `/platform/ai-model-prices` | — |
+|🔒| `/platform/ai-providers` | 同上 | `features/platform/AIProvidersPage` | 名称、接口地址、协议、API Key 配置状态和引用数 |
+|🔒| `/platform/ai-assets/{persona,work,rule,skill}` | 同上 | `features/platform/AIAgentAssetPage` | `/platform/ai-assets/:kind`，分别管理当前正文和引用 |
+|🔒| `/platform/ai-model-prices` | 同上 | `features/platform/AIModelPricesPage`、`AIModelPriceForm` | `/platform/ai-model-prices` 与 `/billing`，按提供商和模型管理倍率、用量与价格版本 |
 |🔒| `/platform/ai-credit-settings` | 同上 | `features/platform/AICreditSettingsPage` | `/platform/ai-credit-settings`，查看计费状态并保存点值 |
-|🔒| `/platform/ai-agent` | `RequireSession` + `AppShell` | `features/platform/AIAgentPage` | `/platform/ai-agent/prompts`，独立编辑人设、工作内容、规则及技能，支持版本历史和恢复 |
+|🔒| `/platform/ai-agent` | `RequireSession` + `AppShell` | `features/platform/AIAgentPage` | `/platform/ai-agents`，角色与状态筛选、同角色启用替换、停用后删除，列表只显示提供商和上游模型名称 |
 |🔒| `/platform/public-site` | 同上 | `features/platform/PublicSitePage` | `GET/PUT /platform/public-site`、`POST /platform/public-site/upload-token`，修改名称、图标和工作台入口。 |
 |🔒| `/platform/admin-users` | `RequireSession` + 所有者角色 | `features/platform/PlatformAdminUsersPage` | `GET/POST /admin-users`、`PATCH /admin-users/:id`，管理员直接访问显示无权限。 |
 |🔒| `/customers/accounts` | 同上 | `features/customers/CustomerAccountsPage` | `/accounts`、`/accounts/:id`、`/platform/settings`，按手机号前缀查询，管理账号状态和自助建租户额度 |
@@ -93,12 +95,12 @@
 | 客户管理数据 | `src/lib/queries.ts`、`src/lib/types.ts` | 客户账号、租户及默认额度查询与编辑。手机号查看走独立 POST | `useCustomerAccounts`、`usePlatformTenants`、`usePlatformTenant`、`usePlatformSettings`、`requestAccountPhone` |
 | 模板项目 | `src/lib/queries.ts`、`src/lib/types.ts` | `CodeTemplate.project` 是范围来源，未归项目为 null。模板库分别读取普通、标准，平台上传保留原查询方式 | `TemplateProject`、`TemplateImport`、`useTemplateProjects`、`useSaveTemplateProject`、`useAssignTemplateProject`、`useResolveTemplateImport` |
 | 系统设置与官网品牌 | `src/lib/queries.ts`、`src/lib/api.ts` | 逐项保存后刷新相关查询。品牌读公开配置。GFS 跨域请求使用独立直传处理，文件 ID 按字符串传递 | `useSystemSettings`、`useSaveSystemSetting`、`usePublicSite`、`useUploadPublicSiteIcon`、`apiGetPublicSite`、`uploadToGFS` |
-| AI 模型 | `src/lib/queries.ts`、`src/lib/types.ts` | 新增和编辑模型、倍率及计费用量上限。倍率和 ID 均为字符串。 | `useAIModels`、`useSaveAIModel` |
-| 公众号 AI 模型定价 | `src/lib/queries.ts`、`src/lib/types.ts` | 默认档与时段档的三项 Token 成本使用十进制字符串。 | `useAIModelPrices`、`useSaveAIModelPrice`、`useDeleteAIModelPrice` |
+| AI 提供商 | `src/lib/queries.ts`、`src/lib/types.ts`、`features/platform/AIModelPicker` | 按提供商 ID 调用服务端模型目录，切换清空旧模型。列表和下拉显示上游模型名。 | `useAIProviders`、`useAIProviderModels`、`useSaveAIProvider` |
+| 公众号 AI 模型定价 | `src/lib/queries.ts`、`src/lib/types.ts` | 默认档与时段档的三项 Token 成本使用十进制字符串。 | `useAIModelBilling`、`useSaveAIModelBilling`、`useAIModelPrices`、`useSaveAIModelPrice`、`useDeleteAIModelPrice` |
 | 工作空间 AI 额度 | `src/lib/queries.ts`、`src/lib/types.ts` | 查询余额与记录、发放调减、核对待结算用量、保存平台点值。余额和数据库 ID 用字符串。 | `useAICredits`、`useAdjustAICredits`、`useReconcileAICredits`、`useAICreditSettings` |
-| 公众号编辑 Agent | `src/lib/queries.ts`、`src/lib/types.ts` | 从模型库选择该 Agent 使用的模型。查询生效提示词和历史，保存提示词时提交编辑起点版本。409 刷新生效配置并在弹窗保留输入。 | `useBindOfficialAIAgentModel`、`useAIAgentPrompts`、`useAIAgentPromptVersions`、`useSaveAIAgentPrompt` |
+| Agent 与四类配置 | `src/lib/queries.ts`、`src/lib/types.ts` | Agent 选模型及配置引用，启停提交列表上的当前启用 ID。409 刷新确认目标。配置正文保存后作用于新任务。 | `useAIAgents`、`useSaveAIAgent`、`useChangeAIAgent`、`useAIAssets`、`useSaveAIAsset` |
 | 平台管理员 | `src/lib/queries.ts`、`src/lib/types.ts` | 会话的 `AuthIdentity.role` 用于导航与路由；列表、创建、更新 | `AuthIdentity`、`PlatformAdminUser`、`usePlatformAdminUsers`/`useCreatePlatformAdminUser`/`useUpdatePlatformAdminUser` |
-| 外壳 | `src/app/AppShell.tsx`、`src/app/router.tsx` | 左栏分首页、客户管理、平台运维和平台设置。顶栏常驻服务商状态。当前图标用于导航品牌标和全局 favicon | `AppShell`、`AppRoutes` |
+| 外壳 | `src/app/AppShell.tsx`、`src/app/router.tsx` | 左栏分首页、客户管理、平台运维、AI 管理和平台设置。顶栏常驻服务商状态。当前图标用于导航品牌标和全局 favicon | `AppShell`、`AppRoutes` |
 
 ## 组件
 
