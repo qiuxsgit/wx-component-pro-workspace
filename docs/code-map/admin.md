@@ -21,13 +21,15 @@
 |🔒| `/platform/status`、`/platform/authorize`（旧入口） | 同上 | 重定向 `/` | — |
 |🔒| `/platform/sms-providers` | 同上 | `features/platform/SmsProvidersPage` | `GET/PUT /platform/sms-providers`，管理启用顺序、凭据和模板。读取仅提供凭据是否已设置。 |
 |🔒| `/platform/settings` | 同上 | `features/platform/SystemSettingsPage` | `GET /platform/system-settings`、`PATCH /platform/system-settings/:key`，逐项编辑值和备注。 |
-|🔒| `/platform/ai-models` | `RequireSession` + `AppShell` | `features/platform/AIModelsPage` | `/platform/ai-models`，新增、编辑和切换公众号编辑模型，预览成本乘倍率后的单价 |
+|🔒| `/platform/ai-models` | `RequireSession` + `AppShell` | `features/platform/AIModelsPage` | `/platform/ai-models`，新增、编辑和切换公众号编辑模型，配置连接与模型倍率 |
+|🔒| `/platform/ai-model-prices` | 同上 | `features/platform/AIModelPricesPage`、`AIModelPriceForm` | `/platform/ai-model-prices`，模型定价版本、分时档明细、新建、编辑及删除 |
+|🔒| `/platform/ai-credit-settings` | 同上 | `features/platform/AICreditSettingsPage` | `/platform/ai-credit-settings`，查看计费状态并保存点值 |
 |🔒| `/platform/ai-agent` | `RequireSession` + `AppShell` | `features/platform/AIAgentPage` | `/platform/ai-agent/prompts`，独立编辑人设、工作内容、规则及技能，支持版本历史和恢复 |
 |🔒| `/platform/public-site` | 同上 | `features/platform/PublicSitePage` | `GET/PUT /platform/public-site`、`POST /platform/public-site/upload-token`，修改名称、图标和工作台入口。 |
 |🔒| `/platform/admin-users` | `RequireSession` + 所有者角色 | `features/platform/PlatformAdminUsersPage` | `GET/POST /admin-users`、`PATCH /admin-users/:id`，管理员直接访问显示无权限。 |
 |🔒| `/customers/accounts` | 同上 | `features/customers/CustomerAccountsPage` | `/accounts`、`/accounts/:id`、`/platform/settings`，按手机号前缀查询，管理账号状态和自助建租户额度 |
 |🔒| `/customers/tenants` | 同上 | `features/customers/TenantsPage` | `/tenants`、`/tenants/:tid`，按名称、所有者手机号和状态查询、代建与启停 |
-|🔒| `/customers/tenants/:tid` | 同上 | `features/customers/TenantDetailPage` | `/tenants/:tid`，查看成员、授权方和角色权限，管理租户状态 |
+|🔒| `/customers/tenants/:tid` | 同上 | `features/customers/TenantDetailPage` | `/tenants/:tid`，查看成员、授权方和角色权限，管理租户状态。AI 额度页签由 `TenantAICredits` 提供，对应 `/tenants/:tid/ai-credits` |
 |🔒| `/platform/callback-events` | 同上 | `features/platform/CallbackEventsPage` | `/platform/callback-events`（+ 详情、重放） |
 |🔒| `/platform/token-audit` | 同上 | `features/platform/TokenAuditPage` | `/token-audit`（谁在什么时候申请了哪个账号的 access_token） |
 |🔒| `/platform/templates` | 同上 | `features/platform/TemplatesPage` | 模板库、草稿箱、模板项目。读取模板项目范围，处理待确认归属 |
@@ -91,7 +93,9 @@
 | 客户管理数据 | `src/lib/queries.ts`、`src/lib/types.ts` | 客户账号、租户及默认额度查询与编辑。手机号查看走独立 POST | `useCustomerAccounts`、`usePlatformTenants`、`usePlatformTenant`、`usePlatformSettings`、`requestAccountPhone` |
 | 模板项目 | `src/lib/queries.ts`、`src/lib/types.ts` | `CodeTemplate.project` 是范围来源，未归项目为 null。模板库分别读取普通、标准，平台上传保留原查询方式 | `TemplateProject`、`TemplateImport`、`useTemplateProjects`、`useSaveTemplateProject`、`useAssignTemplateProject`、`useResolveTemplateImport` |
 | 系统设置与官网品牌 | `src/lib/queries.ts`、`src/lib/api.ts` | 逐项保存后刷新相关查询。品牌读公开配置。GFS 跨域请求使用独立直传处理，文件 ID 按字符串传递 | `useSystemSettings`、`useSaveSystemSetting`、`usePublicSite`、`useUploadPublicSiteIcon`、`apiGetPublicSite`、`uploadToGFS` |
-| 公众号 AI 模型 | `src/lib/queries.ts`、`src/lib/types.ts` | 模型新增、编辑和切换。成本、倍率和 ID 均为字符串。刷新模型列表及 Agent 当前模型。 | `useAIModels`、`useSaveAIModel`、`useActivateAIModel` |
+| 公众号 AI 模型 | `src/lib/queries.ts`、`src/lib/types.ts` | 模型新增、编辑和切换。倍率和 ID 均为字符串。刷新模型列表及 Agent 当前模型。 | `useAIModels`、`useSaveAIModel`、`useActivateAIModel` |
+| 公众号 AI 模型定价 | `src/lib/queries.ts`、`src/lib/types.ts` | 默认档与时段档的三项 Token 成本使用十进制字符串。 | `useAIModelPrices`、`useSaveAIModelPrice`、`useDeleteAIModelPrice` |
+| 工作空间 AI 额度 | `src/lib/queries.ts`、`src/lib/types.ts` | 查询余额与记录、发放调减、核对待结算用量、保存平台点值。余额和数据库 ID 用字符串。 | `useAICredits`、`useAdjustAICredits`、`useReconcileAICredits`、`useAICreditSettings` |
 | 公众号编辑 Agent | `src/lib/queries.ts`、`src/lib/types.ts` | 查询生效提示词和历史，保存时提交编辑起点版本。409 刷新生效配置并在弹窗保留输入 | `useAIAgentPrompts`、`useAIAgentPromptVersions`、`useSaveAIAgentPrompt` |
 | 平台管理员 | `src/lib/queries.ts`、`src/lib/types.ts` | 会话的 `AuthIdentity.role` 用于导航与路由；列表、创建、更新 | `AuthIdentity`、`PlatformAdminUser`、`usePlatformAdminUsers`/`useCreatePlatformAdminUser`/`useUpdatePlatformAdminUser` |
 | 外壳 | `src/app/AppShell.tsx`、`src/app/router.tsx` | 左栏分首页、客户管理、平台运维和平台设置。顶栏常驻服务商状态。当前图标用于导航品牌标和全局 favicon | `AppShell`、`AppRoutes` |
