@@ -16,7 +16,7 @@
 | | 路径 | 门 | 页面 | 数据来源 |
 |--|------|----|------|---------|
 |🌐| `/setup` | `RequireUninitialized`（已初始化 → 跳 `/login`） | `features/setup/SetupWizard` | `/setup/status`、`/setup/unlock`、`/setup/complete` |
-|🌐| `/login` | `RequireAnonymous`（未初始化 → 跳 `/setup`；已登录 → 跳来源页） | `features/auth/LoginPage` | `/auth/login` |
+|🌐| `/login` | `RequireAnonymous`（未初始化 → 跳 `/setup`；已登录 → 跳来源页） | `features/auth/LoginPage`（同目录 `login-page.css`、`login-illustration.webp`，复用 `AppRoutes` 的平台品牌和主题） | `/auth/login` |
 |🔒| `/`（index） | `RequireSession` + `AppShell` | `features/platform/DashboardPage` | `GET /platform/dashboard?days=7/30`，默认 30 天 |
 |🔒| `/platform/status`、`/platform/authorize`（旧入口） | 同上 | 重定向 `/` | — |
 |🔒| `/platform/sms-providers` | 同上 | `features/platform/SmsProvidersPage` | `GET/PUT /platform/sms-providers`，管理启用顺序、凭据和模板。读取仅提供凭据是否已设置。 |
