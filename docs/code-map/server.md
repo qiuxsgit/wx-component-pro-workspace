@@ -159,7 +159,9 @@ ticket 每 10 分钟一推可自然补齐，**授权事件不会**。**窗口不
 |🔒| GET / POST | /platform/ai-model-prices | 平台所有者或管理员 | 查询或新增定价版本。以模型配置 ID 归属，支持旧默认档和时段档、在线文本和两种图片计价模式。|
 |🔒| PUT / DELETE | /platform/ai-model-prices/:id | 平台所有者或管理员 | 修改或删除版本，写操作入审计。管理端按字符串传递 ID，迁移基准版本使用负 ID。|
 |🔒| GET / PUT | /platform/ai-model-prices/image-model | 平台所有者或管理员 | 为公众号 AI 生图绑定一个已配置图片价格的供应商和型号，写入时入审计。 |
-|🔒| GET / PUT | /platform/ai-credit-settings | 平台所有者或管理员 | 读取计费状态和点值，保存正数点值。 |
+|🔒| GET / PUT | /platform/ai-credit-settings | 平台所有者或管理员 | 读取并保存计费开关和正数点值，开启前校验生效 Agent 的模型定价和用量上限。旧客户端可只保存点值。 |
+|🔒| GET | /platform/ai-usage · /platform/ai-usage/:id · /platform/ai-usage/options | 平台所有者或管理员 | 查询逐轮模型调用、分类用量与来源、人民币成本、归属、关联结算及筛选项。 |
+|🔒| GET | /platform/ai-usage/analysis | 平台所有者或管理员 | 按北京时间汇总每日成本，按 Agent、工作空间或用户分组，实扣点数按整次运行去重。 |
 |🔒| GET / POST | /tenants/:tid/ai-credits · /tenants/:tid/ai-credits/adjustments | 平台所有者或管理员 | 读取工作空间额度和分页记录，幂等发放或调减，调整前以工作空间为范围。 |
 |🔒| POST | /tenants/:tid/ai-credits/:id/reconcile | 平台所有者或管理员 | 按原价格快照核对待结算用量，事务结算。 |
 |🔒| 原方法 | /platform/ai-agent/prompts* · /platform/ai-agent/model · /platform/ai-models* | 平台所有者或管理员 | 旧入口返回升级提示 `40920`。 |
@@ -360,7 +362,7 @@ token 字段时，直接序列化会静默泄露。同理 `authorizers/:appid` �
 | METHOD | 路径 | 权限与说明 |
 |---|---|---|
 | GET | /capabilities | 已通过账号范围检查的成员，读取素材、草稿、发布和 AI 编辑能力。AI 未配置时返回 `ai.available=false` |
-| 📡 POST | /ai | `internal/userapi/official_ai.go`，`oa.content.manage`、账号范围和同源请求头。旧微信稿调用还检查草稿权限，平台调用携带 `platform: true`。开流前使用标准信封，成功后根据 `Accept` 返回 SSE 或兼容 NDJSON；SSE 客户端通过 `X-AI-Reasoning: 1` 接收独立思考事件。支持取消和阶段错误。各操作选择独立角色。新增 `compose` 依次调用写文案和排版，独立事件提供标题、摘要和配图建议。计费启用时用 `X-AI-Run-ID` 幂等冻结；旧 `draft` 开流前返回不可用 |
+| 📡 POST | /ai | `internal/userapi/official_ai.go`，`oa.content.manage`、账号范围和同源请求头。旧微信稿调用还检查草稿权限，平台调用携带 `platform: true`。成功后根据 `Accept` 返回 SSE 或兼容 NDJSON。SSE 客户端通过 `X-AI-Reasoning: 1` 接收思考事件，通过 `X-AI-Credits: 1` 订阅 `credit_estimate`、`credit_result`。`X-AI-Run-ID` 标识一次运行。`compose` 依次调用写文案和排版，独立事件提供标题、摘要和配图建议。旧 `draft` 不可用。 |
 | GET | /materials、/materials/detail、/materials/file | 读取永久素材及历史图文分组。文件同源读取，支持 Range |
 | POST | /materials、/article-images | `oa.content.manage`，分别上传永久素材与正文图片 |
 | DELETE | /materials | `oa.content.manage`，图片、视频、语音支持删除 |
@@ -441,7 +443,8 @@ token 字段时，直接序列化会静默泄露。同理 `authorizers/:appid` �
 | 公众号 AI 编辑 | `internal/oaedit/{model,client,agent,prompts,agent_repository,compose}.go`、`internal/userapi/official_ai.go` | 写文案、排版、续写、审稿各按角色取一个运行快照，包含 Agent、正文、连接和计费配置。`ModelDelta` 单独传递提供商正文和 `reasoning_content`，支持思考的 SSE 客户端在正文开始前接收思考事件。写文案和续写按正文增量推送，旧客户端使用 NDJSON。AI 成稿组合写文案、排版并提供独立建议字段。审计记录 Agent、提供商和模型。 | `RoleForOperation`、`AgentRepository.Resolve` / `Available`、`Agent.Run` / `RunText`。旧 `draft` 在开流前返回不可用。 |
 | 管理端 AI 提供商 | `internal/adminapi/ai_agents.go`、`internal/oaedit/{provider_repository,model_endpoint}.go` | 连接集中配置，密钥加密。按同一出站规则调用目录和模型，目录请求禁止重定向。 | `ModelRepository.Providers` / `SaveProvider` / `DeleteProvider` / `ProviderModels` |
 | 管理端 AI 模型定价 | `internal/adminapi/official_ai_prices.go`、`internal/oaedit/{agent_billing,online_pricing,price_repository,image_model}.go` | 按供应商和型号维护倍率、用量、价格版本。支持北京时间的时段和日期覆盖、服务档、用量区间、图片按张或 Token 计费。 | `ModelRepository.ListModelBilling` / `SaveModelBilling` / `ListPrices` / `SavePrice` / `ImageModel` |
-| 工作空间 AI 扣点 | `internal/aicredit/{service,cost,repository,model,image}.go`、`internal/adminapi/official_ai_credits.go` | 工作空间共享钱包。任务按 Agent 所选模型的用量上限冻结，按阶段报价和实际用量结算。缺少最终用量的阶段免扣点，图片保留任务报价和实际用量。异常超额进入待结算。 | `Service.Prepare` / `QuoteImage` / `BeginImage`、`Run.Stream` / `Finish`、`Repository.Adjust` / `Reconcile` |
+| 工作空间 AI 扣点 | `internal/aicredit/{service,cost,repository,model,image,settings}.go`、`internal/adminapi/official_ai_credits.go` | 工作空间共享钱包。按选定模型的用量上限冻结，整次运行完成后合计一次扣点。文本优先用供应商报告，缺失时按输出估算。异常超额进入待核对。生图按原任务报价和交付状态结算。 | `Service.Prepare` / `QuoteImage` / `BeginImage`、`Run.Stream` / `Finish`、`Repository.SaveConfig` / `Adjust` / `Reconcile` |
+| AI 消耗与分析 | `internal/aicredit/{usage_repository,usage_report}.go`、`internal/adminapi/official_ai_usage.go` | 按次采集文本与生图用量，独立于计费开关。保留 Agent 与提供商归属、分类 Token、价格和原始模型成本。支持成本分析与点数流水关联。 | `Repository.ListUsage` / `UsageDetail` / `AnalyzeUsage` / `UsageOptions`；`Service.StartImageUsage` |
 | 工作台点数查询 | `internal/userapi/workspace_credits.go`、`internal/aicredit/ledger.go` | 本空间成员读取余额和已入账或免扣点的记录，流水仅返回事项所需字段。 | `Repository.Balance` / `ListLedger` |
 | 管理端 Agent 与四类配置 | `internal/adminapi/ai_agents.go`、`internal/oaedit/{agent_repository,agent_assets}.go` | 启停与共享资源写入持同一锁，角色只有一个启用指针。保存配置后，后续任务读取当前正文。 | `AgentRepository.List` / `Save` / `SetActive` / `Delete` / `ListAssets` / `SaveAsset` / `DeleteAsset` |
 | 租户权限清单 | `internal/tenantperm/perm.go` | owner、admin、user 角色与 13 个可配置权限点，校验角色授予上限 | `Role`、`Key`、`ParseRole`、`Catalog`/`Lookup`/`Grantable`/`Defaults`/`Normalize` |
@@ -618,6 +621,7 @@ AppId 校验用**解密后**返回的 appid，而非外层未签名信封里的 
 | `oa_model` · `oa_model_selection` | `internal/oaedit/{agent_billing,model_repository}.go` | `oa_model` 按提供商和型号保存倍率及用量上限，保留计费 ID。`oa_model_selection` 供旧绑定迁移。 |
 | `oa_model_price` | `internal/oaedit/price_repository.go` | 按模型配置保存生效时间、旧版 Token 档及在线规则 `online_config`，在线规则覆盖文本及图片计价。旧模型成本一次迁入负 ID 基准版本 |
 | `oa_credit_config` · `oa_credit_wallet` · `oa_credit_entry` | `internal/aicredit/repository.go` | 平台计费启用状态及点值。按工作空间维护可用、冻结和消耗，记录调整与逐次模型结算。旧模型上限字段供历史迁移使用。 |
+| `oa_ai_usage` | `internal/aicredit/{usage_repository,usage_report}.go` | 逐轮模型调用、分类用量及成本。时间以 UNIX 毫秒记录，人民币成本保留 14 位小数，可关联整次点数流水。 |
 | `oa_prompt` · `oa_prompt_version` | `internal/oaedit/agent_assets.go` | `oa_prompt.content` 保存人设、工作内容、规则、技能的当前正文。`oa_prompt_version` 保留升级前的历史。 |
 | `mp_version` | `internal/mpversion/repository.go` | 小程序版本流水。一行 = 一次 commit 产生的版本尝试，`stage` 随流程推进。**体验版必须本地记账**：微信有 `POST /wxa/commit` 却**没有**把体验版信息查回来的接口。**刻意不加 `(appid,user_version)` 唯一键**——微信允许用同一版本号反复 commit 覆盖体验版。索引用 `created_at` 而非设计稿写的 `id`（Redis INCR 不保证单调）。`committed` + `audit_id≠0` 表示**审核被撤回后退回体验版**，没有第七个 stage |
 | `official_publish_job` | `internal/officialcontent/repository.go` | 按空间和账号读取发布快照。微信任务 ID 在账号内唯一，草稿在账号内只能有一个活动槽位，按递增版本更新。DDL 在 `sqls/develop/develop.sql`。 |
