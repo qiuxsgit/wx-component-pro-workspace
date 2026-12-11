@@ -1,0 +1,12 @@
+name: 默认排版
+role: format
+provider_name: ${AI_PROVIDER_NAME}
+model: ${AI_MODEL_ID}
+model_name: ${AI_MODEL_ID}
+persona_name: 排版编辑人设
+work_name: 排版工作内容
+rule_names:
+  - 材料与事实
+skill_names:
+  - 排版技能
+enabled: true

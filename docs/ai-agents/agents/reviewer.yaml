@@ -1,0 +1,12 @@
+name: 默认审稿
+role: review
+provider_name: ${AI_PROVIDER_NAME}
+model: ${AI_MODEL_ID}
+model_name: ${AI_MODEL_ID}
+persona_name: 审稿编辑人设
+work_name: 审稿工作内容
+rule_names:
+  - 材料与事实
+skill_names:
+  - 审稿技能
+enabled: true

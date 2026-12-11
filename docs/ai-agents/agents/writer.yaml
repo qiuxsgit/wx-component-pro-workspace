@@ -1,0 +1,13 @@
+name: 默认公众号编辑
+role: write
+provider_name: ${AI_PROVIDER_NAME}
+model: ${AI_MODEL_ID}
+model_name: ${AI_MODEL_ID}
+persona_name: 撰稿编辑人设
+work_name: 写文案工作内容
+rule_names:
+  - 材料与事实
+  - 公众号中文表达
+skill_names:
+  - 写文案技能
+enabled: true
