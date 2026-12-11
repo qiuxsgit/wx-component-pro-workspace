@@ -1,5 +1,13 @@
 # Agent 配置同步工作流
 
+开发期验收命令需要同时启用两个构建标签：
+
+```bash
+go test -tags 'acceptance integration' ./internal/oaedit -run 'TestDocumentBaseline'
+```
+
+测试需要 `WXC_TEST_DSN`，其 DSN 必须包含数据库名，连接用户必须有创建和删除数据库的权限（`CREATE DATABASE`、`DROP DATABASE`）。测试会创建随机命名的 disposable schema，执行真实 Agent migration，最后删除该 schema；不要把 `WXC_TEST_DSN` 指向生产库。
+
 开发期按资源同步 Agent 配置：
 
 1. 编辑对应的 Markdown 提示词或 Agent YAML 文件。
