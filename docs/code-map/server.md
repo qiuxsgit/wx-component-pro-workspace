@@ -194,13 +194,14 @@ ticket 每 10 分钟一推可自然补齐，**授权事件不会**。**窗口不
 |🔒| POST | /platform/template-imports/:id/resolve | 管理员会话 | 重查微信列表，或明确选择候选模板并确认归属 |
 |🔒| DELETE | /platform/template-imports/:id | 管理员会话 | 重查后结束微信未确认且无候选的入库记录 |
 |🔒| DELETE | /platform/templates/:id | 管理员会话 | 拦截待确认版本；删除微信模板后清理本地归属和已完成入库记录 |
-|🔒| GET | /authorizers/:appid/slots | 管理员会话 | **三个并行槽位** `{trial,auditing,released,approved}`，任一为 null 即该格为空 |
+|🔒| GET | /authorizers/:appid/slots | 管理员会话 | **四个并行区域** `{trial,auditing,approved,released}`，任一为 null 即该格为空 |
 |🔒| GET | /authorizers/:appid/versions | 管理员会话 | 版本流水分页 |
 |🔒| GET | /authorizers/:appid/audits | 管理员会话 | 只列提审过的行（`audit_id <> 0`） |
 |🔒| POST | /authorizers/:appid/commit | 管理员会话 | 上传代码生成体验版，body `{template_id,user_version,user_desc,ext_json}` |
 |📡🔒| GET | /authorizers/:appid/qrcode | 管理员会话 | 体验版二维码**图片二进制**。**失败时仍回标准信封**，前端按 Content-Type 分辨 |
-|🔒| POST+DELETE | /authorizers/:appid/audit | 管理员会话 | 提交审核 / 撤回审核 |
-|🔒| POST | /authorizers/:appid/release | 管理员会话 | 发布审核通过的版本 |
+|🔒| POST+DELETE | /authorizers/:appid/audit | 管理员会话 | 提交审核 / 撤回审核。提审支持 `auto_release`，开启时须传体验版 `version_id` |
+|🔒| PUT | /authorizers/:appid/versions/:id/auto-release | 管理员会话 | `mpSetAutoRelease` 按版本记录和审核单号更新在审开关，body `{audit_id,auto_release}` |
+|🔒| POST | /authorizers/:appid/release | 管理员会话 | 发布审核通过的版本，body `{version_id,audit_id}` |
 |🔒| GET | /authorizers/:appid/history-versions | 管理员会话 | 微信侧可回退的历史版本 |
 |🔒| POST | /authorizers/:appid/revert | 管理员会话 | 回退线上版，body `{app_version}`（空=退回上一个） |
 |🔒| GET+POST | /authorizers/:appid/domain | 管理员会话 | 服务器域名。GET 分别回 `configured` 和微信 `effective_domain`，POST 覆盖时保留 UDP/TCP 域名 |
@@ -340,14 +341,15 @@ token 字段时，直接序列化会静默泄露。同理 `authorizers/:appid` �
 
 ### 授权方操作（前缀 `/tenants/:tid/authorizers/:appid`）
 
-`internal/adminapi/tenant_authorizers.go` 的 `TenantAuthorizers.Routes` 列出共享业务处理器，`internal/userapi/authorizers.go` 为每条路由接权限链与审计。`WithOwnershipCheck` 绑定向微信发起写操作前的归属复核。
+`internal/adminapi/tenant_authorizers.go` 的 `TenantAuthorizers.Routes` 列出共享业务处理器，`internal/userapi/authorizers.go` 为每条路由接权限链与审计。`WithWriteChecks` 绑定操作前的归属复核和开启自动发布所需的发布权限检查。
 
 | METHOD | 路径 | 权限 |
 |------|------|------|
 | GET | /、/funcinfo、/slots、/versions、/audits、/history-versions、/qrcode | 已通过归属及分配检查的成员 |
 | GET | /privacy | 已通过归属及分配检查的成员。共用管理端查询处理器，`privacy_ver=1/2` 查现网版或开发版 |
 | POST | /commit | `mp.code.commit`，按模板所属项目检查本租户是否可使用 |
-| POST / DELETE | /audit | `mp.audit` |
+| POST / DELETE | /audit | `mp.audit`，勾选自动发布还需 `mp.release` |
+| PUT | /versions/:id/auto-release | `mp.release`，仅限当前审核单 |
 | POST | /sync | `mp.audit` |
 | POST | /release、/revert | `mp.release` |
 | GET / PUT / DELETE | /endpoint | `dispatch.manage`，配置读取用 `GetForTenant` 匹配当前归属 |
@@ -453,7 +455,7 @@ token 字段时，直接序列化会静默泄露。同理 `authorizers/:appid` �
 | GFS 直传与品牌 | `internal/gfs/client.go`、`internal/adminapi/public_site.go` | GFS 上传及读取签名。绑定图标前核对上传目录及 PNG 元信息 | `UploadPolicy`、`ReadURL`、`ValidateIcon`、`publicSiteUploadToken` |
 | **初始化向导** | `internal/setup/` | 初始 token 生命周期 + 首次初始化流程 | `NewService(Deps)`、`Prepare`（启动时调）/`Initialized`/`Unlock`/`Complete(CompleteInput)`（顺序：校验凭据 → 单事务插入配置与初始化所有者 → 提交后装配）、`GenerateToken`/`HashToken`/`TokenMatches`/`WriteTokenFile`/`RemoveTokenFile`、`Store.Initialize` 接口与 `Repository`、`ErrAlreadyInitialized`/`ErrBadSetupToken` |
 | **管理端接口** | `internal/adminapi/` | `/api/admin/v1` 的 handler。文件按分组切：`setup.go`/`auth.go`/`authorizers.go`/`platform.go`/`templates.go`/**`tokens.go`**/**`dispatch.go`**/`mp.go`（接口与适配器在 `registry.go`） | `New(Deps)`、`Register`、`FromRegistry`、`SetupService`/`UserStore`/`Pinger`/`Registry`（含 `Ready`/`MPDev`/`PreAuthCode`/`Reconcile`/**两个 `ForceRefresh*`**）/`AuthorizerStore`/`CallbackStore`/`ComponentSecretStore`/`Replayer`/**`EndpointService`**/`MPDevService` 接口、`requireInitialized` 就绪门、`endpointFail` 与 `internal/upstreamerr` 错误分流。**`dispatch.go` 收下推配置四端点**（同理由）。`Registry.Endpoints()` **不收 ctx、不返回错误** —— 下推配置是本地配置，没有「未初始化所以拿不到」这回事。**`tokens.go` 收「令牌」这一个主题**：两个作废端点 + 令牌审计列表（`listTokenAudit`）。两个作废端点共用 `upstreamerr.TokenFail`，拆开挂进 platform.go 与 authorizers.go 会让两个调用方隔着一整个文件各自漂移；审计列表放一起是因为它与那两个端点是同一件事的两面——一个产生流水，一个看流水。**`upstreamerr.TokenFailStatus` 统一映射**：响应走 `upstreamerr.TokenFail`、审计走 `recordForceRefresh`，两处各写一遍必然漂移，而漂移的结果是审计里的 `result_code` 与调用方实际收到的状态码对不上。`Deps` 新增 **`TokenAudit tokenaudit.Recorder`**，`Registry` 接口新增 **`TokenAuditRepo() TokenAuditStore`** |
-| **代小程序开发** | `internal/mpdev/` | 三槽位、commit/提审/撤回/发布/回退/校准、域名、隐私协议、代码模板库；三个代码审核回调处理器（幂等，重推和回放会再跑）；提审、撤回成功后经 `Deps.Events` 发 `wxc_audit_submit`/`wxc_audit_withdraw`（`events.go`） | `NewService(Deps)`、`Slots`/`ListVersions`/`Commit`/`QRCode`/`SubmitAudit`/`WithdrawAudit`/`Release`/`HistoryVersions`/`Revert`/`SyncFromWeixin`/`Domains`/`SetDomains`/`Privacy`/`UploadPrivacyFile`/`SetPrivacy`/`Drafts`/`Templates`/`AddTemplate`/`DeleteTemplate`、`NewAuditSuccessHandler`/`NewAuditFailHandler`/`NewAuditDelayHandler`、`WxClient`/`VersionStore`/`ProfileStore`/**`EventSink`**/`ComponentTokenProvider`/`AuthorizerTokenProvider` 接口、`ErrNotMiniProgram`/`ErrNoTrialVersion`/`ErrAuditInProgress`/`ErrNoAuditing`/`ErrNoApprovedVersion`/`ErrMissingAppID`。版本仓储在 `mpversion`，模板可见性仓储在 `visibility.go` |
+| **代小程序开发** | `internal/mpdev/` | 四栏、commit/提审/撤回/发布/回退/校准，`auto_release.go` 负责账号锁、在审开关、发布和中断恢复（`bootstrap/assemble.go` 注入 `Deps.Cache`）、域名、隐私协议、代码模板库；三个代码审核回调处理器（幂等，重推和回放会再跑）；提审、撤回成功后经 `Deps.Events` 发 `wxc_audit_submit`/`wxc_audit_withdraw`（`events.go`） | `NewService(Deps)`、`Slots`/`ListVersions`/`Commit`/`QRCode`/`SubmitAudit`/`SetAutoRelease`/`WithdrawAudit`/`Release`/`HistoryVersions`/`Revert`/`SyncFromWeixin`/`Domains`/`SetDomains`/`Privacy`/`UploadPrivacyFile`/`SetPrivacy`/`Drafts`/`Templates`/`AddTemplate`/`DeleteTemplate`、`NewAuditSuccessHandler`/`NewAuditFailHandler`/`NewAuditDelayHandler`、`WxClient`/`VersionStore`/`ProfileStore`/**`EventSink`**/`ComponentTokenProvider`/`AuthorizerTokenProvider` 接口、`ErrNotMiniProgram`/`ErrNoTrialVersion`/`ErrAuditInProgress`/`ErrNoAuditing`/`ErrNoApprovedVersion`/`ErrMissingAppID`。版本仓储在 `mpversion`，模板可见性仓储在 `visibility.go` |
 | **小程序版本流水** | `internal/mpversion/` | `mp_version` 表读写 | `NewRepository`、`Insert`/`GetByID`/`Latest`/`LatestByStage`/`List`/`Count`/`Update`、`Stage*` 六个常量、`ErrNotFound`。无 handler/service |
 | **事件下推** | `internal/dispatch/` | 授权方事件下推：管理面（配置读写）+ 数据面（转发器）。**加解密的第二处边界**（第一处是 `systemconfig`） | 管理面 `NewRepository`、`Get`/`Save`/`SaveSecret`/`Delete`、`NewService(store,box)`、`Get`（出掩码）/`Save`（首次创建才出明文）/`SaveForTenant`/`RotateForTenant`/`DeleteForTenant`（`WithTenant` 锁授权方并在事务内复核当前归属）/`SaveAllowPrivate`（平台显式放宽）/`RotateSecret`（出明文一次）/`Delete`/`ResolveDelivery`（出明文，只给转发器，租户快照非空时校验当前归属）、`Store` 接口、`Row`（密文）/`Endpoint`（service 层）/`SaveResult`；数据面 `NewForwarder(ForwarderDeps)` 实现 `callback.ReplyingHandler`、`EndpointResolver` 窄接口、`Sign`（导出供接入方与文档引用）、`DefaultTimeout`、九个 `Header*` 常量；`GenerateSecret`/`MaskSecret`/`ValidateURL`、`ErrNoEndpoint`/`ErrDisabled`/`InvalidURLError`。`public_network.go` 的 `checkPublicSocket` 在租户专用连接池中复核实际拨号地址，两个连接池都禁止跟随重定向。**无 handler.go**（不是 HTTP 入口，与 `mpdev`/`reconcile` 同形） |
 | **授权方对账** | `internal/reconcile/` | 微信侧全量 appid 与本地两份列表比对；**并按需把账号信息补齐** | `Diff`（纯函数）、`Compare`、`FetchAllAppIDs`、`Run`（只读）/**`RunAndBackfill`**（写）、**`Backfill`**、`Result`/`Report`/`LocalState`/**`BackfillResult`**/**`BackfillFailure`**、`Lister`/`LocalReader`/**`Refresher`** 接口、`Label*` 三个文案常量。**`admin-cli sync-authorizers`（走 `Run`）与管理端 `/platform/reconcile`（走 `RunAndBackfill`）共用它**。补齐**跳过 LocalOnly**（微信侧查不到的拉必失败，塞进结果只会掩盖真该看的几条）、**单个失败不中断整趟**（对账的价值是把全貌摆出来）、串行不并发（个位数账号，交错日志更难对上）。`Report.Backfill` 是指针：`nil` 表示只读对账，与「补了但一个都没成」区分得开 |
@@ -549,7 +551,7 @@ AppId 校验用**解密后**返回的 appid，而非外层未签名信封里的 
 | `authorized` | `authflow.NewAuthorizedHandler` | 授权码换授权信息并落库 |
 | `updateauthorized` | `authflow.NewUpdateAuthorizedHandler` | 同上（权限集变更） |
 | `unauthorized` | `authflow.NewUnauthorizedHandler` | 置状态失效 + 记录取消时间 |
-| `event:weapp_audit_success` | `mpdev.NewAuditSuccessHandler`（`RegisterEventAndForward`） | 审核通过 → `mp_version.stage = audit_ok`，再下推 |
+| `event:weapp_audit_success` | `mpdev.NewAuditSuccessHandler`（`RegisterEventAndForward`） | 审核通过写入 `audit_ok`。已开启自动发布时先核对审核单、持久化 running，再异步发布。手动同步同样可触发，失败保留待发布。原事件继续下推 |
 | `event:weapp_audit_fail` | `mpdev.NewAuditFailHandler`（`RegisterEventAndForward`） | 驳回 → `audit_fail` + 落原因与截图 media_id，再下推 |
 | `event:weapp_audit_delay` | `mpdev.NewAuditDelayHandler`（`RegisterEventAndForward`） | 延后不是终态，只追加备注，**不改 stage**，再下推 |
 | **兜底槽位**（`SetAuthorizerFallback`） | `dispatch.NewForwarder` | 上表未命中且 `source == SourceAuthorizer` 的报文 → 转发给该授权方配置的下游，并把下游的回复交回微信。`Emit` 生成的 `wxc_audit_*` 也走这里 |
@@ -623,7 +625,7 @@ AppId 校验用**解密后**返回的 appid，而非外层未签名信封里的 
 | `oa_credit_config` · `oa_credit_wallet` · `oa_credit_entry` | `internal/aicredit/repository.go` | 平台计费启用状态及点值。按工作空间维护可用、冻结和消耗，记录调整与逐次模型结算。旧模型上限字段供历史迁移使用。 |
 | `oa_ai_usage` | `internal/aicredit/{usage_repository,usage_report}.go` | 逐轮模型调用、分类用量及成本。时间以 UNIX 毫秒记录，人民币成本保留 14 位小数，可关联整次点数流水。 |
 | `oa_prompt` · `oa_prompt_version` | `internal/oaedit/agent_assets.go` | `oa_prompt.content` 保存人设、工作内容、规则、技能的当前正文。`oa_prompt_version` 保留升级前的历史。 |
-| `mp_version` | `internal/mpversion/repository.go` | 小程序版本流水。一行 = 一次 commit 产生的版本尝试，`stage` 随流程推进。**体验版必须本地记账**：微信有 `POST /wxa/commit` 却**没有**把体验版信息查回来的接口。**刻意不加 `(appid,user_version)` 唯一键**——微信允许用同一版本号反复 commit 覆盖体验版。索引用 `created_at` 而非设计稿写的 `id`（Redis INCR 不保证单调）。`committed` + `audit_id≠0` 表示**审核被撤回后退回体验版**，没有第七个 stage |
+| `mp_version` | `internal/mpversion/repository.go` | 小程序版本流水。一行 = 一次 commit 产生的版本尝试，`stage` 随流程推进。**体验版必须本地记账**：微信有 `POST /wxa/commit` 却**没有**把体验版信息查回来的接口。**刻意不加 `(appid,user_version)` 唯一键**——微信允许用同一版本号反复 commit 覆盖体验版。索引用 `created_at` 而非设计稿写的 `id`（Redis INCR 不保证单调）。`committed` + `audit_id≠0` 表示**审核被撤回后退回体验版**。`FinishAudit` 使旧待发布版变为 `audit_expired`。本次提审的选择和结果由 `auto_release`、`auto_release_status`、`auto_release_error` 保存 |
 | `official_publish_job` | `internal/officialcontent/repository.go` | 按空间和账号读取发布快照。微信任务 ID 在账号内唯一，草稿在账号内只能有一个活动槽位，按递增版本更新。DDL 在 `sqls/develop/develop.sql`。 |
 | `official_platform_draft` | `internal/officialcontent/platform_draft.go` | 工作空间和公众号内的图文组、整组版本和推送版本。发布状态及原稿锁随发布任务更新。 |
 | `official_draft_asset` · `official_draft_media` | `internal/officialcontent/{draft_asset,draft_push_repository}.go` | 资产保存 GFS 来源和文件 ID。正文 URL 按公众号、GFS 来源和文件唯一；封面写入 `official_platform_draft.cover_uploads` 的单篇回执，首次推送时可沿用历史封面记录。 |
