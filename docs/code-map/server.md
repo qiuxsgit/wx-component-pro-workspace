@@ -201,7 +201,7 @@ ticket 每 10 分钟一推可自然补齐，**授权事件不会**。**窗口不
 |📡🔒| GET | /authorizers/:appid/qrcode | 管理员会话 | 体验版二维码**图片二进制**。**失败时仍回标准信封**，前端按 Content-Type 分辨 |
 |🔒| POST+DELETE | /authorizers/:appid/audit | 管理员会话 | 提交审核 / 撤回审核。提审支持 `auto_release`，开启时须传体验版 `version_id` |
 |🔒| PUT | /authorizers/:appid/versions/:id/auto-release | 管理员会话 | `mpSetAutoRelease` 按版本记录和审核单号更新在审开关，body `{audit_id,auto_release}` |
-|🔒| POST | /authorizers/:appid/release | 管理员会话 | 发布审核通过的版本，body `{version_id,audit_id}` |
+|🔒| POST | /authorizers/:appid/release | 管理员会话 | 发布审核通过的版本，body `{version_id,audit_id}`。仅微信最新审核单一致且明确通过时执行，`pkg/wxopen/wxadev.go` 校验审核状态与发布回执 |
 |🔒| GET | /authorizers/:appid/history-versions | 管理员会话 | 微信侧可回退的历史版本 |
 |🔒| POST | /authorizers/:appid/revert | 管理员会话 | 回退线上版，body `{app_version}`（空=退回上一个） |
 |🔒| GET+POST | /authorizers/:appid/domain | 管理员会话 | 服务器域名。GET 分别回 `configured` 和微信 `effective_domain`，POST 覆盖时保留 UDP/TCP 域名 |

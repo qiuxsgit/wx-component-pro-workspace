@@ -21,7 +21,7 @@
 | 公众号 AI 生图 | `src/pages/officialContent/ImageGeneration.tsx`、`src/pages/officialContent/imageJob.ts` | 封面和正文分用途报价、确认、轮询、取回并采用。采用前把稳定资产 ID 写入待保存文章。 |
 | 公众号 AI 流式请求 | `src/lib/officialAi.ts`、`src/lib/api.ts`、`docker/nginx.conf.template` | `runOfficialAI` 调用 `POST .../content/ai`，解析 SSE 与兼容 NDJSON。平台编辑请求携带 `platform: true`，用 `X-AI-Credits: 1` 订阅 `credit_estimate` 和 `credit_result`，并接收思考、正文及成稿建议。 |
 | 公众号内容请求 | `src/lib/officialContent.ts`、`src/lib/api.ts`、`docker/nginx.conf.template` | 同源 API 和 FormData 上传。 `BroadcastChannel` 按工作空间和公众号刷新列表。平台正文与封面通过 `/draft-assets` 保存，预览按稳定 ID 同源读取。 |
-| 小程序版本与发布 | `src/pages/AccountTools.tsx` | 四栏并列，体验版内提交代码、提审和按需查看二维码。审核中卡片和版本、审核列表共用自动发布设置。提审带 `auto_release` 与 `version_id`，修改开关用 `PUT /versions/:id/auto-release`，发布传版本记录和审核单号。开启自动发布需 `mp.release`。 |
+| 小程序版本与发布 | `src/pages/Accounts.tsx`、`src/pages/AccountTools.tsx`、`src/lib/useRequest.ts` | `useAutoRelease` 在账号详情保存开关状态，按 revision 跨页签刷新。四栏并列，体验版内提交代码、提审和按需查看二维码。审核中卡片和版本、审核列表共用自动发布设置。提审带 `auto_release` 与 `version_id`，修改开关用 `PUT /versions/:id/auto-release`，发布传版本记录和审核单号。开启自动发布需 `mp.release`。 |
 | 提交小程序代码 | `src/pages/AccountTools.tsx` → `VersionAction`、`src/pages/MPForms.tsx` → `ActionModal` | `GET /tenants/:tid/templates` 按所属模板项目范围读取工作空间可用模板，`POST /tenants/:tid/authorizers/:appid/commit` 上传体验版，服务端复核模板项目范围。提交弹窗显示目标 AppID、常驻扩展配置和当前体验版覆盖提示。 |
 | 小程序隐私指引 | `src/pages/Accounts.tsx` → `src/pages/MPSettings.tsx` 的 `PrivacySettings` | `/tenants/:tid/authorizers/:appid/privacy` 打开隐私页签。同源 `GET /tenants/:tid/authorizers/:appid/privacy?privacy_ver=1/2` 只读查询，默认展示现网版。 |
 | 小程序域名旧地址 | `src/pages/Accounts.tsx`、`src/pages/MPSettings.tsx` | 旧 `/domain` 深链显示账号概览和服务商维护提示。 |

@@ -193,7 +193,7 @@
 | 1.4.9 | 撤回代码审核 | `GET /wxa/undocodeaudit` | ✅ 已完成 |
 | 1.4.10 | 查询指定审核单状态 | `POST /wxa/get_auditstatus` | ✅ 已完成 |
 | 1.4.11 | 查询最近一次审核单状态 | `GET /wxa/get_latest_auditstatus` | ✅ 已完成 |
-| 1.4.12 | 发布已审核通过的版本 | `POST /wxa/release` | ✅ 已完成 |
+| 1.4.12 | 手动发布或按审核单自动发布 | `POST /wxa/release` | ✅ 两端均可在提审时选择或在审期间修改。回调及手动同步核验通过后执行，失败保留待发布并显示原因，不自动重试。已通过模拟微信测试，真实微信联调待验证。 |
 | 1.4.13 | 版本回退 / 查历史版本 | `GET /wxa/revertcoderelease` | ✅ 已完成 |
 | 1.4.14 | 获取用户手机号 | `POST /wxa/business/getuserphonenumber` | ✅ 已完成 |
 | 1.4.15 | 获取用户加密密钥 | `POST /wxa/business/getuserencryptkey` | ✅ 已完成 |
