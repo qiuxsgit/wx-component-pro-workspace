@@ -50,6 +50,7 @@
 | `/api/v1` | 标准信封 `code:200` | 租户侧账号与租户入口 |
 | `/inner` 🔑 | **`{code:0,msg,data}` 兼容契约** | 已实现，见下 |
 | `/ops` | 标准信封 `code:200` | 运维接口，靠 `X-Ops-Token` 共享密钥头鉴权，见下 |
+| `/mcp` | Streamable HTTP / JSON-RPC | 平台 Agent MCP，逐请求校验独立 Bearer 令牌；反代配置 `MCP_PUBLIC_ORIGIN`，匹配外部 Host 与 Origin；按 `1/2/4` 位下发并授权读取、写入、删除工具。 |
 
 ## 微信回调（前缀 `/wx`）
 
@@ -155,6 +156,8 @@ ticket 每 10 分钟一推可自然补齐，**授权事件不会**。**窗口不
 |🔒| GET / POST | /platform/ai-agents | 同上 | 列出预设角色和 Agent，新增默认停用。保存提供商、模型及四类配置引用。 |
 |🔒| PUT / DELETE | /platform/ai-agents/:id · PUT /platform/ai-agents/:id/status | 同上 | 更新、删除停用 Agent；启停提交 `expected_active_id`，同角色原子替换。 |
 |🔒| GET / POST / PUT / DELETE | /platform/ai-assets/:kind · /platform/ai-assets/:kind/:id | 同上 | 单独管理人设、工作内容、规则及技能的当前正文和引用数。 |
+|🔒| GET / POST | /platform/mcp-tokens | 平台所有者或管理员 | `internal/adminapi/mcp_tokens.go`：列出和签发平台 MCP 令牌。只在签发成功时返回一次明文，响应禁止缓存。 |
+|🔒| POST | /platform/mcp-tokens/:id/revoke | 同上 | 提交 `ver` 吊销令牌，版本不匹配回 `40921`；不返回明文。 |
 |🔒| GET / PUT | /platform/ai-model-prices/billing | 同上 | 按提供商和上游型号更新加价倍率，保持数字计费 ID。 |
 |🔒| GET / POST | /platform/ai-model-prices | 平台所有者或管理员 | 查询或新增定价版本。以模型配置 ID 归属，支持旧默认档和时段档、在线文本和两种图片计价模式。|
 |🔒| PUT / DELETE | /platform/ai-model-prices/:id | 平台所有者或管理员 | 修改或删除版本，写操作入审计。管理端按字符串传递 ID，迁移基准版本使用负 ID。|
@@ -391,6 +394,8 @@ token 字段时，直接序列化会静默泄露。同理 `authorizers/:appid` �
 | | METHOD | 路径 | 说明 |
 |--|--------|------|------|
 | | POST | /ops/token-audit/prune | 删除 `days` 天前的令牌审计流水。`days` **必传、无默认值**，范围 1–3650。回 `{deleted, truncated, before}` |
+| | POST | /ops/official-image-jobs/reconcile | `internal/opsapi/official_images.go`，需 `X-Ops-Token`，提交 `{"limit":10}`（1–100）。消费已落库的 ToAPIs 回执、补查上游任务或恢复结算，不重新提交生图。 |
+| 📡 | POST | /callback/toapis | `internal/toapiswebhook/handler.go`、`cmd/server/toapis.go`，使用 ToAPIs HMAC 签名验证原始请求体，保存已验证回执并按任务处理图片结果。 |
 
 标准信封 `code:200`（不是 `/inner` 的 `code:0`——它是运维口，不是给下游业务服务的契约）。
 
@@ -442,6 +447,7 @@ token 字段时，直接序列化会静默泄露。同理 `authorizers/:appid` �
 | 授权方分配 | `internal/tenant/assignments.go` | 查询 user 的授权方分配并整组替换 | `ListMemberAuthorizers`/`ReplaceMemberAuthorizers`/`HasMemberAuthorizer` |
 | 公众号内容与发布 | `internal/officialcontent/` | 素材、平台稿与微信稿、推送指纹、发布锁、快照及回调更新 | `GetPlatformDraft`、`UpdatePlatformDraft`、`PushPlatformDraft`、`ResolvePlatformPush`、`SubmitPlatformPublish`、`ConfirmPlatformPublish`、`RefreshPublishJob`、`Handle`。微信客户端见 `pkg/wxopen/official_account.go`，由 `bootstrap.Registry.OfficialContent` 装配。 |
 | 平台草稿图片与生成 | `internal/officialcontent/{draft_asset,draft_push,draft_push_repository,image_job}.go`、`internal/gfs/object.go`、`internal/oaedit/image_client.go` | GFS 保存上传和生成图片。推送正文图片时按微信限制转换并缓存 URL。封面上传回执随平台草稿按篇保留。生图任务记录请求、资产和扣点结果。 | `Service.UploadDraftAsset`、`ReadDraftAsset`、`ImageJobs.Quote` / `Start` / `Get` / `List` |
+| ToAPIs 异步生图 | `internal/oaedit/{toapis_image,toapis_signing}.go`、`internal/officialcontent/{image_async,image_async_store,image_result,image_webhook,image_reconcile}.go`、`internal/toapiswebhook/handler.go`、`cmd/server/toapis.go` | `POST /callback/toapis` 按原始正文验签、持久化并去重，返回真实 HTTP 状态码；ops 恢复交付与结算。新请求仅在配置 HTTPS 平台域名和签名密钥时附带回调地址。 | `ImageJobs.Reconcile` / `ApplyToAPIsResult` / `ReceiveToAPIsWebhook` |
 | 公众号 AI 编辑 | `internal/oaedit/{model,client,agent,prompts,agent_repository,compose}.go`、`internal/userapi/official_ai.go` | 写文案、排版、续写、审稿各按角色取一个运行快照，包含 Agent、正文、连接和计费配置。`ModelDelta` 单独传递提供商正文和 `reasoning_content`，支持思考的 SSE 客户端在正文开始前接收思考事件。写文案和续写按正文增量推送，旧客户端使用 NDJSON。AI 成稿组合写文案、排版并提供独立建议字段。审计记录 Agent、提供商和模型。 | `RoleForOperation`、`AgentRepository.Resolve` / `Available`、`Agent.Run` / `RunText`。旧 `draft` 在开流前返回不可用。 |
 | 管理端 AI 提供商 | `internal/adminapi/ai_agents.go`、`internal/oaedit/{provider_repository,model_endpoint}.go` | 连接集中配置，密钥加密。按同一出站规则调用目录和模型，目录请求禁止重定向。 | `ModelRepository.Providers` / `SaveProvider` / `DeleteProvider` / `ProviderModels` |
 | 管理端 AI 模型定价 | `internal/adminapi/official_ai_prices.go`、`internal/oaedit/{agent_billing,online_pricing,price_repository,image_model}.go` | 按供应商和型号维护倍率和价格版本。支持北京时间的时段和日期覆盖、服务档、用量区间、图片按张或 Token 计费。 | `ModelRepository.ListModelBilling` / `SaveModelBilling` / `ListPrices` / `SavePrice` / `ImageModel` |
@@ -620,6 +626,8 @@ AppId 校验用**解密后**返回的 appid，而非外层未签名信封里的 
 | `authorizer` | `internal/authorizer/repository.go` | 授权方账号信息与授权状态。`SaveProfile` 更新账号资料，`SetAuthStatus` 更新授权状态和对应时间，`ownership.go` 更新 `tenant_id` 和 `tenant_bound_at`。`raw_info` 保存微信 `authorizer_info` 子对象的解析前快照 |
 | `system_config` | `internal/systemconfig/repository.go`、`internal/platformsetting/kv.go` | `singleton='X'` 唯一保留给服务商凭据和初始化。运营配置使用 `singleton=NULL`，按 `config_key` 唯一，记录值和备注。GFS 两项密钥加密并绑定服务地址。预置 KV 通过 CLI 手动迁移 |
 | `oa_ai_provider` · `oa_ai_agent` · `oa_ai_role` | `internal/oaedit/{provider_repository,agent_repository}.go` | 提供商连接与加密密钥、Agent 模型和配置引用、四个预置角色的启用指针。 |
+| `mcp_tokens` | `internal/mcp/{token,token_service,token_repository}.go` | 平台 MCP 令牌摘要、指纹、签发人、独立读写删除权限位、到期及吊销状态。 |
+| `mcp_call_logs` | `internal/mcp/{server,calls}.go` | 记录工具、令牌 ID、结果码、耗时，不保存参数或凭据。成功写入和 `internal/oaedit/configaudit.go` 的审计回调在同一事务提交。 |
 | `oa_model` · `oa_model_selection` | `internal/oaedit/{agent_billing,model_repository}.go` | `oa_model` 按提供商和型号保存倍率和计费 ID，旧用量上限列供历史数据兼容。`oa_model_selection` 供旧绑定迁移。 |
 | `oa_model_price` | `internal/oaedit/price_repository.go` | 按模型配置保存生效时间、旧版 Token 档及在线规则 `online_config`，在线规则覆盖文本及图片计价。旧模型成本一次迁入负 ID 基准版本 |
 | `oa_credit_config` · `oa_credit_wallet` · `oa_credit_entry` | `internal/aicredit/repository.go` | 平台计费启用状态及点值。按工作空间维护可用、冻结和消耗，记录调整与逐次模型结算。旧模型上限字段供历史迁移使用。 |
@@ -631,6 +639,7 @@ AppId 校验用**解密后**返回的 appid，而非外层未签名信封里的 
 | `official_draft_asset` · `official_draft_media` | `internal/officialcontent/{draft_asset,draft_push_repository}.go` | 资产保存 GFS 来源和文件 ID。正文 URL 按公众号、GFS 来源和文件唯一；封面写入 `official_platform_draft.cover_uploads` 的单篇回执，首次推送时可沿用历史封面记录。 |
 | `official_draft_push` · `official_draft_push_link` | `internal/officialcontent/draft_push_repository.go` | 推送尝试保留发送快照、核对基准和状态。微信媒体 ID 的历史关联阻止从旧入口发布过期稿。 |
 | `official_image_job` | `internal/officialcontent/image_job.go` | 按空间、公众号、草稿和篇目取回图片任务。请求键幂等，保留资产与钱包关联。 |
+| `official_image_job_request`、`official_image_job_input`、`official_image_job_attempt`、`official_image_job_toapis`、`official_image_job_webhook_event` | `internal/officialcontent/{image_async_store,image_result,image_webhook}.go` | 独立保存请求和输入引用、执行租约、上游任务与结算回执、验签后的事件收件记录。 |
 | `mp_registration_attempt` | `internal/mpregistration/repository.go` | 按发起账号和空间读取尝试，唯一票据摘要防重复提交，可空的唯一来源槽位阻止并行创建 |
 | `token_audit` | `internal/tokenaudit/repository.go` | 令牌申请审计流水。**append-only、无唯一键、不参与幂等**，因此「先查后写」那条禁令在这里没有适用场景。**绝不落 token 值本身**——与 `callback_event.payload` 的差异要分清：那张表有意存明文是为了支撑**重放**，审计没有重放需求，存了就是纯增加泄露面。`target_appid` 一列通吃两类令牌（服务商令牌填服务商自身 appid），靠 `token_kind` 区分归属，于是「按账号查」不必 union。**刻意不给 `caller` 建索引**：写多读少的表，每条二级索引都摊在每次 INSERT 上，而 caller 基数极低、选择性差。`Prune` 是唯一的删除入口，分批 `DELETE ... LIMIT` 避免大事务锁表（**全仓第二处允许用 `RowsAffected` 的地方**：DELETE 的已变更行数就是已删行数，不存在「已匹配 vs 已变更」的歧义） |
 | `admin_user` | `internal/adminuser/repository.go` | 平台管理员账号。`role` 默认 `admin`，`owner_marker` 的唯一索引约束唯一所有者。密码用 bcrypt，状态或密码变更递增 `session_version` |

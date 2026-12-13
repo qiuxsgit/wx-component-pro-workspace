@@ -492,6 +492,14 @@ bash scripts/deploy.sh
 
 ## 8. 运维
 
+### 公众号 ToAPIs 生图
+
+部署图片任务迁移和新版服务后，在管理端的「AI 管理」配置平台类型为 ToAPIs 的提供商、API 基础地址及 API Key。为选定图片模型配置**图片按张**定价，并保存为当前生图模型。工作台使用已有的「AI 生成封面」和「AI 生成配图」入口；图片结果保存到已配置的 GFS。
+
+服务需要 `OPS_TOKEN`。从受保护的运维网络定时调用 `POST /ops/official-image-jobs/reconcile`（建议每分钟一次），请求头 `X-Ops-Token`，JSON 请求体 `{"limit":10}`。即使启用 Webhook，调度也必须运行：它消费已保存的回执、补查上游状态并恢复结算。不要把 `/ops/` 对公网开放。
+
+需要 ToAPIs 回调时，将「系统设置 → 平台域名」设为公网 HTTPS 来源，例如 `https://example.com`，在提供商配置里填写独立的 Webhook 签名密钥，并在 ToAPIs Token 控制台配置同源默认地址 `https://example.com/callback/toapis`。反代只需转发精确的 `POST /callback/toapis` 路径，限制请求体为 `256k`，保留原始请求体和签名头。使用外部 Nginx 时也需要加上此路径。平台域名支持 HTTP；使用 HTTP 或不配置签名密钥时，关闭 ToAPIs Token 默认 Webhook，仅用 ops 查询。
+
 ### 8.1 `admin-cli`
 
 `admin-cli` 与服务端读同一份 `.env`。`execute-sql --file PATH` 和 `migrate-platform-settings` 只读取数据库连接配置，初始化前也可执行。`sync-authorizers` 读取已保存的服务商凭据，需先完成 `/setup`。
