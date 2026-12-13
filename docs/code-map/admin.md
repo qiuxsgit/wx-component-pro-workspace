@@ -24,7 +24,7 @@
 |🔒| `/platform/ai-models` | `RequireSession` + `AppShell` | 旧链接重定向 `/platform/ai-model-prices` | — |
 |🔒| `/platform/ai-providers` | 同上 | `features/platform/AIProvidersPage` | 名称、接口地址、协议、API Key 配置状态和引用数 |
 |🔒| `/platform/ai-assets/{persona,work,rule,skill}` | 同上 | `features/platform/AIAgentAssetPage` | `/platform/ai-assets/:kind`，分别管理当前正文和引用 |
-|🔒| `/platform/ai-model-prices` | 同上 | `features/platform/AIModelPricesPage`、`AIModelPriceForm` | `/platform/ai-model-prices` 与 `/billing`，按提供商和模型管理倍率、用量和价格版本，`/image-model` 设置公众号 AI 生图模型 |
+|🔒| `/platform/ai-model-prices` | 同上 | `features/platform/AIModelPricesPage`、`AIModelPriceForm`、`AIModelBillingEditor` | `/platform/ai-model-prices` 与 `/billing`，按提供商和模型管理倍率和价格版本，`/image-model` 设置公众号 AI 生图模型 |
 |🔒| `/platform/ai-credit-settings` | 同上 | `features/platform/AICreditSettingsPage` | `/platform/ai-credit-settings`，保存平台计费开关和每点金额 |
 |🔒| `/platform/ai-usage` | 同上 | `features/platform/AIUsageRecordsPage` | `/platform/ai-usage` 与 `/:id`，查询逐轮调用和分类用量。`/options` 提供筛选项 |
 |🔒| `/platform/ai-cost-analysis` | 同上 | `features/platform/AICostAnalysisPage`、`AIUsageTrend` | `/platform/ai-usage/analysis`，查看日成本曲线和 Agent、工作空间、用户分组 |
