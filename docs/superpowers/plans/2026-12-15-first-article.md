@@ -1,5 +1,7 @@
 # 下单前首篇推广图文 Implementation Plan
 
+> 范围已调整。这份计划保留为历史提案。本轮采用[自然语言对话成稿设计](../specs/2026-12-15-guided-compose-design.md)，取消产品档案与文档导入。本轮不实施自动保存、自动审稿及合并发布。
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** 运营者给产品资料或一个话题，单次生成可审阅的平台图文，人工审核后一次确认提交微信公开发布。
