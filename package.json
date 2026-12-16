@@ -1,0 +1,6 @@
+{
+  "private": true,
+  "scripts": {
+    "preview": "pnpm --dir wx-component-pro-console run preview"
+  }
+}

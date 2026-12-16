@@ -32,6 +32,7 @@
 
 | 文件 | 职责 |
 |------|------|
+| `package.json` | `pnpm preview` 转到微信工作台子模块，启动使用测试接口的本地前端 |
 | `docker-compose.yml` / `.env.example` | 一键体验环境：MySQL 8、Redis、服务端、管理端、公开站和微信工作台。管理端 `127.0.0.1:8081`、公开站 `127.0.0.1:8082`、工作台 `127.0.0.1:8083`、服务端 `127.0.0.1:8080`。`CONFIG_ENCRYPTION_KEY` 缺失时 compose 直接报错 |
 | `scripts/docker/mysql-init.sh` | 首次建库时执行 `sqls/full/` 下版本号最大的完整脚本，再执行 `sqls/develop/develop.sql`；数据卷已有数据时不再跑 |
 | `scripts/server-release.sh` | 服务端发版命令。默认预览，`--execute` 按本版归档 SQL、创建并推送注解 tag，再同步父仓指针 |
