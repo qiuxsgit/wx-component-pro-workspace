@@ -4,7 +4,7 @@
 
 | 页面或能力 | 位置 | 接口与行为 |
 | --- | --- | --- |
-| 应用入口、工作空间导航 | `src/main.tsx`、`src/workspace.tsx` | 从 `GET /auth/me` 恢复会话。工作空间路径 `/tenants/:tid/*`，以路径 ID 查询详情和权限。 |
+| 应用入口、工作空间导航 | `src/main.tsx`、`src/workspace.tsx` | `createBrowserRouter` 和 `RouterProvider` 承载工作台路由，支持未保存菜单离开提醒。从 `GET /auth/me` 恢复会话。工作空间路径 `/tenants/:tid/*`，以路径 ID 查询详情和权限。 |
 | 工作台品牌 | `src/ui.tsx`、`src/lib/api.ts` | 应用入口挂载 `BrandProvider`，通过同源 `GET /api/public/v1/site` 读取名称与图标，应用到登录页、顶栏和浏览器标签。Vite 与 Nginx 代理此路径。 |
 | 注册、登录与找回密码 | `src/pages/Auth.tsx`、`src/SmsChallenge.tsx` | `/register`、`/login`、`/password`。注册通过 `POST /auth/register` 验证短信并保存密码及可选昵称。图形验证码和短信重发倒计时与账号设置共用。 |
 | 账号与安全 | `src/pages/Profile.tsx`、`src/workspace.tsx` | 官网账号按钮使用 `/settings/profile` 作为跳转入口，登录后优先进入最近可用工作空间的 `/tenants/:tid/settings/profile`，其次进入首个可用工作空间的同一页面。无可用空间时进入 `/tenants`。工作空间内左侧「设置」和右上同名菜单打开当前空间的账号设置页。`PUT /auth/nickname` 保存或清除昵称，`POST /auth/password` 改密，`/auth/phone` 下的接口验证旧、新手机号后换号。凭据变更后回登录页。 |
@@ -14,6 +14,7 @@
 | 微信账号侧栏与角色首页 | `src/AccountNavigation.tsx`、`src/workspace.tsx`、`src/pages/Accounts.tsx` | 侧栏与 `/tenants/:tid/workbench` 共用 `/tenants/:tid/authorizers` 的账号读取。侧栏按类型展开，账号条目直接打开详情。旧 `/tenants/:tid/authorizers` 页面地址转到同空间工作台。只有所有者首页读取发出的邀请。 |
 | 电脑与扫码授权 | `src/lib/authorization.ts`、`src/pages/Accounts.tsx`、`src/pages/ScanCode.tsx` | 添加弹窗按三种账号类型分别提供电脑授权和微信扫码。电脑回跳 `/tenants/:tid/authorizers/return` 清理一次性参数，扫码关闭或进入终态时停止查询。成功时可打开结果账号详情，并刷新同空间各标签页的侧栏、对应账号详情和已打开的权限集。 |
 | 复用公众号主体注册小程序 | `src/workspace.tsx`、`src/pages/MiniProgramRegistration.tsx`、`src/lib/miniProgramRegistration.ts` | 侧栏和添加微信账号弹窗打开 `/tenants/:tid/mini-program-registration`。上方是四步注册流程，下方分页显示本人在同一空间发起的记录。`/mini-program-registration/:attemptId` 在同页打开单笔进度，兼容微信回跳并在启动时清除一次性参数。`/tenants/:tid/mini-program-registrations` 提供列表、发起、确认和取消。成功后刷新账号导航。 |
+| 公众号自定义菜单 | `src/pages/Accounts.tsx`、`src/pages/Team.tsx`、`src/pages/officialMenu/{MenuPage,MenuDialogs,MenuEditor,MenuTree,ActionFields,MenuPreview}.tsx`、`src/lib/{api,officialMenu}.ts` | `/tenants/:tid/authorizers/:appid/menu` 展示工作空间草稿、微信线上和匹配测试。默认菜单与个性化菜单共用两级拖拽树、分组动作按钮和手机预览。粉丝标签与客户端在个性化菜单内直接选择。角色权限 `oa.menu.manage` 管理草稿，`oa.menu.publish` 发布、下线和核对结果。 |
 | 账号详情与业务页 | `src/workspace.tsx`、`src/ui.tsx`、`src/pages/Accounts.tsx`、`src/pages/AccountTools.tsx`、`src/pages/Dispatch.tsx` | `/tenants/:tid/authorizers/:appid` 展示概览，`/versions`、`/audits`、`/permissions` 和 `/dispatch` 各自展示版本、审核、权限集与事件转发。工作台读取当前账号详情，顶栏和各账号页签共用同一份数据。 |
 | 公众号内容管理 | `src/pages/officialContent/{ContentPage,Materials,Drafts,PlatformDrafts,Publications,ArticleDetail}.tsx` | `/tenants/:tid/authorizers/:appid/content` 使用账号顶栏。平台稿、微信草稿、素材和发布记录各有列表。历史图文共用逐篇预览。 |
 | 公众号正文卡片 | `src/lib/articleCards.ts`、`src/pages/officialContent/{CardDialog.tsx,ArticleCardNode.ts,RichText.tsx,DraftEditor.tsx,chatEditing.ts}` | 两类草稿共用双栏弹窗，选工作空间已授权账号或手填。小程序支持卡片、图片、文字，公众号名片接受标识或含 `__biz` 的文章链接。`readCard`、`cardHTML` 处理正文往返，`cardView` 和 `previewArticle` 生成预览。改写跳过含卡片的选区。微信稿保存返回 `card_warning` 时保留输入并提示核对。 |

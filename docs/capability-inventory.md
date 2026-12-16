@@ -207,7 +207,7 @@
 
 | # | 能力 | 微信接口 | 状态 |
 |---|---|---|---|
-| 1.5.1 | 自定义菜单创建 / 查询 / 删除 | `/cgi-bin/menu/create` · `/cgi-bin/menu/get` · `/cgi-bin/menu/delete` | 计划 |
+| 1.5.1 | [默认与个性化菜单](superpowers/specs/2026-12-16-official-menu-design.md)、工作空间草稿、发布核对、标签与客户端匹配 | `/cgi-bin/menu/{create,get,delete,addconditional,delconditional,trymatch}` · `/cgi-bin/get_current_selfmenu_info` · `/cgi-bin/tags/get` | 服务端、工作台已实现，真实微信联调待完成 |
 | 1.5.2 | 用户列表 / 用户信息 / 批量查询 | `/cgi-bin/user/get` · `/cgi-bin/user/info` · `/cgi-bin/user/info/batchget` | 计划 |
 | 1.5.3 | 永久图片、视频、语音和历史图文，正文图片上传 | `POST /cgi-bin/media/uploadimg` · `POST /cgi-bin/material/{add_material,batchget_material,get_material,del_material}` | 服务端、工作台已实现，真实微信联调待完成 |
 | 1.5.4 | 多篇草稿组、独立编辑和实时预览 | `POST /cgi-bin/draft/{add,update,delete,batchget,get}` | 服务端、工作台已实现，真实微信联调待完成 |
