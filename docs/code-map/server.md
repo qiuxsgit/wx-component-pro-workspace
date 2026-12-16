@@ -327,7 +327,7 @@ token 字段时，直接序列化会静默泄露。同理 `authorizers/:appid` �
 | GET / POST | /invitations | `internal/userapi/management.go` | `member.manage` 查邀请、创建邀请，邀请 admin 需 owner |
 | DELETE | /invitations/:id | `internal/userapi/management.go` | `member.manage` 撤回，撤回 admin 邀请需 owner |
 | GET / PUT | /members/:account_id/authorizers | `internal/userapi/management.go` | `member.assign` 查询或覆盖 user 的授权方分配 |
-| GET | /permission-catalog | `internal/userapi/management.go` | 11 项权限点，来自 `internal/tenantperm/perm.go` 的 `Catalog` |
+| GET | /permission-catalog | `internal/userapi/management.go` | 15 项权限点，来自 `internal/tenantperm/perm.go` 的 `Catalog` |
 | GET / PUT | /roles/:role/permissions | `internal/userapi/management.go` | 成员查看，owner 整组覆盖 |
 | GET | /oplog | `internal/userapi/operation_log.go` | `oplog.view` 查看本租户操作审计 |
 | GET | /ai-credits/balance、/ai-credits/ledger | `internal/userapi/workspace_credits.go` | 成员查看本空间点数及简化流水。流水支持获取或消耗筛选，按入账时间和记录 ID 向后分页。 |
@@ -359,6 +359,17 @@ token 字段时，直接序列化会静默泄露。同理 `authorizers/:appid` �
 | POST | /endpoint/secret | `dispatch.manage` |
 | POST | /token/refresh | `token.refresh` |
 | DELETE | /ownership | `authorizer.unbind`，解除系统内归属并清理成员分配、下推配置 |
+
+### 公众号自定义菜单（`/api/v1/tenants/:tid/authorizers/:appid/menu`）
+
+`internal/userapi/official_menu.go` 的 `registerOfficialMenu` 检查账号类型、归属及成员分配。`cmd/server/tenant_auth.go` 装配 `Deps.OfficialMenu`。POST 要求 `X-Workspace-Request: 1`，审计不记录请求正文。新空间管理员默认有编辑和发布权限，存量空间由所有者配置。
+
+| METHOD | 路径 | 权限与行为 |
+| --- | --- | --- |
+| GET | /drafts、/live | 账号可见的成员查空间草稿与待核对状态、微信线上菜单与摘要 |
+| GET / POST | GET /tags、POST /match | `oa.menu.manage` 或 `oa.menu.publish`。读取标签和测试粉丝线上匹配 |
+| POST | /save、/import、/discard | `oa.menu.manage`。保存、从线上导入、删除草稿，校验草稿版本 |
+| POST | /publish、/remove、/resolve | `oa.menu.publish`。按最新线上摘要确认发布、下线或核对结果 |
 
 ### 公众号内容管理（`/api/v1/tenants/:tid/authorizers/:appid/content`）
 
@@ -460,7 +471,7 @@ token 字段时，直接序列化会静默泄露。同理 `authorizers/:appid` �
 | AI 消耗与分析 | `internal/aicredit/{usage_repository,usage_report}.go`、`internal/adminapi/official_ai_usage.go` | 按次采集文本与生图用量，独立于计费开关。保留 Agent 与提供商归属、分类 Token、价格和原始模型成本。支持成本分析与点数流水关联。 | `Repository.ListUsage` / `UsageDetail` / `AnalyzeUsage` / `UsageOptions`；`Service.StartImageUsage` |
 | 工作台点数查询 | `internal/userapi/workspace_credits.go`、`internal/aicredit/ledger.go` | 本空间成员读取余额和已入账或免扣点的记录，流水仅返回事项所需字段。 | `Repository.Balance` / `ListLedger` |
 | 管理端 Agent 与四类配置 | `internal/adminapi/ai_agents.go`、`internal/oaedit/{agent_repository,agent_assets}.go` | 启停与共享资源写入持同一锁，角色只有一个启用指针。保存配置后，后续任务读取当前正文。 | `AgentRepository.List` / `Save` / `SetActive` / `Delete` / `ListAssets` / `SaveAsset` / `DeleteAsset` |
-| 租户权限清单 | `internal/tenantperm/perm.go` | owner、admin、user 角色与 13 个可配置权限点，校验角色授予上限 | `Role`、`Key`、`ParseRole`、`Catalog`/`Lookup`/`Grantable`/`Defaults`/`Normalize` |
+| 租户权限清单 | `internal/tenantperm/perm.go` | owner、admin、user 角色与 15 个可配置权限点，校验角色授予上限 | `Role`、`Key`、`ParseRole`、`Catalog`/`Lookup`/`Grantable`/`Defaults`/`Normalize` |
 | 模板项目与入库 | `internal/mpdev/visibility.go`、`template_imports.go` | 读写项目和租户分配、管理模板归属和入库记录。未归项目的模板对租户不可见 | `TemplateProjectRepository`、`TemplatePolicy.VisibleTo`、`TemplateImport.Candidates` |
 | 平台设置 | `internal/platformsetting/` | 额度读写、可编辑 KV、GFS 凭据加密及官网配置 | `Get`/`Update`、`ListSettings`/`UpdateSetting`、`GFSConfig`、`PublicSite`/`Site`/`UpdateSite` |
 | GFS 直传与品牌 | `internal/gfs/client.go`、`internal/adminapi/public_site.go` | GFS 上传及读取签名。绑定图标前核对上传目录及 PNG 元信息 | `UploadPolicy`、`ReadURL`、`ValidateIcon`、`publicSiteUploadToken` |
