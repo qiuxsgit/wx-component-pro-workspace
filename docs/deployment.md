@@ -607,6 +607,10 @@ WHERE process_status = 0 AND received_at < NOW() - INTERVAL 5 MINUTE;
 
 `./scripts/deploy.sh console` 部署工作台，`server`、`admin`、`public` 分别部署其他三个组件。`./scripts/deploy.sh all` 触发全部测试任务并等待结果。流水线检出各子仓的远端 `develop`，使用该仓 Dockerfile 构建并更新 book K3s。
 
-服务端测试流水线在滚动部署前用本次镜像创建一次性 SQL Job。Job 沿用测试服务的数据库配置，由 `admin-cli execute-sql` 执行 `sqls/develop/develop.sql`。执行失败时流水线停止，现有 Deployment 继续运行。测试库须已建好基础表并补齐历史增量。涉及本版平台设置迁移时，先按 8.1 节在目标库手动完成 DDL 和数据迁移，再触发滚动部署。
+测试服务端的配置由 AEC 管理。先在应用的 `test` 环境编辑并发布 `.env`，再运行 `bash scripts/deploy.sh server`。仅保存草稿或发布配置都不会自动重启服务。Jenkins 用只读凭据运行 `aec-config-pull`，每次构建只解析一次 `latest`，把文件写入按版本命名的不可变 Kubernetes Secret。下载或校验失败时停止部署。
+
+服务端测试流水线在滚动部署前用本次镜像创建一次性 SQL Job。Job 和服务端都将同一版配置只读挂载到 `/app/.env`。Job 由 `admin-cli execute-sql` 执行 `sqls/develop/develop.sql`。执行失败时流水线停止，现有 Deployment 继续运行。测试库须已建好基础表并补齐历史增量。涉及本版平台设置迁移时，先按 8.1 节在目标库手动完成 DDL 和数据迁移，再触发滚动部署。
+
+服务滚动更新后，流水线将生图补偿 CronJob 切到同一版本，只注入 `OPS_TOKEN`。任务每分钟从集群内调用一次补偿接口，每次最多处理 10 项。排查时同时核对 Jenkins 记录的 AEC 版本、服务挂载的 Secret 和 CronJob 引用的 Secret。
 
 脚本读取 `~/.zshenv` 中的 `JENKINS_URL`、`JENKINS_USER`、`JENKINS_TOKEN`，以及 `JENKINS_JOB_SERVER`、`JENKINS_JOB_ADMIN`、`JENKINS_JOB_PUBLIC`、`JENKINS_JOB_CONSOLE`。Jenkins 凭据保存在本机配置中。
