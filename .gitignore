@@ -1,5 +1,8 @@
 # 工作区级忽略项；各子模块的构建产物在各自仓库的 .gitignore 里
 
+# pnpm 本地依赖缓存
+/.pnpm-store/
+
 # SDD 本地草稿数据，不纳入版本控制
 .superpowers/
 
