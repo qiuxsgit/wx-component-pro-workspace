@@ -367,7 +367,7 @@ token 字段时，直接序列化会静默泄露。同理 `authorizers/:appid` �
 | METHOD | 路径 | 权限与说明 |
 |---|---|---|
 | GET | /capabilities | 已通过账号范围检查的成员，读取素材、草稿、发布和 AI 编辑能力。AI 未配置时返回 `ai.available=false` |
-| 📡 POST | /ai | `internal/userapi/official_ai.go`，`oa.content.manage`、账号范围和同源请求头。旧微信稿调用还检查草稿权限，平台调用携带 `platform: true`。成功后根据 `Accept` 返回 SSE 或兼容 NDJSON。SSE 客户端通过 `X-AI-Reasoning: 1` 接收思考事件，通过 `X-AI-Credits: 1` 订阅 `credit_estimate`、`credit_result`。`X-AI-Run-ID` 标识一次运行。`compose` 依次调用写文案和排版，独立事件提供标题、摘要和配图建议。旧 `draft` 不可用。 |
+| 📡 POST | /ai | `internal/userapi/official_ai.go`，`oa.content.manage`、账号范围和同源请求头。旧微信稿调用还检查草稿权限，平台调用携带 `platform: true`。成功后根据 `Accept` 返回 SSE 或兼容 NDJSON。SSE 客户端通过 `X-AI-Reasoning: 1` 接收思考事件，通过 `X-AI-Credits: 1` 订阅 `credit_estimate`、`credit_result`。`X-AI-Run-ID` 标识一次运行。`chat` 返回 `reply`、`clarify` 或 `action`，技能另起一次运行。`compose` 依次调用写文案和排版，独立事件提供标题、摘要和配图建议。旧 `draft` 不可用。 |
 | GET | /materials、/materials/detail、/materials/file | 读取永久素材及历史图文分组。文件同源读取，支持 Range |
 | POST | /materials、/article-images | `oa.content.manage`，分别上传永久素材与正文图片 |
 | DELETE | /materials | `oa.content.manage`，图片、视频、语音支持删除 |
@@ -449,8 +449,9 @@ token 字段时，直接序列化会静默泄露。同理 `authorizers/:appid` �
 | 平台草稿图片与生成 | `internal/officialcontent/{draft_asset,draft_push,draft_push_repository,image_job}.go`、`internal/gfs/object.go`、`internal/oaedit/image_client.go` | GFS 保存上传和生成图片。推送正文图片时按微信限制转换并缓存 URL。封面上传回执随平台草稿按篇保留。生图任务记录请求、资产和扣点结果。 | `Service.UploadDraftAsset`、`ReadDraftAsset`、`ImageJobs.Quote` / `Start` / `Get` / `List` |
 | ToAPIs 异步生图 | `internal/oaedit/{toapis_image,toapis_signing}.go`、`internal/officialcontent/{image_async,image_async_store,image_result,image_webhook,image_reconcile}.go`、`internal/toapiswebhook/handler.go`、`cmd/server/toapis.go` | `POST /callback/toapis` 按原始正文验签、持久化并去重，返回真实 HTTP 状态码；ops 恢复交付与结算。新请求仅在配置 HTTPS 平台域名和签名密钥时附带回调地址。 | `ImageJobs.Reconcile` / `ApplyToAPIsResult` / `ReceiveToAPIsWebhook` |
 | 公众号 AI 编辑 | `internal/oaedit/{model,client,agent,prompts,agent_repository,compose}.go`、`internal/userapi/official_ai.go` | 写文案、排版、续写、审稿各按角色取一个运行快照，包含 Agent、正文、连接和计费配置。`ModelDelta` 单独传递提供商正文和 `reasoning_content`，支持思考的 SSE 客户端在正文开始前接收思考事件。写文案和续写按正文增量推送，旧客户端使用 NDJSON。AI 成稿组合写文案、排版并提供独立建议字段。审计记录 Agent、提供商和模型。 | `RoleForOperation`、`AgentRepository.Resolve` / `Available`、`Agent.Run` / `RunText`。旧 `draft` 在开流前返回不可用。 |
+| 公众号写作助手 | `internal/oaedit/{chat,model,agent,prompts}.go`、`internal/userapi/official_ai.go` | `chat` 角色读取当前指令、正文、选区、光标和近期问答。只返回本轮允许的技能及指令或直接回复。对话未启用时仍可手选技能。 | `validateChat`、`Agent.chat`、`ChatTurn` |
 | 公众号智能排版 | `internal/oaedit/{prompts,model,agent,compose}.go`、`internal/officialcontent/platform_html.go` | 独立排版和成稿共享排版要求。`layout.changes` 按块携带 `TextStyle` 和原文定位的 `Highlight`。平台稿另支持引言、字体、颜色、底色与边框。 | `Agent.format`、`validChange`、`platformStyle` |
-| 对话成稿与可选识图 | `internal/oaedit/{model,guided,agent,client,compose}.go` | `Request.Guided` 仅限 compose。ask 可返回独立 question 事件并跳过排版，write 直接成稿。成稿事件带可选 image_positions。validateGuided 核验最多 4 张 JPEG 缩略图，userMessage 仅在写作阶段组装多模态内容。 | `validateGuided`、`guidedPrompt`、`userMessage`、`Agent.compose` |
+| 对话成稿与可选识图 | `internal/oaedit/{model,guided,agent,client,compose}.go` | `Request.Guided` 仅限 compose。ask 可返回独立 question 事件并跳过排版，write 直接成稿。成稿事件带可选 image_positions。`image_previews` 支持带 guided 的成稿、写文案、改稿和续写。validateGuided 核验最多 4 张 JPEG 缩略图，userMessage 仅向相应写作模型发送多模态内容。 | `validateGuided`、`guidedPrompt`、`userMessage`、`Agent.compose` |
 | 管理端 AI 提供商 | `internal/adminapi/ai_agents.go`、`internal/oaedit/{provider_repository,model_endpoint}.go` | 连接集中配置，密钥加密。按同一出站规则调用目录和模型，目录请求禁止重定向。 | `ModelRepository.Providers` / `SaveProvider` / `DeleteProvider` / `ProviderModels` |
 | 管理端 AI 模型定价 | `internal/adminapi/official_ai_prices.go`、`internal/oaedit/{agent_billing,online_pricing,price_repository,image_model}.go` | 按供应商和型号维护倍率和价格版本。支持北京时间的时段和日期覆盖、服务档、用量区间、图片按张或 Token 计费。 | `ModelRepository.ListModelBilling` / `SaveModelBilling` / `ListPrices` / `SavePrice` / `ImageModel` |
 | 工作空间 AI 扣点 | `internal/aicredit/{service,cost,repository,model,text_hold,image,settings}.go`、`internal/adminapi/official_ai_credits.go` | 工作空间共享钱包。文本运行按累计用量冻结，点数不足时停止上游并结算可支付点数。每轮优先用供应商报告，缺失时按输出估算。整次运行结算一次。无法匹配定价的用量可进入待核对。生图按原任务报价和交付状态结算。 | `Service.Prepare` / `QuoteImage` / `BeginImage`、`Run.Stream` / `Finish`、`Repository.SaveConfig` / `Adjust` / `Reconcile` |
@@ -627,7 +628,7 @@ AppId 校验用**解密后**返回的 appid，而非外层未签名信封里的 
 | `authorizer_token` | `internal/authorizer/repository.go` | 授权方令牌。**写入只有三个窄方法**：`SaveRefreshToken`（只动 refresh 列）、`SaveAccessToken` 与 `ClearAccessToken`（都只动 access 列）——全覆盖的 `UpsertToken` 已删除，因为"漏带字段静默清空"的形态曾两次发作 |
 | `authorizer` | `internal/authorizer/repository.go` | 授权方账号信息与授权状态。`SaveProfile` 更新账号资料，`SetAuthStatus` 更新授权状态和对应时间，`ownership.go` 更新 `tenant_id` 和 `tenant_bound_at`。`raw_info` 保存微信 `authorizer_info` 子对象的解析前快照 |
 | `system_config` | `internal/systemconfig/repository.go`、`internal/platformsetting/kv.go` | `singleton='X'` 唯一保留给服务商凭据和初始化。运营配置使用 `singleton=NULL`，按 `config_key` 唯一，记录值和备注。GFS 两项密钥加密并绑定服务地址。预置 KV 通过 CLI 手动迁移 |
-| `oa_ai_provider` · `oa_ai_agent` · `oa_ai_role` | `internal/oaedit/{provider_repository,agent_repository}.go` | 提供商连接与加密密钥、Agent 模型和配置引用、四个预置角色的启用指针。 |
+| `oa_ai_provider` · `oa_ai_agent` · `oa_ai_role` | `internal/oaedit/{provider_repository,agent_repository}.go` | 提供商连接与加密密钥、Agent 模型和配置引用、五个预置角色的启用指针。对话角色 ID 为 -5，默认停用。 |
 | `mcp_tokens` | `internal/mcp/{token,token_service,token_repository}.go` | 平台 MCP 令牌摘要、指纹、签发人、独立读写删除权限位、到期及吊销状态。 |
 | `mcp_call_logs` | `internal/mcp/{server,calls}.go` | 记录工具、令牌 ID、结果码、耗时，不保存参数或凭据。成功写入和 `internal/oaedit/configaudit.go` 的审计回调在同一事务提交。 |
 | `oa_model` · `oa_model_selection` | `internal/oaedit/{agent_billing,model_repository}.go` | `oa_model` 按提供商和型号保存倍率和计费 ID，旧用量上限列供历史数据兼容。`oa_model_selection` 供旧绑定迁移。 |
