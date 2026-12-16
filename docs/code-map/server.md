@@ -357,6 +357,7 @@ token 字段时，直接序列化会静默泄露。同理 `authorizers/:appid` �
 | POST | /release、/revert | `mp.release` |
 | GET / PUT / DELETE | /endpoint | `dispatch.manage`，配置读取用 `GetForTenant` 匹配当前归属 |
 | POST | /endpoint/secret | `dispatch.manage` |
+| POST | /profile/refresh | `authorizer.authorize`，`internal/userapi/authorization.go` 的 `syncAuthorizerProfile` 同步当前已授权账号的资料与权限集，审计动作 `authorizer.profile.refresh` |
 | POST | /token/refresh | `token.refresh` |
 | DELETE | /ownership | `authorizer.unbind`，解除系统内归属并清理成员分配、下推配置 |
 
@@ -436,7 +437,7 @@ token 字段时，直接序列化会静默泄露。同理 `authorizers/:appid` �
 | 授权方归属事务 | `internal/authorizer/ownership.go` | 原租户失去归属时，事务内清成员分配和下推配置 | `ClaimOwnership`、`ClaimOwnershipForPlatform`、`UnbindOwnership`、`MoveOwnership` 返回 `OwnershipChange` |
 | 复用公众号主体注册小程序 | `internal/mpregistration/`、`internal/authorizer/registration.go` | 持久化尝试及扫码凭证摘要，保护来源槽位，分别记录注册、平台授权及认证结果。`Attempt` 包含发起时间 `created_at` | `ListSources`、`Start`、`List`、`Latest`、`Get`、`Confirm`、`Cancel`。注册前及 `ClaimRegisteredMiniProgram` 的事务内锁定并复核账号、空间、权限与来源 |
 | 回调租户范围 | `internal/callback/` | 授权方回调入库时记录租户快照。回调查询和重放 HTTP 入口在 `internal/adminapi/platform.go` | `PipelineDeps.TenantOf`、`TenantScope`、`Repository.GetFiltered`、`ReplayEvent`、`ErrTenantLocalReplay` |
-| **授权链路** | `internal/authflow/` | 授权页链接、授权码换信息落库、三个授权事件处理器、**账号信息刷新** | `BuildAuthURL(kind,...)`、`KindPC`/`KindMobile`、`NewService`、`PreAuthCode`/`CompleteAuthorization`/**`RefreshProfile`**、`NewAuthorizedHandler`/`NewUpdateAuthorizedHandler`/`NewUnauthorizedHandler`、`AuthorizerStore` 接口。**`RefreshProfile` 不需要 auth_code**（只要 appid），是缺账号信息的授权方补账号信息与权限集的唯一路径；它只在本地状态确实不对时才写状态——无条件写会把 `authorized_at`（最近一次授权成功时刻）刷成对账时刻 |
+| **授权链路** | `internal/authflow/` | 授权页链接、授权码换信息落库、三个授权事件处理器、**账号信息刷新** | `BuildAuthURL(kind,...)`、`KindPC`/`KindMobile`、`NewService`、`PreAuthCode`/`CompleteAuthorization`、`NewAuthorizedHandler`/`NewUpdateAuthorizedHandler`/`NewUnauthorizedHandler`、`AuthorizerStore` 接口。工作台经 `internal/bootstrap/providers.go` 的 `Registry.SyncAuthorizedProfile` 调用 `Service.SyncAuthorizedProfile`，仅同步已授权账号的资料和权限集。平台对账用 `RefreshProfile` 补齐缺失资料并按需纠正授权状态，避免改写正常账号的 `authorized_at`。两者共用 `fetchAndSaveProfile`，无需授权码。 |
 | 内网接口 | `internal/innerapi/` | `/inner` 组的 handler 与错误码分流 | `New(Deps)`、`Register`、`ComponentTokenProvider`/`AuthorizerTokenProvider`/`AuthFlowProvider`/`AuthorizerProfileProvider`/`SessionProvider` 接口。`Deps` 新增 **`TokenAudit tokenaudit.Recorder`**；`Register` 把审计中间件**只挂两条令牌路由**，不挂整组——其余端点不签发令牌，给它们记「取用」会让那张表语义糊掉 |
 | **令牌审计** | `internal/tokenaudit/` | 记录「谁在什么时候申请了哪个账号的 access_token」。文件：`model.go`/`recorder.go`/`repository.go`/**`middleware.go`**（无 handler/service） | `Recorder` 接口（**只有 `Record(Record)`：不收 ctx、不返回错误**）、`Nop`、`NewAsync(store,Config,logger)`/`Start`/`Close(ctx)`/`SetClock`、`Store` 接口、`NewRepository`、`BatchInsert`/`List`/`CountByFilter`/`Prune`、`Middleware(rec,MiddlewareConfig)`、`QueryAppID`/`StaticAppID`、`CallerHeader`(`X-Caller`)、`Record`/`Item`/`ListFilter`、枚举 `CallerDownstream|Admin|System`·`TokenComponent|Authorizer`·`ActionIssue|ForceRefresh|Fetch`、`CallerUnknown`/`CallerSystemName`/`ResultCodeFetchFailed`/`ResultCodeUnknown`。**`Record` 不收 ctx 不返错**是本包的核心约束：前者因为调用方 ctx 随时可能被取消（微信 5 秒断连那类），后者在语法层面堵死「审计失败连累令牌接口」 |
 | **运维接口** | `internal/opsapi/` | `/ops` 组的鉴权中间件与 handler（单文件 `api.go`，无分层） | `New(Deps)`、`Register`、`AuditPruner` 接口（`Prune`）、`TokenHeader`(`X-Ops-Token`) |
