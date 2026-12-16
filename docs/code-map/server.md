@@ -574,7 +574,7 @@ AppId 校验用**解密后**返回的 appid，而非外层未签名信封里的 
 | `authorized` | `authflow.NewAuthorizedHandler` | 授权码换授权信息并落库 |
 | `updateauthorized` | `authflow.NewUpdateAuthorizedHandler` | 同上（权限集变更） |
 | `unauthorized` | `authflow.NewUnauthorizedHandler` | 置状态失效 + 记录取消时间 |
-| `event:weapp_audit_success` | `mpdev.NewAuditSuccessHandler`（`RegisterEventAndForward`） | 审核通过写入 `audit_ok`。已开启自动发布时先核对审核单、持久化 running，再异步发布。手动同步同样可触发，失败保留待发布。原事件继续下推 |
+| `event:weapp_audit_success` | `mpdev.NewAuditSuccessHandler`（`RegisterEventAndForward`） | 直接将本地在审版本写为 `audit_ok`，开启自动发布时同时写入 `running` 并异步发布，发布前不再查微信审核状态。无在审记录时查单补录，默认不发布。原事件继续下推 |
 | `event:weapp_audit_fail` | `mpdev.NewAuditFailHandler`（`RegisterEventAndForward`） | 驳回 → `audit_fail` + 落原因与截图 media_id，再下推 |
 | `event:weapp_audit_delay` | `mpdev.NewAuditDelayHandler`（`RegisterEventAndForward`） | 延后不是终态，只追加备注，**不改 stage**，再下推 |
 | **兜底槽位**（`SetAuthorizerFallback`） | `dispatch.NewForwarder` | 上表未命中且 `source == SourceAuthorizer` 的报文 → 转发给该授权方配置的下游，并把下游的回复交回微信。`Emit` 生成的 `wxc_audit_*` 也走这里 |
