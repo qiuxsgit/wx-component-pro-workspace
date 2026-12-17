@@ -18,3 +18,18 @@ go test -tags 'acceptance integration' ./internal/oaedit -run 'TestDocumentBasel
 6. 再次读取目标环境，核对最终正文和引用关系。
 
 Markdown 是开发期基线，YAML 保存名称组装关系；服务端运行时读取数据库。生产环境可以直接通过 MCP 更新运行配置，不要求 Git 提交，也不把 Git 来源写入服务端配置或调用记录。
+
+## 共享片段
+
+`fragments/` 每个 Markdown 对应一个固定操作标识，文件名与 `oa_prompt.name` 一致。新增环境和升级环境通过 `sqls/develop/develop.sql` 的 Shared Agent fragments 段补齐缺项。重复执行保留管理员改过的正文。更新基线时同步该段 SQL。
+
+| 管理端入口 | 类型 | 使用范围 |
+| --- | --- | --- |
+| 公共指令 | common | 全部文本角色 |
+| 输出约定 | output | 按操作区分，成稿与普通写作、平台稿与旧版排版分别配置 |
+| 工具说明 | tool | 对话动作及参数、平台 MCP 工具说明 |
+| 场景补充 | scene | 截图、附图、成稿追问、续写、列表、自动排版、封面与正文生图 |
+
+绑定随角色自动生效。数据库的 `stage` 为角色操作名、`all`（所有文本角色）、`writing`（写作和续写）、`image`（生图）或 `mcp`（平台配置工具）。管理端按名称编辑正文，平台 MCP 使用 `list_ai_commons`、`list_ai_outputs`、`list_ai_tools`、`list_ai_scenes` 获取版本，再调用 `get_ai_<类型>` 和 `upsert_ai_<类型>`。固定标识不允许改名、新建或删除，缺少记录时应重跑相应种子。工具权限和参数结构由服务端控制。
+
+从工作区运行文档验收时，将 `WXCP_WORKSPACE_ROOT` 设为工作区绝对路径，再进入服务端目录执行上文命令。
