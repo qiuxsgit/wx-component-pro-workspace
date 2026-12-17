@@ -42,7 +42,7 @@
 |🔒| `/customers/tenants/:tid/authorizers/:appid` | 同上 + `WorkspaceAccountLayout` | `features/account/AccountOverviewPage` | `/authorizers/:appid`、`/authorizers/:appid/token/refresh`（mutation，「令牌」卡片的强制刷新） |
 |🔒| `/customers/tenants/:tid/authorizers/:appid/versions` | 同上 | `features/account/AccountVersionsPage` | `/slots`、`/versions`、`/qrcode`、`/commit`、`/audit`、`/release`、`/revert`、`/sync` |
 |🔒| `/customers/tenants/:tid/authorizers/:appid/audits` | 同上 | `features/account/AccountAuditsPage` | `/audits` |
-|🔒| `/customers/tenants/:tid/authorizers/:appid/categories` | 同上 | `features/account/AccountSettingsPage` → `CategoryEditor` | `src/lib/categories.ts` 查询服务类目、额度、资质要求及提交变更。`AuditDialog` 用 `useAuditCategories` 读 `/categories/audit` 生成代码提审的 `item_list` |
+|🔒| `/customers/tenants/:tid/authorizers/:appid/categories` | 同上 | `features/account/AccountSettingsPage` → `CategoryEditor` | `src/lib/categories.ts` 查询服务类目、额度、资质要求及提交变更。`features/account/CertificateUpload.tsx` 负责拖放、预览和更换资质图片。更换类目走新增申请，保留原类目。`AuditDialog` 用 `useAuditCategories` 读 `/categories/audit` 生成代码提审的 `item_list` |
 |🔒| `/customers/tenants/:tid/authorizers/:appid/domain` | 同上 | `features/account/AccountSettingsPage` → `DomainEditor` | `/domain`，微信已保存和生效列表、编辑弹窗 |
 |🔒| `/customers/tenants/:tid/authorizers/:appid/privacy` | 同上 | `features/account/AccountSettingsPage` → `PrivacyEditor` | `GET /privacy?privacy_ver=1/2` 默认展示现网版，查询缓存按账号和版本分开。开发版编辑走 `POST /privacy`，`useMPUploadPrivacyFile` 上传补充文件到 `/privacy/file` |
 |🔒| `/customers/tenants/:tid/authorizers/:appid/settings` | 同上 | 跳转到 `/customers/tenants/:tid/authorizers/:appid/domain` | — |
