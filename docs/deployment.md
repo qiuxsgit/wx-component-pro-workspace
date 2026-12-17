@@ -90,6 +90,10 @@ mysql -h "$DB_HOST" -u "$DB_USER" -p "$DB_NAME" < sqls/develop/develop.sql
 
 在管理端的「短信供应商」配置阿里云 AccessKey、签名和模板后启用。凭据写入数据库前使用 `CONFIG_ENCRYPTION_KEY` 加密。旧 `.env` 中的 `ALIYUN_SMS_*` 已停止读取，升级后通过管理端重新录入。短信日额度及限频仍由平台统一控制。
 
+个人项目 MCP 使用 `PROJECT_MCP_ORIGIN`，填工作台完整外部来源，例如 `https://console.example.com`。保留外部 Host 及非默认端口，反代 `/api/v1/mcp` 与项目节点接口时将请求体上限设为 15 MB。平台 Agent MCP 的 `MCP_PUBLIC_ORIGIN` 仍指向管理端。Compose 的个人 MCP 默认使用 `http://localhost:8083`。详见[个人令牌接入](integration.md#个人项目-mcp)。
+
+升级资料库与写作助手时，先使用新版 `admin-cli execute-sql --file` 执行本版 SQL。保留 SQL 中的共享提示词标记，命令会校验现有 Agent 的配置和组装长度。如报告超限，根据 Agent 名称及 ID 在管理端精简对应配置后重试。手动将 SQL 导入 MySQL 会跳过这项校验。初次建库还需执行 `admin-cli migrate-platform-settings` 初始化平台额度。图片依赖已配置的 GFS，多实例部署要共用 Redis。
+
 微信工作台独立托管。参照工作台的 `docker/nginx.conf.template` 同源反代 `/api/v1/` 并配置 SPA 回落。`USER_AUTH_REDIRECT_HOSTS` 填允许的工作台主机，第一项用于生成微信扫码回调。电脑授权回跳 `/tenants/:tid/authorizers/return` 和扫码回调 `/api/v1/auth/wechat/scan/callback` 的反代访问日志须省略查询字符串。生产切换微信授权发起域名前先确认管理端及 `/inner/auth-url` 的在用调用方已适配。
 
 代注册回跳 `/tenants/:tid/mini-program-registration/:attempt_id` 由工作台以 HTTPS 提供，工作台主机须在 `USER_AUTH_REDIRECT_HOSTS` 中。工作台 Nginx 对此路径关闭访问日志并发送 `Referrer-Policy: no-referrer`。前置网关也应省略该回跳的查询串和 Referer，确认接口的读取超时设为 75 秒或更长。
