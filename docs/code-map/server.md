@@ -289,7 +289,7 @@ token 字段时，直接序列化会静默泄露。同理 `authorizers/:appid` �
 
 | | METHOD | 路径 | 文件 | 说明 |
 |--|--------|------|------|------|
-| 🌐 | GET | /api/public/v1/site | `internal/router/router.go` | 返回 `{console_url,platform_name,icon_url,wechat_name,wechat_guide,wechat_qrcode_url}`，官网与工作台共用，响应禁止缓存 |
+| 🌐 | GET | /api/public/v1/site | `internal/router/router.go` | 返回 `{console_url,platform_name,icon_url,wechat_name,wechat_guide,wechat_qrcode_url}`。配置 `USER_AUTH_PUBLIC_ORIGINS` 后，`internal/userapi/auth.go` 的 `PublicOrigin` 提供首个来源作为 `public_url`。官网与工作台共用，响应禁止缓存 |
 
 ## 租户侧接口（前缀 `/api/v1`）
 
