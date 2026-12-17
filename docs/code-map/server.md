@@ -297,6 +297,7 @@ token 字段时，直接序列化会静默泄露。同理 `authorizers/:appid` �
 
 | | METHOD | 路径 | 文件 | 说明 |
 |--|--------|------|------|------|
+| 🔒 | POST | /integration/authorizer-access-token | `internal/userapi/access_keys.go` | `exchangeAccessKey` 校验 HMAC-SHA256 签名（方法、路径、AccessKey、时间戳、随机数、原始 JSON 正文），`Cache.SetNX` 按密钥和随机数防重放，返回 `data.access_token`。由 `cmd/server/tenant_auth.go` 注入 `KeyBox`、缓存、授权方令牌提供器与令牌审计。 |
 | 🌐 | GET | /auth/captcha | `internal/userapi/auth.go` | 图形验证码挑战，按 IP 限频 |
 | 🌐 | POST | /auth/sms-code | `internal/userapi/auth.go` | 消费挑战，发送注册或登录验证码，或统一受理重置验证码。登录、重置验证码绑定当时的账号和会话版本。三种场景互不通用 |
 | 🌐 | POST | /auth/register | `internal/userapi/auth.go` | 使用注册验证码创建账号并登录。密码必填，昵称可选。手机号重复返回 `40916` |
@@ -329,8 +330,11 @@ token 字段时，直接序列化会静默泄露。同理 `authorizers/:appid` �
 | GET / POST | /invitations | `internal/userapi/management.go` | `member.manage` 查邀请、创建邀请，邀请 admin 需 owner |
 | DELETE | /invitations/:id | `internal/userapi/management.go` | `member.manage` 撤回，撤回 admin 邀请需 owner |
 | GET / PUT | /members/:account_id/authorizers | `internal/userapi/management.go` | `member.assign` 查询或覆盖 user 的授权方分配 |
-| GET | /permission-catalog | `internal/userapi/management.go` | 16 项权限点，来自 `internal/tenantperm/perm.go` 的 `Catalog` |
+| GET | /permission-catalog | `internal/userapi/management.go` | 18 项权限点，来自 `internal/tenantperm/perm.go` 的 `Catalog` |
 | GET / PUT | /roles/:role/permissions | `internal/userapi/management.go` | 成员查看，owner 整组覆盖 |
+| GET / POST | /access-keys | `internal/userapi/access_keys.go` | `access_key.manage` 列表与创建。所有者可授予管理员，创建时 `agreeAccessSecret` 与浏览器交换临时公钥（`client_public_key`、`server_public_key`），各自派生 AccessSecret |
+| PUT | /access-keys/:id | `internal/userapi/access_keys.go` | 同权限，按 version 替换名称、到期时间与 AppID 集合 |
+| POST | /access-keys/:id/revoke | `internal/userapi/access_keys.go` | 同权限，永久吊销 |
 | GET | /oplog | `internal/userapi/operation_log.go` | `oplog.view` 查看本租户操作审计 |
 | GET | /ai-credits/balance、/ai-credits/ledger | `internal/userapi/workspace_credits.go` | 成员查看本空间点数及简化流水。流水支持获取或消耗筛选，按入账时间和记录 ID 向后分页。 |
 | GET | /authorizers | `internal/userapi/authorizers.go` | 当前租户授权方和原始 `service_type`，user 只列分配给自己的授权方 |
@@ -448,7 +452,7 @@ token 字段时，直接序列化会静默泄露。同理 `authorizers/:appid` �
 | 服务商 | `internal/component/` | 服务商级**运行时**凭据存取（ticket / access_token）、ticket 处理器、**令牌签发** | `NewRepository`、`Get/Upsert`/**`ClearAccessToken`**、`KindVerifyTicket`/`KindAccessToken`、`NewTicketHandler`、`NewTokenService`(**末参 `RefreshHook func(expiresAt, err)`，可为 nil**)、**`RefreshHook`**、`(*TokenService).Token`/`Invalidate`/**`ForceRefresh`**、`ErrTicketNotReady`/`ErrNotFound`。**`ClearAccessToken` 的方法名钉死 kind**，不做成 `ClearValue(kind)` 通用形态：`verify_ticket` 那行的 `updated_at` 是 ticket 停推的唯一健康信号，传错 kind 会把它刷成"刚刚收到" |
 | 授权方 | `internal/authorizer/` | 授权方令牌与账号信息存取 | `NewRepository`、`GetToken`、**五个窄写入方法**`SaveRefreshToken`/`SaveAccessToken`/**`ClearAccessToken`**/`SaveProfile`/`SetAuthStatus`、`GetProfile`/`ListProfiles`（管理端列表）、**`ListAppIDsWithRefreshToken`（凭据判据）**/`ListAppIDs`（账号信息）、`NewTokenService`(**末参 `RefreshHook func(appID, expiresAt, err)`，比 component 那个多一个 appID——本服务一个授权方一台状态机**)、**`RefreshHook`**、`(*TokenService).Token`/`Invalidate`/**`ForceRefresh`**、`ErrNeedReauth`/`ErrNotFound`。`ClearAccessToken` 同样是窄方法：**SQL 层面碰不到 `refresh_token`** —— 后者不可再生，误清就要商户重新授权 |
 | 授权方租户范围 | `internal/authorizer/tenants.go` | 读取归属，查询本租户并按 user 分配过滤，平台可按租户筛选全局摘要 | `TenantOf`、`ListProfilesForTenant`、`ListPlatformSummaries`、`Summary`、`PlatformSummary` |
-| 授权方归属事务 | `internal/authorizer/ownership.go` | 原租户失去归属时，事务内清成员分配和下推配置 | `ClaimOwnership`、`ClaimOwnershipForPlatform`、`UnbindOwnership`、`MoveOwnership` 返回 `OwnershipChange` |
+| 授权方归属事务 | `internal/authorizer/ownership.go` | 原租户失去归属时，事务内清成员分配、访问密钥的账号授权、自动回复和下推配置 | `ClaimOwnership`、`ClaimOwnershipForPlatform`、`UnbindOwnership`、`MoveOwnership` 返回 `OwnershipChange` |
 | 复用公众号主体注册小程序 | `internal/mpregistration/`、`internal/authorizer/registration.go` | 持久化尝试及扫码凭证摘要，保护来源槽位，分别记录注册、平台授权及认证结果。`Attempt` 包含发起时间 `created_at` | `ListSources`、`Start`、`List`、`Latest`、`Get`、`Confirm`、`Cancel`。注册前及 `ClaimRegisteredMiniProgram` 的事务内锁定并复核账号、空间、权限与来源 |
 | 回调租户范围 | `internal/callback/` | 授权方回调入库时记录租户快照。回调查询和重放 HTTP 入口在 `internal/adminapi/platform.go` | `PipelineDeps.TenantOf`、`TenantScope`、`Repository.GetFiltered`、`ReplayEvent`、`ErrTenantLocalReplay` |
 | **授权链路** | `internal/authflow/` | 授权页链接、授权码换信息落库、三个授权事件处理器、**账号信息刷新** | `BuildAuthURL(kind,...)`、`KindPC`/`KindMobile`、`NewService`、`PreAuthCode`/`CompleteAuthorization`、`NewAuthorizedHandler`/`NewUpdateAuthorizedHandler`/`NewUnauthorizedHandler`、`AuthorizerStore` 接口。工作台经 `internal/bootstrap/providers.go` 的 `Registry.SyncAuthorizedProfile` 调用 `Service.SyncAuthorizedProfile`，仅同步已授权账号的资料和权限集。平台对账用 `RefreshProfile` 补齐缺失资料并按需纠正授权状态，避免改写正常账号的 `authorized_at`。两者共用 `fetchAndSaveProfile`，无需授权码。 |
@@ -470,6 +474,7 @@ token 字段时，直接序列化会静默泄露。同理 `authorizers/:appid` �
 | 平台租户与账号 | `internal/adminapi/platform_tenants.go`、`platform_accounts.go` | 平台代建、租户详情、客户账号列表、需审计的手机号查看、状态和额度调整、全局设置 | `registerTenantOperations`、`revealAccountPhone`，平台租户查询用 `tenant.Repository.List` |
 | 平台授权方与模板项目 | `internal/adminapi/ownership.go`、`templates.go`、`template_projects.go`、`template_imports.go` | 平台强制迁移、项目配置、模板归属和入库确认 | `moveOwnership`、`platformTemplateProjects`、`platformAssignTemplateProject`、`platformResolveTemplateImport` |
 | 租户邀请 | `internal/tenant/invitations.go` | 查待办邀请、发出或撤回邀请、按手机号加入租户。个人邀请列表和接受操作仅适用于启用的租户 | `ListInvitations`/`ListPendingInvitations`、`Invite`/`RevokeInvitation`/`RespondInvitation` |
+| 工作空间访问密钥 | `internal/tenant/access_keys.go` | `AccessKey`、`AccessKeyConfig`，读写密钥与账号范围，取令牌前后检查有效性 | `ListAccessKeys`、`SaveAccessKey`、`RevokeAccessKey`、`CheckAccessKey` |
 | 授权方分配 | `internal/tenant/assignments.go` | 查询 user 的授权方分配并整组替换 | `ListMemberAuthorizers`/`ReplaceMemberAuthorizers`/`HasMemberAuthorizer` |
 | 公众号自动回复 | `internal/officialreply/{model,service,repository}.go` | 规则校验、首条匹配、被动回复 XML 和配置读写 | `Config.Validate`、`Config.Match`、`Handler.HandleWithReply`、`Repository.Get/Save/Live`。回调消息的 `Content` 和 `EventKey` 在 `internal/callback/message.go` 解析。 |
 | 公众号自定义菜单 | `internal/officialmenu/{model,repository,service,publish}.go` | 共享草稿、微信读取、发布、下线、匹配与结果核对 | `Drafts` / `Save` / `Discard` / `Import`、`Live` / `Tags` / `Match`、`Publish` / `Remove` / `Resolve`。`State` 包含当前空间草稿和待核对状态，`Live.Revision` 绑定线上快照。 |
@@ -487,7 +492,7 @@ token 字段时，直接序列化会静默泄露。同理 `authorizers/:appid` �
 | AI 消耗与分析 | `internal/aicredit/{usage_repository,usage_report}.go`、`internal/adminapi/official_ai_usage.go` | 按次采集文本与生图用量，独立于计费开关。保留 Agent 与提供商归属、分类 Token、价格和原始模型成本。支持成本分析与点数流水关联。 | `Repository.ListUsage` / `UsageDetail` / `AnalyzeUsage` / `UsageOptions`；`Service.StartImageUsage` |
 | 工作台点数查询 | `internal/userapi/workspace_credits.go`、`internal/aicredit/ledger.go` | 本空间成员读取余额和已入账或免扣点的记录，流水仅返回事项所需字段。 | `Repository.Balance` / `ListLedger` |
 | 管理端 Agent 与四类配置 | `internal/adminapi/ai_agents.go`、`internal/oaedit/{agent_repository,agent_assets}.go` | 启停与共享资源写入持同一锁，角色只有一个启用指针。保存配置后，后续任务读取当前正文。 | `AgentRepository.List` / `Save` / `SetActive` / `Delete` / `ListAssets` / `SaveAsset` / `DeleteAsset` |
-| 租户权限清单 | `internal/tenantperm/perm.go` | owner、admin、user 角色与 16 个可配置权限点，校验角色授予上限 | `Role`、`Key`、`ParseRole`、`Catalog`/`Lookup`/`Grantable`/`Defaults`/`Normalize` |
+| 租户权限清单 | `internal/tenantperm/perm.go` | owner、admin、user 角色与 18 个可配置权限点，校验角色授予上限 | `Role`、`Key`、`ParseRole`、`Catalog`/`Lookup`/`Grantable`/`Defaults`/`Normalize` |
 | 模板项目与入库 | `internal/mpdev/visibility.go`、`template_imports.go` | 读写项目和租户分配、管理模板归属和入库记录。未归项目的模板对租户不可见 | `TemplateProjectRepository`、`TemplatePolicy.VisibleTo`、`TemplateImport.Candidates` |
 | 平台设置 | `internal/platformsetting/` | 额度读写、可编辑 KV、GFS 凭据加密及官网配置 | `Get`/`Update`、`ListSettings`/`UpdateSetting`、`GFSConfig`、`PublicSite`/`Site`/`UpdateSite` |
 | GFS 直传与品牌 | `internal/gfs/client.go`、`internal/adminapi/public_site.go` | GFS 上传及读取签名。绑定前核对用途、目录和图片元信息，图标仅 PNG，公众号二维码支持 PNG、JPEG | `UploadPolicy`、`ReadURL`、`ValidateIcon`、`ValidateWechatQRCode`、`publicSiteUploadToken` |
@@ -682,6 +687,8 @@ AppId 校验用**解密后**返回的 appid，而非外层未签名信封里的 
 | `tenant_member` | `internal/tenant/repository.go` | 账号与租户间的成员关系，记录 owner、admin、user 角色 |
 | `tenant_role_permission` | `internal/tenant/repository.go` | 每租户一份 admin 和 user 的角色配置，一行一个权限点 |
 | `platform_setting` | `internal/platformsetting/site.go`、`internal/sms/providers.go` | 预置行 `id=-1`，保存加密的短信供应商配置、工作台地址和图标字段 `public_site_icon_file_id`、`public_site_icon_origin`。公众号配置使用 `wechat_name`、`wechat_guide`、`wechat_qrcode_file_id` 和 `wechat_qrcode_origin`。旧额度列供迁移和回滚使用。 |
+| `tenant_access_key` | `internal/tenant/access_keys.go` | 工作空间 AccessKey、AES-GCM 加密的 `secret_enc`、有效期、吊销时间与版本 |
+| `access_key_authorizer` | `internal/tenant/access_keys.go` | 按密钥 ID 关联允许取令牌的 AppID |
 | `member_authorizer` | `internal/tenant/assignments.go` | user 的授权方分配 |
 | `tenant_invitation` | `internal/tenant/invitations.go` | 手机号邀请和处理状态 |
 | `template_project`、`template_project_tenant`、`template_project_assignment`、`template_import` | `sqls/develop/develop.sql` | 项目范围、租户分配、模板归属与入库记录 |

@@ -38,6 +38,7 @@
 | 小程序服务类目 | `src/pages/Accounts.tsx` → `src/pages/MPCategories.tsx`、`src/pages/AccountTools.tsx` | `/tenants/:tid/authorizers/:appid/categories` 显示已设类目、额度、审核与主营设置指引。`CategoryModal` 提交新增、补件或删除，更换类目保留原项。 `CertificateUpload` 支持拖放及预览。所有者或有 `mp.category.manage` 权限的成员可操作（`Team.tsx`）。`AuditCategories` 从 `/categories/audit` 读取二、三级提审类目，保留高级 JSON。 |
 | 小程序隐私指引 | `src/pages/Accounts.tsx` → `src/pages/MPSettings.tsx` 的 `PrivacySettings` | `/tenants/:tid/authorizers/:appid/privacy` 打开隐私页签。同源 `GET /tenants/:tid/authorizers/:appid/privacy?privacy_ver=1/2` 只读查询，默认展示现网版。 |
 | 小程序域名旧地址 | `src/pages/Accounts.tsx`、`src/pages/MPSettings.tsx` | 旧 `/domain` 深链显示账号概览和服务商维护提示。 |
+| 访问密钥 | `src/workspace.tsx`、`src/pages/{AccessKeys,Team}.tsx`、`src/lib/{accessKeys,api}.ts` | `/tenants/:tid/access-keys` 按 `access_key.manage` 展示列表、创建、编辑、吊销和一次性凭据。`createAccessKey` 通过 Web Crypto 的 P-256 ECDH 和 HKDF-SHA256 在本地派生 AccessSecret。复用侧栏已授权账号多选，写入带工作台请求头。 |
 | 团队和工作空间设置 | `src/pages/Team.tsx`、`src/pages/WorkspaceSettings.tsx` | `/team`、`/team/invitations`、`/team/roles`、`/settings`。设置页展示只读标识和备注。 |
 | 模板和操作日志 | `src/pages/Records.tsx` | `/templates`、`/oplog`，日志入口按有效权限显示。 |
 | API 客户端 | `src/lib/api.ts`、`src/lib/useRequest.ts` | 同源 Cookie，读取业务信封及二进制二维码。路径变化取消前一次读取，业务子码 `40101` 触发会话恢复提示。 |

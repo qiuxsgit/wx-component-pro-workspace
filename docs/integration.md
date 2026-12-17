@@ -1,13 +1,96 @@
 # 下游业务服务接入
 
-本文写给下游业务服务的开发者：怎样从本服务取令牌和账号信息，怎样接收本服务转发的授权方消息。
+业务服务可使用工作空间访问密钥获取指定微信账号的令牌。受信任的内网服务还可以通过 `/inner/*` 获取授权链接和账号信息、代小程序登录等。事件下推的配置和验签见下文。
 
-下游通过两条路径使用本服务：
+## 工作空间访问密钥
 
-1. **调用 `/inner/*` 内网接口**：取服务商令牌、授权方令牌、授权链接、账号信息，代小程序登录、取手机号等。
-2. **接收事件下推**：微信推给授权方的消息与事件，由本服务验签解密后同步 POST 给下游，下游的回复由本服务加密后交回微信。
+1. 在微信工作台进入目标工作空间，打开「访问密钥」。所有者默认有权管理，可在「团队 → 角色权限 → 管理员」勾选「管理访问密钥」。授权对该空间的所有管理员生效。
+2. 点击「创建密钥」，填写用途名称，选择一个或多个已授权微信账号，并指定过期时间或选择永不过期。新增微信账号不会自动加入已有密钥的范围。
+3. 将 AccessKey 和 AccessSecret 保存在业务服务端。AccessSecret 由工作台在浏览器内计算，仅显示一次。丢失时请新建密钥，切换调用方后吊销旧密钥。
 
-接口细节以服务端代码为准：`internal/innerapi/`（`/inner` 接口）与 `internal/dispatch/`（事件下推）。
+创建时请用支持 Web Crypto 的浏览器通过 HTTPS 打开工作台。浏览器与平台通过一次性 P-256 ECDH 公钥协商，分别用 HKDF-SHA256 派生相同的 AccessSecret。创建请求只包含配置和客户端公钥，响应只包含 ID、AccessKey 和服务端公钥。平台使用 `CONFIG_ENCRYPTION_KEY` 加密保存签名密钥。取令牌时业务服务只需进行 HMAC-SHA256 签名。
+
+### 获取微信账号令牌
+
+向工作台 HTTPS 域名发送 `POST /api/v1/integration/authorizer-access-token`，不带查询参数或登录 Cookie。正文为 UTF-8 JSON，例如 `{"appid":"wx1"}`。请求头如下。
+
+| 请求头 | 值 |
+| --- | --- |
+| `Content-Type` | `application/json` |
+| `X-Access-Key` | 工作台显示的 AccessKey |
+| `X-Timestamp` | Unix 秒级时间戳，与平台时间相差不超过 300 秒 |
+| `X-Nonce` | 每次生成 16 字节随机数，编码为 32 位小写十六进制 |
+| `X-Signature` | HMAC-SHA256 的 64 位小写十六进制结果 |
+
+以工作台显示的 **AccessSecret 字符串原文**作为 HMAC 密钥，直接按 UTF-8 编码，无需 Base64 解码。依次拼接大写请求方法、路径、AccessKey、时间戳、随机数和原始请求体，段间使用单字节换行符 `\n`，末尾不追加换行。发送签名时使用的同一份正文，避免再次序列化改变空格或字段顺序。
+
+以下 Python 3 示例使用标准库。将 `CONSOLE_ORIGIN` 设置为工作台 HTTPS 地址，例如 `https://console.example.com`。请从服务端安全配置中读取其余变量。
+
+```python
+import hmac
+import json
+import os
+import secrets
+import time
+from urllib.request import Request, urlopen
+
+def get_token(appid):
+    path = "/api/v1/integration/authorizer-access-token"
+    key = os.environ["ACCESS_KEY"]
+    secret = os.environ["ACCESS_SECRET"].encode("utf-8")
+    timestamp = str(int(time.time()))
+    nonce = secrets.token_hex(16)
+    body = json.dumps({"appid": appid}, separators=(",", ":")).encode("utf-8")
+    prefix = "\n".join(["POST", path, key, timestamp, nonce, ""]).encode("utf-8")
+    signature = hmac.digest(secret, prefix + body, "sha256").hex()
+    request = Request(os.environ["CONSOLE_ORIGIN"].rstrip("/") + path, data=body, headers={
+        "Content-Type": "application/json",
+        "X-Access-Key": key,
+        "X-Timestamp": timestamp,
+        "X-Nonce": nonce,
+        "X-Signature": signature,
+    })
+    with urlopen(request, timeout=15) as response:
+        result = json.load(response)
+    if result["code"] != 200:
+        raise RuntimeError(result["message"], result.get("requestId"))
+    return result["data"]["access_token"]
+```
+
+**本地验算**。用示例密钥 `example-secret` 对以下六行签名，最后一个字节为 `}`。期望结果为 `0c402e794592faf8da8bb16283b8c547d33fe3a38df190973787988921e2f323`。这是固定时间戳的测试数据，实际调用请使用当前时间。
+
+```text
+POST
+/api/v1/integration/authorizer-access-token
+ak_example
+1700000000
+000102030405060708090a0b0c0d0e0f
+{"appid":"wx1"}
+```
+
+每次重试必须生成新的随机数并重新签名。平台在验签成功后按 AccessKey 原子登记随机数 601 秒，覆盖双向时间窗口。多实例部署须共用 Redis。去重服务不可用时拒绝发放令牌。
+
+HTTP 状态为 200，按响应体的 `code` 判断结果。成功时读取 `data.access_token`，用于调用该账号获授权的微信接口。响应示例如下。
+
+```json
+{"code":200,"data":{"access_token":"<微信账号令牌>"}}
+```
+
+| code | 处理方式 |
+| --- | --- |
+| 400 | 检查 JSON 和 AppID 格式。 |
+| 401 | 核对签名、时间戳和四个签名请求头，使用新随机数重试。 |
+| 403 | 检查密钥、有效期、吊销状态、账号范围、空间状态和微信授权。 |
+| 500 / 502 | 稍后重试，持续失败时携带 requestId 排查。 |
+
+平台复用现有微信令牌缓存，每次取用均校验密钥。请勿把 AccessSecret 或令牌写入日志、放在 URL 或下发到客户端。密钥按账号授权，持有微信令牌的服务可以直接调用该账号获授权的微信接口。
+
+- 密钥属于工作空间。撤回成员管理权限不会自动吊销已发放的密钥。密钥过期后可以编辑有效期，吊销后无法恢复。
+- 移除账号或迁往其他空间时清除对应密钥的授权。账号回到原空间后需重新勾选。空间停用或微信授权失效期间无法取令牌。
+- 收窄账号范围、过期或吊销可阻止后续取用。已发出的微信令牌仍可能有效至到期。
+- 工作空间操作日志记录密钥的创建、修改和吊销。启用令牌审计时，通过密钥校验后的取用记录在管理端「令牌流水」中显示为 `access_key.<密钥 ID>`。
+
+## 内网接口与事件下推
 
 ## 1. 部署要求
 
