@@ -57,7 +57,7 @@
 | | METHOD | 路径 | Handler | 说明 |
 |--|--------|------|---------|------|
 |📡| POST | /wx/isv/callback | `callback.NewGinHandler(Registry.Pipeline, SourceComponent, log)` | 服务商全局：ticket 推送、授权事件 |
-|📡| POST | /wx/isv/app/:appid/callback | `callback.NewGinHandler(Registry.Pipeline, SourceAuthorizer, log)` | 授权方消息与事件。**代码审核结果**（`weapp_audit_success`/`fail`/`delay`）和**公众号发布结果**（`PUBLISHJOBFINISH`）在此处理，之后也转发下游；其余业务消息落到**兜底槽位**转发给该授权方配置的下游（`internal/dispatch`）|
+|📡| POST | /wx/isv/app/:appid/callback | `callback.NewGinHandler(Registry.Pipeline, SourceAuthorizer, log)` | 授权方消息与事件。**代码审核结果**（`weapp_audit_success`/`fail`/`delay`）和**公众号发布结果**（`PUBLISHJOBFINISH`）在此处理，之后也转发下游；其余业务消息进入 `internal/officialreply`，未命中时由 `internal/dispatch` 转发给下游|
 
 **首参是「取管线的函数」而非管线本身**：路由无条件注册，管线在**请求时**才解析——
 进程可能在未初始化状态下就已经监听端口了，那时管线还不存在。
@@ -327,7 +327,7 @@ token 字段时，直接序列化会静默泄露。同理 `authorizers/:appid` �
 | GET / POST | /invitations | `internal/userapi/management.go` | `member.manage` 查邀请、创建邀请，邀请 admin 需 owner |
 | DELETE | /invitations/:id | `internal/userapi/management.go` | `member.manage` 撤回，撤回 admin 邀请需 owner |
 | GET / PUT | /members/:account_id/authorizers | `internal/userapi/management.go` | `member.assign` 查询或覆盖 user 的授权方分配 |
-| GET | /permission-catalog | `internal/userapi/management.go` | 15 项权限点，来自 `internal/tenantperm/perm.go` 的 `Catalog` |
+| GET | /permission-catalog | `internal/userapi/management.go` | 16 项权限点，来自 `internal/tenantperm/perm.go` 的 `Catalog` |
 | GET / PUT | /roles/:role/permissions | `internal/userapi/management.go` | 成员查看，owner 整组覆盖 |
 | GET | /oplog | `internal/userapi/operation_log.go` | `oplog.view` 查看本租户操作审计 |
 | GET | /ai-credits/balance、/ai-credits/ledger | `internal/userapi/workspace_credits.go` | 成员查看本空间点数及简化流水。流水支持获取或消耗筛选，按入账时间和记录 ID 向后分页。 |
@@ -360,6 +360,16 @@ token 字段时，直接序列化会静默泄露。同理 `authorizers/:appid` �
 | POST | /profile/refresh | `authorizer.authorize`，`internal/userapi/authorization.go` 的 `syncAuthorizerProfile` 同步当前已授权账号的资料与权限集，审计动作 `authorizer.profile.refresh` |
 | POST | /token/refresh | `token.refresh` |
 | DELETE | /ownership | `authorizer.unbind`，解除系统内归属并清理成员分配、下推配置 |
+
+### 公众号自动回复（`/api/v1/tenants/:tid/authorizers/:appid`）
+
+`internal/userapi/official_reply.go` 的 `registerOfficialReply` 注册以下接口。`cmd/server/tenant_auth.go` 通过 `Registry.OfficialReply()` 注入配置仓库。PUT 和 POST 要求 `X-Workspace-Request: 1`，审计不保存请求正文。
+
+| METHOD | 路径 | 权限与行为 |
+| --- | --- | --- |
+| GET | /auto-reply | 账号可见的成员读取总开关、规则和版本 |
+| PUT | /auto-reply | `oa.reply.manage`。按版本保存完整有序列表，冲突返回业务码 409 |
+| POST | /auto-reply/match | 账号可见的成员按版本测试已保存规则，返回从 0 开始的 index，未命中为 -1 |
 
 ### 公众号自定义菜单（`/api/v1/tenants/:tid/authorizers/:appid/menu`）
 
@@ -457,6 +467,7 @@ token 字段时，直接序列化会静默泄露。同理 `authorizers/:appid` �
 | 平台授权方与模板项目 | `internal/adminapi/ownership.go`、`templates.go`、`template_projects.go`、`template_imports.go` | 平台强制迁移、项目配置、模板归属和入库确认 | `moveOwnership`、`platformTemplateProjects`、`platformAssignTemplateProject`、`platformResolveTemplateImport` |
 | 租户邀请 | `internal/tenant/invitations.go` | 查待办邀请、发出或撤回邀请、按手机号加入租户。个人邀请列表和接受操作仅适用于启用的租户 | `ListInvitations`/`ListPendingInvitations`、`Invite`/`RevokeInvitation`/`RespondInvitation` |
 | 授权方分配 | `internal/tenant/assignments.go` | 查询 user 的授权方分配并整组替换 | `ListMemberAuthorizers`/`ReplaceMemberAuthorizers`/`HasMemberAuthorizer` |
+| 公众号自动回复 | `internal/officialreply/{model,service,repository}.go` | 规则校验、首条匹配、被动回复 XML 和配置读写 | `Config.Validate`、`Config.Match`、`Handler.HandleWithReply`、`Repository.Get/Save/Live`。回调消息的 `Content` 和 `EventKey` 在 `internal/callback/message.go` 解析。 |
 | 公众号自定义菜单 | `internal/officialmenu/{model,repository,service,publish}.go` | 共享草稿、微信读取、发布、下线、匹配与结果核对 | `Drafts` / `Save` / `Discard` / `Import`、`Live` / `Tags` / `Match`、`Publish` / `Remove` / `Resolve`。`State` 包含当前空间草稿和待核对状态，`Live.Revision` 绑定线上快照。 |
 | 公众号内容与发布 | `internal/officialcontent/` | 素材、平台稿与微信稿、推送指纹、发布锁、快照及回调更新 | `GetPlatformDraft`、`UpdatePlatformDraft`、`PushPlatformDraft`、`ResolvePlatformPush`、`SubmitPlatformPublish`、`ConfirmPlatformPublish`、`RefreshPublishJob`、`Handle`。微信客户端见 `pkg/wxopen/official_account.go`，由 `bootstrap.Registry.OfficialContent` 装配。 |
 | 图文正文卡片 | `internal/officialcontent/{article_cards,platform_html,platform_draft,draft_push,draft}.go` | 小程序卡片、小卡片、图文跳转和公众号名片。`compactCard` 校验小卡片的头像、名称和简介，`styleCompactCard` 在微信跳转链接上生成固定样式。平台稿封面引用沿用正文素材归属校验与上传。微信直接保存异常返回 `Draft.card_warning` 和草稿 ID，平台推送沿用冲突与待核对状态。 | `validateCards`、`cardAttribute`、`renderWechatCards`、`cardWarning` |
@@ -472,7 +483,7 @@ token 字段时，直接序列化会静默泄露。同理 `authorizers/:appid` �
 | AI 消耗与分析 | `internal/aicredit/{usage_repository,usage_report}.go`、`internal/adminapi/official_ai_usage.go` | 按次采集文本与生图用量，独立于计费开关。保留 Agent 与提供商归属、分类 Token、价格和原始模型成本。支持成本分析与点数流水关联。 | `Repository.ListUsage` / `UsageDetail` / `AnalyzeUsage` / `UsageOptions`；`Service.StartImageUsage` |
 | 工作台点数查询 | `internal/userapi/workspace_credits.go`、`internal/aicredit/ledger.go` | 本空间成员读取余额和已入账或免扣点的记录，流水仅返回事项所需字段。 | `Repository.Balance` / `ListLedger` |
 | 管理端 Agent 与四类配置 | `internal/adminapi/ai_agents.go`、`internal/oaedit/{agent_repository,agent_assets}.go` | 启停与共享资源写入持同一锁，角色只有一个启用指针。保存配置后，后续任务读取当前正文。 | `AgentRepository.List` / `Save` / `SetActive` / `Delete` / `ListAssets` / `SaveAsset` / `DeleteAsset` |
-| 租户权限清单 | `internal/tenantperm/perm.go` | owner、admin、user 角色与 15 个可配置权限点，校验角色授予上限 | `Role`、`Key`、`ParseRole`、`Catalog`/`Lookup`/`Grantable`/`Defaults`/`Normalize` |
+| 租户权限清单 | `internal/tenantperm/perm.go` | owner、admin、user 角色与 16 个可配置权限点，校验角色授予上限 | `Role`、`Key`、`ParseRole`、`Catalog`/`Lookup`/`Grantable`/`Defaults`/`Normalize` |
 | 模板项目与入库 | `internal/mpdev/visibility.go`、`template_imports.go` | 读写项目和租户分配、管理模板归属和入库记录。未归项目的模板对租户不可见 | `TemplateProjectRepository`、`TemplatePolicy.VisibleTo`、`TemplateImport.Candidates` |
 | 平台设置 | `internal/platformsetting/` | 额度读写、可编辑 KV、GFS 凭据加密及官网配置 | `Get`/`Update`、`ListSettings`/`UpdateSetting`、`GFSConfig`、`PublicSite`/`Site`/`UpdateSite` |
 | GFS 直传与品牌 | `internal/gfs/client.go`、`internal/adminapi/public_site.go` | GFS 上传及读取签名。绑定前核对用途、目录和图片元信息，图标仅 PNG，公众号二维码支持 PNG、JPEG | `UploadPolicy`、`ReadURL`、`ValidateIcon`、`ValidateWechatQRCode`、`publicSiteUploadToken` |
@@ -577,13 +588,12 @@ AppId 校验用**解密后**返回的 appid，而非外层未签名信封里的 
 | `event:weapp_audit_success` | `mpdev.NewAuditSuccessHandler`（`RegisterEventAndForward`） | 直接将本地在审版本写为 `audit_ok`，开启自动发布时同时写入 `running` 并异步发布，发布前不再查微信审核状态。无在审记录时查单补录，默认不发布。原事件继续下推 |
 | `event:weapp_audit_fail` | `mpdev.NewAuditFailHandler`（`RegisterEventAndForward`） | 驳回 → `audit_fail` + 落原因与截图 media_id，再下推 |
 | `event:weapp_audit_delay` | `mpdev.NewAuditDelayHandler`（`RegisterEventAndForward`） | 延后不是终态，只追加备注，**不改 stage**，再下推 |
-| **兜底槽位**（`SetAuthorizerFallback`） | `dispatch.NewForwarder` | 上表未命中且 `source == SourceAuthorizer` 的报文 → 转发给该授权方配置的下游，并把下游的回复交回微信。`Emit` 生成的 `wxc_audit_*` 也走这里 |
+| **兜底槽位**（`SetAuthorizerFallback`） | `officialreply.Handler` → `dispatch.Forwarder` | `internal/bootstrap/assemble.go` 装配。公众号实时消息和微信重推先匹配，命中直接回复。未命中、回放、审核和发布事件走原转发器 |
 
 **`RegisterEventAndForward` 的组合语义**（`pipeline.go` 的 `handleAndForward`）：本地处理与下推两步都执行，本地失败也照样下推。任一步普通错误 → `2 failed` + 微信重推；本地成功但下推被跳过 → `3 skipped`，理由前缀「本地已处理；」；下游被动回复丢弃。回放同样两步都跑，租户回放只下推。
 
 **兜底槽位只对 `SourceAuthorizer` 生效**：服务商全局的未知 `InfoType` 不该被投给某个授权方的下游，
-那类一律标 `3 skipped`。它的参数类型是 `ReplyingHandler` 而非 `Handler`（只有它需要回包能力，
-而它只有一个实现），所以 `Register`/`RegisterEvent` 仍收 `Handler`、上表七个处理器一行没改、
+那类一律标 `3 skipped`。它的参数类型是 `ReplyingHandler` 而非 `Handler`（支持本地和下游回包），所以 `Register`/`RegisterEvent` 仍收 `Handler`、上表七个处理器一行没改、
 管线里也没有任何类型断言。
 
 **[重要] 审核状态不轮询**：上面两个成功/失败事件是微信**推送**的，收到即更新。
@@ -604,7 +614,7 @@ AppId 校验用**解密后**返回的 appid，而非外层未签名信封里的 
 **两道幂等**：Redis `SetNX`（主，`wxcp:cbidem:<key>`）+ `callback_event.uk_callback_idem`（兜底）。
 `SetNX` 失败时降级继续、由 DB 唯一键判重；它现在还多一个职责——**挡住并发重推**（微信约 5s 一次）。
 幂等键构造见 `callback/message.go` 的 `idempotencyKey()`：`msg:`/`ticket:`/`wevt:`/`evt:` 四类，
-超 128 字符转 SHA-256。
+超 128 字符转 SHA-256。无 MsgId 且带 EventKey 的 CLICK 和 SCAN 对原键与 EventKey 一起取 SHA-256，回放沿用流水中保存的键。
 
 **[重要] DB 那道从「撞键即跳过」改成「撞键即回查」**（`repo.InsertOrReclaim`，2026-08-17）：
 
@@ -651,6 +661,7 @@ AppId 校验用**解密后**返回的 appid，而非外层未签名信封里的 
 | `oa_ai_usage` | `internal/aicredit/{usage_repository,usage_report}.go` | 逐轮模型调用、分类用量及成本。时间以 UNIX 毫秒记录，人民币成本保留 14 位小数，可关联整次点数流水。 |
 | `oa_prompt` · `oa_prompt_version` | `internal/oaedit/agent_assets.go` | `oa_prompt.content` 保存人设、工作内容、规则、技能的当前正文。`oa_prompt_version` 保留升级前的历史。 |
 | `mp_version` | `internal/mpversion/repository.go` | 小程序版本流水。一行 = 一次 commit 产生的版本尝试，`stage` 随流程推进。**体验版必须本地记账**：微信有 `POST /wxa/commit` 却**没有**把体验版信息查回来的接口。**刻意不加 `(appid,user_version)` 唯一键**——微信允许用同一版本号反复 commit 覆盖体验版。索引用 `created_at` 而非设计稿写的 `id`（Redis INCR 不保证单调）。`committed` + `audit_id≠0` 表示**审核被撤回后退回体验版**。`FinishAudit` 使旧待发布版变为 `audit_expired`。本次提审的选择和结果由 `auto_release`、`auto_release_status`、`auto_release_error` 保存 |
+| `official_reply` | `internal/officialreply/repository.go` | 公众号按 AppID 唯一保存空间、版本、总开关和有序规则 JSON。保存时锁账号，`internal/authorizer/ownership.go` 在解绑或迁移时清理。DDL 在 `sqls/develop/develop.sql`。 |
 | `official_menu_workspace`、`official_menu_pending` | `internal/officialmenu/repository.go` | 前者按工作空间与 AppID 保存各套菜单草稿。后者按 AppID 唯一占用尚未确认的线上操作。DDL 在 `sqls/develop/develop.sql`。 |
 | `official_publish_job` | `internal/officialcontent/repository.go` | 按空间和账号读取发布快照。微信任务 ID 在账号内唯一，草稿在账号内只能有一个活动槽位，按递增版本更新。DDL 在 `sqls/develop/develop.sql`。 |
 | `official_platform_draft` | `internal/officialcontent/platform_draft.go` | 工作空间和公众号内的图文组、整组版本和推送版本。发布状态及原稿锁随发布任务更新。 |

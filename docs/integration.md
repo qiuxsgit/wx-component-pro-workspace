@@ -224,7 +224,10 @@ curl -s -H 'X-Caller: order-service' \
 微信推到「消息与事件接收 URL」（`/wx/isv/app/$APPID$/callback`）的授权方消息与事件，本服务验签、解密、去重、落流水之后：
 
 - 代码审核结果 `weapp_audit_success`、`weapp_audit_fail`、`weapp_audit_delay`：本服务先更新自己的版本记录，再**同步转发**。本地处理和转发任一步失败，流水都记为「失败」并让微信重推，重推时两步都会再执行一次，下游可能收到重复报文。
-- 其余一切（用户发来的消息、关注与取消关注、模板消息发送结果等）**同步转发**给该授权方配置的接收地址。
+- 公众号和服务号在工作台「自动回复」中从上到下匹配启用的规则。**首条命中即直接回复，不再下推**。无规则、关闭总开关、未命中或消息类型不支持时，原始明文 XML 继续同步转发。未配置或停用接收地址时跳过转发，不回复用户。
+- 文字可选完全匹配、包含或前缀，忽略首尾空白和英文大小写。每条规则最多 20 个关键词，任一匹配即可。菜单点击 `CLICK` 和已关注用户扫码 `SCAN` 精确匹配 `EventKey`，区分大小写。扫码关注走关注规则。图片、语音、视频、位置和链接可按消息类型匹配。
+- 每个账号最多 100 条规则，保存即生效。例：将「营业时间」完全匹配放在「时间」包含匹配前，发送「营业时间」只得到第一条回复。发送「人工客服」如无匹配，原样下推。工作台「测试匹配」仅预览已保存规则，不调用下游。
+- 规则读取错误走微信重推。重推按当时配置重新匹配。手工回放直接下推，即使原消息曾命中本地规则。
 
 服务商全局事件（ticket、授权、更新授权、取消授权）只由本服务消费，不转发。
 
@@ -265,7 +268,7 @@ X-Wxc-Signature: <64 位十六进制>
 |--------|------|
 | `X-Wxc-Appid` | 授权方 appid |
 | `X-Wxc-Event-Id` | 本服务回调流水的 ID（字符串）。重推与重放时不变 |
-| `X-Wxc-Idempotency-Key` | 去重键，请当作不透明字符串使用，最长 128 字符。目前的形式：有 `MsgId` 的报文是 `msg:<MsgId>`，没有 `MsgId` 的事件是 `wevt:<Event>:<ToUserName>:<FromUserName>:<CreateTime>`，带 `AuditId` 的自定义事件在末尾再加 `:<AuditId>`，超长时是 `evth:<sha256>` |
+| `X-Wxc-Idempotency-Key` | 去重键，请当作不透明字符串使用，最长 128 字符。目前的形式：有 `MsgId` 的报文是 `msg:<MsgId>`，没有 `MsgId` 的事件是 `wevt:<Event>:<ToUserName>:<FromUserName>:<CreateTime>`，带 `AuditId` 的自定义事件在末尾再加 `:<AuditId>`，超长时是 `evth:<sha256>`。无 MsgId 且带 EventKey 的 CLICK、SCAN 使用包含事件值的散列键，历史回放沿用原键 |
 | `X-Wxc-Msg-Type` | 报文的 `MsgType`，不解析 XML 也能路由 |
 | `X-Wxc-Event` | 报文的 `Event`，只在 `MsgType` 为 `event` 时出现 |
 | `X-Wxc-Delivery` | `initial` 首次投递；`retry` 微信重推后再次投递；`replay` 管理员在管理端重放 |
