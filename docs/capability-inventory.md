@@ -25,6 +25,8 @@
 
 ## 最近完成
 
+- [x] **小程序服务类目**（2026-12-17）。管理端和微信工作台支持查询类目及额度、添加、上传资质、查看审核结果、驳回补件和删除。工作台写入需 `mp.category.manage`，已有空间可由所有者分配。代码提审可选择微信返回的二、三级类目。主营类目由小程序管理员登录微信公众平台设置。
+
 - [x] **复用公众号主体注册小程序**（2026-12-06）。工作台独立页发起注册并分步查看微信确认、注册和加入工作空间的进度。同页分页显示本人在当前工作空间的注册记录，详情显示小程序 AppID 和微信认证结果。服务端持久化尝试，防止重复提交，并支持核对后再使用同一主体。 [注册规则](superpowers/specs/2026-12-06-mini-program-registration-design.md) · [独立页设计](superpowers/specs/2026-12-06-mini-program-registration-page-design.md) · [实施计划](superpowers/plans/2026-12-06-mini-program-registration-page.md)
 
 - [x] **服务商管理端数据看板与工作空间导航**（2026-12-07）。首页展示注册用户、工作空间、当前授权及其类型构成，提供三项新增趋势。服务商状态在全局顶栏，微信账号通过所属工作空间查看。 [设计](superpowers/specs/2026-12-07-provider-dashboard-design.md)
