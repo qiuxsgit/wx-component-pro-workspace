@@ -168,8 +168,8 @@ ticket 每 10 分钟一推可自然补齐，**授权事件不会**。**窗口不
 |🔒| GET / POST | /tenants/:tid/ai-credits · /tenants/:tid/ai-credits/adjustments | 平台所有者或管理员 | 读取工作空间额度和分页记录，幂等发放或调减，调整前以工作空间为范围。 |
 |🔒| POST | /tenants/:tid/ai-credits/:id/reconcile | 平台所有者或管理员 | 按原价格快照核对待结算用量，事务结算。 |
 |🔒| 原方法 | /platform/ai-agent/prompts* · /platform/ai-agent/model · /platform/ai-models* | 平台所有者或管理员 | 旧入口返回升级提示 `40920`。 |
-|🔒| GET / PUT | /platform/public-site | 管理员会话 | 官网名称、平台图标和工作台地址。PUT 按收到的字段更新，空 `icon_file_id` 恢复内置图标 |
-|🔒| POST | /platform/public-site/upload-token | 管理员会话 | 签发 GFS 直传策略和与本次目录绑定的上传凭证 |
+|🔒| GET / PUT | /platform/public-site | 管理员会话 | 官网名称、平台图标、工作台地址及公众号名称、引导语和二维码。PUT 按收到的字段更新，空 `icon_file_id` 恢复内置图标，空 `wechat_qrcode_file_id` 清除二维码 |
+|🔒| POST | /platform/public-site/upload-token | 管理员会话 | 签发 GFS 直传策略和与本次目录绑定的上传凭证。默认平台图标，公众号二维码传 `purpose=wechat_qrcode` 和 `format=png` 或 `format=jpeg` |
 |🔒| GET / PUT | /platform/sms-providers | 管理员会话 | 读取脱敏供应商状态或整组保存启用顺序、凭据、签名和模板 |
 |🔒| GET | /authorizers | 管理员会话 | 授权方摘要含 `tenant_id`、`tenant_name`，支持按 `tenant_id` 筛选，`none` 查询未归属 |
 |🔒| GET | /authorizers/:appid | 管理员会话 | 授权方详情。`appid` 过 `^[A-Za-z0-9_-]{1,32}$` |
@@ -287,7 +287,7 @@ token 字段时，直接序列化会静默泄露。同理 `authorizers/:appid` �
 
 | | METHOD | 路径 | 文件 | 说明 |
 |--|--------|------|------|------|
-| 🌐 | GET | /api/public/v1/site | `internal/router/router.go` | 返回 `{console_url,platform_name,icon_url}`，两个站点共用，响应禁止缓存 |
+| 🌐 | GET | /api/public/v1/site | `internal/router/router.go` | 返回 `{console_url,platform_name,icon_url,wechat_name,wechat_guide,wechat_qrcode_url}`，官网与工作台共用，响应禁止缓存 |
 
 ## 租户侧接口（前缀 `/api/v1`）
 
@@ -475,7 +475,7 @@ token 字段时，直接序列化会静默泄露。同理 `authorizers/:appid` �
 | 租户权限清单 | `internal/tenantperm/perm.go` | owner、admin、user 角色与 15 个可配置权限点，校验角色授予上限 | `Role`、`Key`、`ParseRole`、`Catalog`/`Lookup`/`Grantable`/`Defaults`/`Normalize` |
 | 模板项目与入库 | `internal/mpdev/visibility.go`、`template_imports.go` | 读写项目和租户分配、管理模板归属和入库记录。未归项目的模板对租户不可见 | `TemplateProjectRepository`、`TemplatePolicy.VisibleTo`、`TemplateImport.Candidates` |
 | 平台设置 | `internal/platformsetting/` | 额度读写、可编辑 KV、GFS 凭据加密及官网配置 | `Get`/`Update`、`ListSettings`/`UpdateSetting`、`GFSConfig`、`PublicSite`/`Site`/`UpdateSite` |
-| GFS 直传与品牌 | `internal/gfs/client.go`、`internal/adminapi/public_site.go` | GFS 上传及读取签名。绑定图标前核对上传目录及 PNG 元信息 | `UploadPolicy`、`ReadURL`、`ValidateIcon`、`publicSiteUploadToken` |
+| GFS 直传与品牌 | `internal/gfs/client.go`、`internal/adminapi/public_site.go` | GFS 上传及读取签名。绑定前核对用途、目录和图片元信息，图标仅 PNG，公众号二维码支持 PNG、JPEG | `UploadPolicy`、`ReadURL`、`ValidateIcon`、`ValidateWechatQRCode`、`publicSiteUploadToken` |
 | **初始化向导** | `internal/setup/` | 初始 token 生命周期 + 首次初始化流程 | `NewService(Deps)`、`Prepare`（启动时调）/`Initialized`/`Unlock`/`Complete(CompleteInput)`（顺序：校验凭据 → 单事务插入配置与初始化所有者 → 提交后装配）、`GenerateToken`/`HashToken`/`TokenMatches`/`WriteTokenFile`/`RemoveTokenFile`、`Store.Initialize` 接口与 `Repository`、`ErrAlreadyInitialized`/`ErrBadSetupToken` |
 | **管理端接口** | `internal/adminapi/` | `/api/admin/v1` 的 handler。文件按分组切：`setup.go`/`auth.go`/`authorizers.go`/`platform.go`/`templates.go`/**`tokens.go`**/**`dispatch.go`**/`mp.go`（接口与适配器在 `registry.go`） | `New(Deps)`、`Register`、`FromRegistry`、`SetupService`/`UserStore`/`Pinger`/`Registry`（含 `Ready`/`MPDev`/`PreAuthCode`/`Reconcile`/**两个 `ForceRefresh*`**）/`AuthorizerStore`/`CallbackStore`/`ComponentSecretStore`/`Replayer`/**`EndpointService`**/`MPDevService` 接口、`requireInitialized` 就绪门、`endpointFail` 与 `internal/upstreamerr` 错误分流。**`dispatch.go` 收下推配置四端点**（同理由）。`Registry.Endpoints()` **不收 ctx、不返回错误** —— 下推配置是本地配置，没有「未初始化所以拿不到」这回事。**`tokens.go` 收「令牌」这一个主题**：两个作废端点 + 令牌审计列表（`listTokenAudit`）。两个作废端点共用 `upstreamerr.TokenFail`，拆开挂进 platform.go 与 authorizers.go 会让两个调用方隔着一整个文件各自漂移；审计列表放一起是因为它与那两个端点是同一件事的两面——一个产生流水，一个看流水。**`upstreamerr.TokenFailStatus` 统一映射**：响应走 `upstreamerr.TokenFail`、审计走 `recordForceRefresh`，两处各写一遍必然漂移，而漂移的结果是审计里的 `result_code` 与调用方实际收到的状态码对不上。`Deps` 新增 **`TokenAudit tokenaudit.Recorder`**，`Registry` 接口新增 **`TokenAuditRepo() TokenAuditStore`** |
 | **代小程序开发** | `internal/mpdev/` | 四栏、commit/提审/撤回/发布/回退/校准，`auto_release.go` 负责账号锁、在审开关、发布和中断恢复（`bootstrap/assemble.go` 注入 `Deps.Cache`）、域名、隐私协议、代码模板库；三个代码审核回调处理器（幂等，重推和回放会再跑）；提审、撤回成功后经 `Deps.Events` 发 `wxc_audit_submit`/`wxc_audit_withdraw`（`events.go`） | `NewService(Deps)`、`Slots`/`ListVersions`/`Commit`/`QRCode`/`SubmitAudit`/`SetAutoRelease`/`WithdrawAudit`/`Release`/`HistoryVersions`/`Revert`/`SyncFromWeixin`/`Domains`/`SetDomains`/`Privacy`/`UploadPrivacyFile`/`SetPrivacy`/`Drafts`/`Templates`/`AddTemplate`/`DeleteTemplate`、`NewAuditSuccessHandler`/`NewAuditFailHandler`/`NewAuditDelayHandler`、`WxClient`/`VersionStore`/`ProfileStore`/**`EventSink`**/`ComponentTokenProvider`/`AuthorizerTokenProvider` 接口、`ErrNotMiniProgram`/`ErrNoTrialVersion`/`ErrAuditInProgress`/`ErrNoAuditing`/`ErrNoApprovedVersion`/`ErrMissingAppID`。版本仓储在 `mpversion`，模板可见性仓储在 `visibility.go` |
@@ -665,7 +665,7 @@ AppId 校验用**解密后**返回的 appid，而非外层未签名信封里的 
 | `tenant` | `internal/tenant/repository.go` | 租户、owner 与创建者。自助创建占额度，注销释放额度。`identifier` 全平台唯一且只在创建时写入，`remark` 可留空 |
 | `tenant_member` | `internal/tenant/repository.go` | 账号与租户间的成员关系，记录 owner、admin、user 角色 |
 | `tenant_role_permission` | `internal/tenant/repository.go` | 每租户一份 admin 和 user 的角色配置，一行一个权限点 |
-| `platform_setting` | `internal/platformsetting/site.go`、`internal/sms/providers.go` | 预置行 `id=-1`，保存加密的短信供应商配置、工作台地址和图标字段 `public_site_icon_file_id`、`public_site_icon_origin`。旧额度列供迁移和回滚使用。 |
+| `platform_setting` | `internal/platformsetting/site.go`、`internal/sms/providers.go` | 预置行 `id=-1`，保存加密的短信供应商配置、工作台地址和图标字段 `public_site_icon_file_id`、`public_site_icon_origin`。公众号配置使用 `wechat_name`、`wechat_guide`、`wechat_qrcode_file_id` 和 `wechat_qrcode_origin`。旧额度列供迁移和回滚使用。 |
 | `member_authorizer` | `internal/tenant/assignments.go` | user 的授权方分配 |
 | `tenant_invitation` | `internal/tenant/invitations.go` | 手机号邀请和处理状态 |
 | `template_project`、`template_project_tenant`、`template_project_assignment`、`template_import` | `sqls/develop/develop.sql` | 项目范围、租户分配、模板归属与入库记录 |
