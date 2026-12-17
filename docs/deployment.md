@@ -413,6 +413,13 @@ server {
         proxy_pass http://wx_component_pro;
     }
 
+    location = /api/v1/integration/authorizer-access-token {
+        proxy_set_header Cookie "";
+        proxy_cache off;
+        add_header Cache-Control "no-store" always;
+        proxy_pass http://wx_component_pro;
+    }
+
     location / {
         try_files $uri $uri/ =404;
     }
