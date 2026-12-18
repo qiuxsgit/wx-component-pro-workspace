@@ -20,7 +20,7 @@
 |🔒| `/`（index） | `RequireSession` + `AppShell` | `features/platform/DashboardPage` | `GET /platform/dashboard?days=7/30`，默认 30 天 |
 |🔒| `/platform/status`、`/platform/authorize`（旧入口） | 同上 | 重定向 `/` | — |
 |🔒| `/platform/sms-providers` | 同上 | `features/platform/SmsProvidersPage` | `GET/PUT /platform/sms-providers`，管理启用顺序、凭据和模板。读取仅提供凭据是否已设置。 |
-|🔒| `/platform/settings` | 同上 | `features/platform/SystemSettingsPage` | `GET /platform/system-settings`、`PATCH /platform/system-settings/:key`，逐项编辑值和备注。 |
+|🔒| `/platform/settings` | 同上 | `features/platform/SystemSettingsPage` | `GET /platform/system-settings`、`PATCH /platform/system-settings/:key`，逐项编辑值和备注。平台对外访问地址供管理端 MCP 与 ToAPIs 回调使用。 |
 |🔒| `/platform/ai-models` | `RequireSession` + `AppShell` | 旧链接重定向 `/platform/ai-model-prices` | — |
 |🔒| `/platform/ai-providers` | 同上 | `features/platform/AIProvidersPage` | 名称、接口地址、协议、API Key 配置状态和引用数 |
 |🔒| `/platform/ai-assets/{persona,work,rule,skill,common,output,tool,scene}` | 同上 | `features/platform/AIAgentAssetPage` | `/platform/ai-assets/:kind`，从「AI 配置 → 提示词库」进入，页内切换八类提示词，分别管理正文和引用。公共指令、输出约定、工具说明、场景补充只展示编辑操作 |
@@ -29,7 +29,7 @@
 |🔒| `/platform/ai-usage` | 同上 | `features/platform/AIUsageRecordsPage` | `/platform/ai-usage` 与 `/:id`，查询逐轮调用和分类用量。`/options` 提供筛选项 |
 |🔒| `/platform/ai-cost-analysis` | 同上 | `features/platform/AICostAnalysisPage`、`AIUsageTrend` | `/platform/ai-usage/analysis`，查看日成本曲线和 Agent、工作空间、用户分组 |
 |🔒| `/platform/ai-agent` | `RequireSession` + `AppShell` | `features/platform/AIAgentPage` | `/platform/ai-agents`，对话、写文案、排版、续写、审稿五种角色与状态筛选、同角色启用替换、停用后删除，列表只显示提供商和上游模型名称 |
-|🔒| `/platform/public-site` | 同上 | `features/platform/PublicSitePage` | `GET/PUT /platform/public-site`、`POST /platform/public-site/upload-token`，修改名称、图标、工作台入口及微信公众号名称、引导语和二维码。 |
+|🔒| `/platform/public-site` | 同上 | `features/platform/PublicSitePage` | `GET/PUT /platform/public-site`、`POST /platform/public-site/upload-token`，修改名称、图标、工作台入口及微信公众号名称、引导语和二维码。工作台地址供个人 MCP 校验来源。 |
 |🔒| `/platform/admin-users` | `RequireSession` + 所有者角色 | `features/platform/PlatformAdminUsersPage` | `GET/POST /admin-users`、`PATCH /admin-users/:id`，管理员直接访问显示无权限。 |
 |🔒| `/platform/mcp-tokens` | `RequireSession` | `features/platform/MCPTokenPage` | `useMCPTokens`、`useCreateMCPToken`、`useRevokeMCPToken`；「平台设置 → MCP 令牌」签发、吊销及一次性显示平台 MCP 令牌。当前工具范围为 Agent 配置、提示词和模型及提供商查询。 |
 |🔒| `/customers/accounts` | 同上 | `features/customers/CustomerAccountsPage` | `/accounts`、`/accounts/:id`、`/platform/settings`，按手机号前缀查询，管理账号状态和自助建租户额度 |
