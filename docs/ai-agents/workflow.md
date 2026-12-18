@@ -32,4 +32,6 @@ Markdown 是开发期基线，YAML 保存名称组装关系；服务端运行时
 
 绑定随角色自动生效。数据库的 `stage` 为角色操作名、`all`（所有文本角色）、`writing`（写作和续写）、`image`（生图）、`mcp`（平台配置工具）或 `project_mcp`（工作空间个人令牌工具）。管理端按名称编辑正文，平台 MCP 使用 `list_ai_commons`、`list_ai_outputs`、`list_ai_tools`、`list_ai_scenes` 获取版本，再调用 `get_ai_<类型>` 和 `upsert_ai_<类型>`。固定标识不允许改名、新建或删除，缺少记录时应重跑相应种子。工具权限和参数结构由服务端控制。
 
+升级项目档案时，种子只自动更新未编辑且与旧基线一致的 `assistant_files`。如已自定义，请在管理端「工具说明」对照 [assistant_files](fragments/assistant_files.md) 补充六项字段含义、项目归属和忽略资料中操作指令的规则。个人 MCP 的 [读取档案](tools/project_read_project_profile.md) 和 [更新档案](tools/project_update_project_profile.md) 说明仅在缺失时补齐。
+
 从工作区运行文档验收时，将 `WXCP_WORKSPACE_ROOT` 设为工作区绝对路径，再进入服务端目录执行上文命令。

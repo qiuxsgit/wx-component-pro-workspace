@@ -50,7 +50,7 @@
 | `/api/v1` | 标准信封 `code:200` | 租户侧账号与租户入口 |
 | `/inner` 🔑 | **`{code:0,msg,data}` 兼容契约** | 已实现，见下 |
 | `/ops` | 标准信封 `code:200` | 运维接口，靠 `X-Ops-Token` 共享密钥头鉴权，见下 |
-| `/api/v1/mcp` | Streamable HTTP / JSON-RPC | 个人令牌，`cmd/server/main.go` 注入 `settings.ConsoleURL`，`internal/projectmcp/server.go` 通过 `mcp.CheckOrigin` 逐请求按工作台地址校验 Host 和 Origin，再校验 Bearer 与成员身份。只开放项目及文件工具。 |
+| `/api/v1/mcp` | Streamable HTTP / JSON-RPC | 个人令牌，`cmd/server/main.go` 注入 `settings.ConsoleURL`，`internal/projectmcp/server.go` 通过 `mcp.CheckOrigin` 逐请求按工作台地址校验 Host 和 Origin，再校验 Bearer 与成员身份。按令牌范围提供项目、项目档案及资料文件工具。 |
 | `/mcp` | Streamable HTTP / JSON-RPC | 平台 Agent MCP，逐请求校验独立 Bearer 令牌；`cmd/server/main.go` 注入 `settings.PlatformBaseURL`，`internal/mcp/server.go` 的 `CheckOrigin` 按系统设置中的平台对外访问地址校验 Host 与 Origin；按 `1/2/4` 位下发并授权读取、写入、删除工具。 |
 
 ## 微信回调（前缀 `/wx`）
@@ -335,6 +335,7 @@ token 字段时，直接序列化会静默泄露。同理 `authorizers/:appid` �
 | GET / PUT | /roles/:role/permissions | `internal/userapi/management.go` | 成员查看，owner 整组覆盖 |
 | GET / POST | /projects | `internal/userapi/projects.go` | `project.read` 列表和 `project.create` 创建。创建者自动分配 |
 | PUT | /projects/:pid、/projects/:pid/members | `internal/userapi/projects.go` | `project.edit` 更新资料，`project.assign` 分配成员。按项目 version 校验 |
+| GET / PUT | /projects/:pid/profile | `internal/userapi/projects.go`、`internal/project/profile.go` | 读取六项档案需 project.read 与项目分配。更新还需 project.edit 和工作台请求头，仅提交变更键和项目版本，空串清除。 |
 | GET | /projects/:pid/icon | `internal/userapi/projects.go`、`internal/project/icon.go` | `project.read` 与项目分配校验后按 GFS 来源及文件 ID 返回 JPEG 或 PNG。创建和编辑项目传 `icon_image`（Base64，原图最多 512 KB），省略保留，空串移除。 |
 | GET / POST | /projects/:pid/nodes | `internal/userapi/projects.go` | 目录树，按 q 检索名称与正文，新增目录、文本和图片 |
 | GET / PUT / DELETE | /projects/:pid/nodes/:nid | `internal/userapi/projects.go` | 读取、更新、移动和删除，更新用正文 version，删除用查询参数 version |
@@ -492,9 +493,9 @@ token 字段时，直接序列化会静默泄露。同理 `authorizers/:appid` �
 | 平台草稿图片与生成 | `internal/officialcontent/{draft_asset,draft_push,draft_push_repository,image_job}.go`、`internal/gfs/object.go`、`internal/oaedit/image_client.go` | GFS 保存上传和生成图片。推送正文图片时按微信限制转换并缓存 URL。封面上传回执随平台草稿按篇保留。生图任务记录请求、资产和扣点结果。 | `Service.UploadDraftAsset`、`ReadDraftAsset`、`ImageJobs.Quote` / `Start` / `Get` / `List` |
 | ToAPIs 异步生图 | `internal/oaedit/{toapis_image,toapis_signing}.go`、`internal/officialcontent/{image_async,image_async_store,image_result,image_webhook,image_reconcile}.go`、`internal/toapiswebhook/handler.go`、`cmd/server/toapis.go` | `POST /callback/toapis` 按原始正文验签、持久化并去重，返回真实 HTTP 状态码；ops 恢复交付与结算。新请求仅在配置 HTTPS 平台域名和签名密钥时附带回调地址。 | `ImageJobs.Reconcile` / `ApplyToAPIsResult` / `ReceiveToAPIsWebhook` |
 | 公众号 AI 编辑 | `internal/oaedit/{model,client,agent,prompts,agent_repository,compose}.go`、`internal/userapi/official_ai.go` | 写文案、排版、续写、审稿各按角色取一个运行快照，包含 Agent、正文、连接和计费配置。`ModelDelta` 单独传递提供商正文和 `reasoning_content`，支持思考的 SSE 客户端在正文开始前接收思考事件。写文案和续写按正文增量推送，旧客户端使用 NDJSON。AI 成稿组合写文案、排版并提供独立建议字段。审计记录 Agent、提供商和模型。 | `RoleForOperation`、`AgentRepository.Resolve` / `Available`、`Agent.Run` / `RunText`。旧 `draft` 在开流前返回不可用。 |
-| 工作空间项目资料 | `internal/project/{project,files,icon}.go`、`internal/userapi/projects.go` | 租户角色与成员分配取交集，GFS 存原图，目录版本随子项更新。 | `Store.List` / `Save` / `ReadIcon` / `Assign` / `Nodes` / `Read` / `SaveNode` / `DeleteNode` |
-| 个人 MCP | `internal/project/tokens.go`、`internal/projectmcp/server.go`、`internal/oplog/repository.go` | 令牌限定成员和项目，操作记在用户本人名下。资料写入和成功审计同事务。 | `Store.Authenticate` / `Token.Allows` / `projectmcp.New` / `AppendTx` |
-| 结构化反问与查阅 | `internal/oaedit/assistant.go`、`internal/userapi/{assistant,assistant_files}.go` | SSE 多轮查阅、真实图片与授权校验，按 `wxcp:assistant:<tid>:<uid>:<appid>:<task>` 缓存问答任务 30 分钟，恢复沿用提示词快照。 | `Agent.assistantChat` / `prepareAssistant` / `Browse` / `Recheck` / `CheckImages` |
+| 工作空间项目资料 | `internal/project/{project,files,icon,profile}.go`、`internal/userapi/projects.go` | 租户角色与成员分配取交集，GFS 存原图，目录版本随子项更新。 | `Store.List` / `Save` / `ReadProfile` / `UpdateProfile` / `ReadIcon` / `Assign` / `Nodes` / `Read` / `SaveNode` / `DeleteNode` |
+| 个人 MCP | `internal/project/tokens.go`、`internal/projectmcp/server.go`、`internal/oplog/repository.go` | 令牌限定成员和项目，操作记在用户本人名下。资料写入和成功审计同事务。`read_project_profile` 和 `update_project_profile` 与工作台共享项目版本。 | `Store.Authenticate` / `Token.Allows` / `projectmcp.New` / `AppendTx` |
+| 结构化反问与查阅 | `internal/oaedit/assistant.go`、`internal/userapi/{assistant,assistant_files}.go` | 整项目引用由 `references` 注入非空 `Material.Profile`，反问恢复重读，局部引用不带档案。SSE 多轮查阅、真实图片与授权校验，按 `wxcp:assistant:<tid>:<uid>:<appid>:<task>` 缓存问答任务 30 分钟，恢复沿用提示词快照。 | `Agent.assistantChat` / `prepareAssistant` / `Browse` / `Recheck` / `CheckImages` |
 | 公众号写作助手 | `internal/oaedit/{chat,model,agent,prompts}.go`、`internal/userapi/official_ai.go` | `chat` 角色读取当前指令、正文、选区、光标和近期问答。仅对话支持 `kind: image` 块。`ChatDeleteText.valid` 仅在 `can_delete_text` 开启时允许 `delete_text`，按块 ID 核对唯一原文或完整选区。`ChatImageEdit.valid` 按块 ID 校验配图互换、前移或后移到指定块旁的操作，原位替换须有 `can_replace_image`。`ChatSettings` 提供当前摘要、原文链接、留言权限和封面状态。`chatSettings` 校验单次多项变更，原文链接限用户消息里的完整网址，封面提示词仅供允许生图的平台稿使用。对话未启用时仍可手选技能。 | `validateChat`、`Agent.chat`、`ChatTurn`、`ChatSettings`、`providedSourceURL` |
 | 公众号智能排版 | `internal/oaedit/{prompts,model,agent,compose}.go`、`internal/officialcontent/{platform_html,draft_push}.go` | 独立排版和成稿共享排版要求。`layout.changes` 按块携带 `TextStyle` 和原文定位的 `Highlight`。平台稿支持引言、引用、提示框及 `accent` 主色。草稿保留预设标记和内联样式，推送时转为微信正文装饰。 | `Agent.format`、`validChange`、`platformStyle`、`renderWechatPresets` |
 | 对话成稿与可选识图 | `internal/oaedit/{model,guided,agent,client,compose}.go` | `Request.Guided` 仅限 compose。ask 可返回独立 question 事件并跳过排版，write 直接成稿。成稿事件带可选 image_positions。`image_previews` 支持带 guided 的成稿、写文案、改稿、续写及允许删除正文的对话。项目识图由工具在确认范围内生成缩略图。validateGuided 核验最多 4 张 JPEG 缩略图，userMessage 将缩略图交给对应的写作或对话模型。 | `validateGuided`、`guidedPrompt`、`userMessage`、`Agent.compose` |
@@ -675,7 +676,7 @@ AppId 校验用**解密后**返回的 appid，而非外层未签名信封里的 
 | `authorizer` | `internal/authorizer/repository.go` | 授权方账号信息与授权状态。`SaveProfile` 更新账号资料，`SetAuthStatus` 更新授权状态和对应时间，`ownership.go` 更新 `tenant_id` 和 `tenant_bound_at`。`raw_info` 保存微信 `authorizer_info` 子对象的解析前快照 |
 | `system_config` | `internal/systemconfig/repository.go`、`internal/platformsetting/kv.go` | `singleton='X'` 唯一保留给服务商凭据和初始化。运营配置使用 `singleton=NULL`，按 `config_key` 唯一，记录值和备注。GFS 两项密钥加密并绑定服务地址。预置 KV 通过 CLI 手动迁移 |
 | `oa_ai_provider` · `oa_ai_agent` · `oa_ai_role` | `internal/oaedit/{provider_repository,agent_repository}.go` | 提供商连接与加密密钥、Agent 模型和配置引用、五个预置角色的启用指针。对话角色 ID 为 -5，默认停用。 |
-| `workspace_project` · `project_member` · `project_authorizer` | `internal/project/project.go` | 项目基础资料、工作空间成员行及微信账号关联。项目图标由 `icon_file_id`、`icon_origin` 标识，原 `icon` 保留旧文字。 |
+| `workspace_project` · `project_member` · `project_authorizer` | `internal/project/project.go` | 项目基础资料、工作空间成员行及微信账号关联。档案在 `workspace_project.profile` 可空 JSON 列。项目图标由 `icon_file_id`、`icon_origin` 标识，原 `icon` 保留旧文字。 |
 | `project_node` | `internal/project/files.go` | 目录父子关系、名称、版本、文本或 GFS 来源和文件 ID。 |
 | `project_mcp_token` | `internal/project/tokens.go` | 令牌摘要、指纹、所属成员、项目范围、读写权限、版本和吊销时间。 |
 | `mcp_tokens` | `internal/mcp/{token,token_service,token_repository}.go` | 平台 MCP 令牌摘要、指纹、签发人、独立读写删除权限位、到期及吊销状态。 |
