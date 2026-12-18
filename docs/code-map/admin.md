@@ -20,7 +20,7 @@
 |🔒| `/`（index） | `RequireSession` + `AppShell` | `features/platform/DashboardPage` | `GET /platform/dashboard?days=7/30`，默认 30 天 |
 |🔒| `/platform/status`、`/platform/authorize`（旧入口） | 同上 | 重定向 `/` | — |
 |🔒| `/platform/sms-providers` | 同上 | `features/platform/SmsProvidersPage` | `GET/PUT /platform/sms-providers`，管理启用顺序、凭据和模板。读取仅提供凭据是否已设置。 |
-|🔒| `/platform/settings` | 同上 | `features/platform/SystemSettingsPage` | `GET /platform/system-settings`、`PATCH /platform/system-settings/:key`，逐项编辑值和备注。平台对外访问地址供管理端 MCP 与 ToAPIs 回调使用。 |
+|🔒| `/platform/settings` | 同上 | `features/platform/SystemSettingsPage` | `GET /platform/system-settings`、`PATCH /platform/system-settings/:key`，逐项编辑值和备注。管理端 MCP 使用平台对外访问地址。ToAPIs 回调可在 `toapis_callback_url` 单独填写完整 HTTPS 地址，留空时沿用平台 HTTPS 地址。 |
 |🔒| `/platform/ai-models` | `RequireSession` + `AppShell` | 旧链接重定向 `/platform/ai-model-prices` | — |
 |🔒| `/platform/ai-providers` | 同上 | `features/platform/AIProvidersPage` | 名称、接口地址、协议、API Key 配置状态和引用数 |
 |🔒| `/platform/ai-assets/{persona,work,rule,skill,common,output,tool,scene}` | 同上 | `features/platform/AIAgentAssetPage` | `/platform/ai-assets/:kind`，从「AI 配置 → 提示词库」进入，页内切换八类提示词，分别管理正文和引用。公共指令、输出约定、工具说明、场景补充只展示编辑操作 |
