@@ -118,13 +118,18 @@
 
 ## 仓库结构
 
-本仓库是工作区，三个子项目以 git submodule 引入，各有独立的提交历史：
+本仓库是工作区，六个子项目以 git submodule 引入，各有独立的提交历史：
 
 | 目录 | 角色 | 技术栈 |
 |------|------|--------|
 | [`wx-component-pro-server`](https://gitee.com/qiuxsgit/wx-component-pro-server) | 服务端 | Go 1.25.7 · Gin · `database/sql`（纯 SQL）· MySQL 8.0 · Redis |
 | [`wx-component-pro-admin`](https://gitee.com/qiuxsgit/wx-component-pro-admin) | 管理端 SPA | React 19 · TypeScript · Vite 7 · Tailwind CSS 4 · shadcn/ui |
 | [`wx-component-pro-public`](https://gitee.com/qiuxsgit/wx-component-pro-public) | 公开站（面向客户的官网，纯静态） | Astro 6 · TypeScript · Tailwind CSS 4 |
+| [`wx-component-pro-console`](https://gitee.com/qiuxsgit/wx-component-pro-console) | 微信工作台 | React 19 · TypeScript · Vite · Ant Design 6 |
+| [`wx-component-pro-oa-server`](https://gitee.com/qiuxsgit/wx-component-pro-oa-server) | 公众号专属服务端 | 仅初始化文档 |
+| [`wx-component-pro-oa-web`](https://gitee.com/qiuxsgit/wx-component-pro-oa-web) | 公众号管理前端 | 仅初始化文档 |
+
+公众号功能仍由服务端和微信工作台提供。参见[公众号代码地图](docs/code-map/oa.md)和[服务协作约定](docs/oa-integration.md)。
 
 工作区根目录还有 `docker-compose.yml`（本地体验环境）和 `docs/`（文档）。
 

@@ -9,6 +9,9 @@
 | 服务端 | [GitHub](https://github.com/qiuxsgit/wx-component-pro-server/blob/master/FEATURES.md) · [Gitee](https://gitee.com/qiuxsgit/wx-component-pro-server/blob/master/FEATURES.md) | 微信接口、回调、下游接入及运维能力 |
 | 管理端 | [GitHub](https://github.com/qiuxsgit/wx-component-pro-admin/blob/master/FEATURES.md) · [Gitee](https://gitee.com/qiuxsgit/wx-component-pro-admin/blob/master/FEATURES.md) | 管理页面、操作流程和权限提示 |
 | 公开站 | [GitHub](https://github.com/qiuxsgit/wx-component-pro-public/blob/master/FEATURES.md) · [Gitee](https://gitee.com/qiuxsgit/wx-component-pro-public/blob/master/FEATURES.md) | 客户页面、能力说明和接入资料 |
+| 微信工作台 | [代码地图](code-map/console.md) | 工作空间、成员、微信账号和现有公众号操作 |
+| 公众号服务端 | [仓库职责](../wx-component-pro-oa-server/README.md) · [服务协作约定](oa-integration.md) | 待迁移的公众号业务接口、规则与数据 |
+| 公众号管理前端 | [仓库职责](../wx-component-pro-oa-web/README.md) | 待迁移的公众号运营页面，现有入口见[公众号代码地图](code-map/oa.md) |
 
 ## 实施顺序
 

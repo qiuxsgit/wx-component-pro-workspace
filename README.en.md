@@ -120,13 +120,18 @@ The four endpoint groups use different response formats:
 
 ## Repository layout
 
-This is the workspace repository. The three sub-projects are git submodules, each with its own history:
+This is the workspace repository. The six sub-projects are git submodules, each with its own history:
 
 | Directory | Role | Stack |
 |-----------|------|-------|
 | [`wx-component-pro-server`](https://gitee.com/qiuxsgit/wx-component-pro-server) | Server | Go 1.25.7 · Gin · `database/sql` (plain SQL) · MySQL 8.0 · Redis |
 | [`wx-component-pro-admin`](https://gitee.com/qiuxsgit/wx-component-pro-admin) | Admin SPA | React 19 · TypeScript · Vite 7 · Tailwind CSS 4 · shadcn/ui |
 | [`wx-component-pro-public`](https://gitee.com/qiuxsgit/wx-component-pro-public) | Public website (static) | Astro 6 · TypeScript · Tailwind CSS 4 |
+| [`wx-component-pro-console`](https://gitee.com/qiuxsgit/wx-component-pro-console) | WeChat workspace | React 19 · TypeScript · Vite · Ant Design 6 |
+| [`wx-component-pro-oa-server`](https://gitee.com/qiuxsgit/wx-component-pro-oa-server) | WeChat Official Account backend | Documentation only |
+| [`wx-component-pro-oa-web`](https://gitee.com/qiuxsgit/wx-component-pro-oa-web) | WeChat Official Account management UI | Documentation only |
+
+Official Account features still run in the server and console. See the [migration map](docs/code-map/oa.md) and [service integration design](docs/oa-integration.md).
 
 The workspace root also holds `docker-compose.yml` (local trial environment) and `docs/`.
 

@@ -36,7 +36,7 @@ nvm use && npm install && npm run dev
 
 ## 克隆与子模块
 
-本仓库是工作区，`wx-component-pro-server`、`wx-component-pro-admin`、`wx-component-pro-public` 是三个 git submodule，各有独立的提交历史，跟踪各自的 `master` 分支。
+工作区的[六个子项目](README.md#仓库结构)均为独立的 Git 子模块。`.gitmodules` 跟踪各仓的发布基线 `master`。
 
 ```bash
 git clone --recursive https://gitee.com/qiuxsgit/wx-component-pro-workspace.git
@@ -44,14 +44,14 @@ cd wx-component-pro-workspace
 git config submodule.recurse true
 ```
 
-拉取更新时用 `git pull`，或显式 `git submodule update --remote --merge`。子模块落到 detached HEAD 时，执行 `git -C <子模块目录> checkout master`。
+按父仓记录的版本初始化子模块用 `git submodule update --init`。日常开发进入目标子仓，切换到已有的 `develop` 分支并用 `git pull` 同步。`git submodule update --remote --merge` 使用 `.gitmodules` 中的发布基线。
 
 **提交与推送要进对应的子模块目录操作。** 改哪个子项目，就向哪个子项目的仓库提 PR。
 
 ## 分支模型
 
-- 只有一个长期分支 `master`。PR 直接提到对应仓库的 `master`。
-- 不打 tag，不维护发布分支。部署发的就是 `master` 的最新提交。
+- 日常开发和功能 PR 使用对应仓库的 `develop`，正式发布基线为 `master`。
+- 公众号服务端和管理前端目前仅有文档，职责和开发规范见各自的 `README.md` 和 `CLAUDE.md`。
 - Gitee 是主仓库，GitHub 是镜像。
 
 ## 提交信息

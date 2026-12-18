@@ -10,7 +10,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Workspace Overview
 
-本仓库是**微信开放平台第三方平台（服务商）**项目的工作区，含四个子项目：
+本仓库是**微信开放平台第三方平台（服务商）**项目的工作区，含六个子项目：
 
 | 目录 | 角色 | 状态 |
 |------|------|------|
@@ -18,11 +18,17 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 | `wx-component-pro-console/` | 客户控制台（客户登录和租户操作） | 已建仓 |
 | `wx-component-pro-server/` | Go 服务端（Gin + database/sql 纯 SQL + MySQL + Redis） | 开发中 |
 | `wx-component-pro-admin/` | 管理端前端（React 19 + TS + Vite + Tailwind + shadcn/ui） | 开发中 |
+| `wx-component-pro-oa-server/` | 公众号专属服务端（WeChat Official Account） | 已初始化，待迁移 |
+| `wx-component-pro-oa-web/` | 公众号管理前端 | 已初始化，待迁移 |
 
-四个子项目都是 **git submodule**，各有独立的 git 历史。**提交或推送时进对应子目录操作**。
+六个子项目都是 **git submodule**，各有独立的 git 历史。**提交或推送时进对应子目录操作**。
 
 **项目定位**：提供微信服务商通道和租户管理入口，覆盖票据与令牌、授权链路、回调收验签解密和代小程序开发。
 租户管理账号和会话由本服务管理。授权方终端用户体系、业务邀请关系、返利和业务会话归下游服务。
+
+**公众号职责**：公众号和服务号的内容管理、自定义菜单、自动回复等专属业务归 `wx-component-pro-oa-server`，对应页面归 `wx-component-pro-oa-web`。服务商保留通用授权、令牌、回调和工作空间能力。迁移前，现有实现仍在服务端和微信工作台。先查 [公众号代码地图](docs/code-map/oa.md) 和目标子仓的 `CLAUDE.md`。
+
+**服务互通**：两个后端通过 HTTP 直连，双向调用都用 `accessKey` 和 `accessSecret` 鉴权，不引入网关或重型中间件。用户管理、登录、会话和成员权限统一由服务商提供，公众号服务凭会话凭证向服务商核验。详见[公众号服务协作约定](docs/oa-integration.md)。
 
 **来源**：本工作区 fork 自简版工作区 `wx-component`（server `e6605bb`、admin `c82963b`），
 不保留原仓库提交历史。相对简版的差异：仓库名 / Go module 路径 / 包名 / 部署目录统一改成 `pro`，库名 `wxcp`；
@@ -70,6 +76,8 @@ Redis key 前缀 `wxcp:`（含主键计数器 `wxcp:idseq:<表>`）、会话 Coo
 | `docs/code-map/server.md` | Go 服务端：接口全表、业务域、基础设施 |
 | `docs/code-map/admin.md` | 管理端前端：路由与门、引导三态、`lib/` 模块、组件、视觉令牌 |
 | `docs/code-map/public.md` | 公开站：页面、布局与组件、`site.ts` 配置、部署 |
+| `docs/code-map/console.md` | 微信工作台、工作空间与微信账号 |
+| `docs/code-map/oa.md` | 公众号前后端职责、待迁移功能的现有实现入口 |
 
 **[收尾必做]** 代码任务结束前检查本次是否有**结构性改动**（例如接口、业务域、包、核心类型、数据表或目录结构变化）。
 若有，读取 [`code-map-update` 技能](.claude/skills/code-map-update/SKILL.md)，自动执行地图更新并核对结果，再结束任务。地图随本次任务的 Git 策略处理。
@@ -84,8 +92,10 @@ Redis key 前缀 `wxcp:`（含主键计数器 `wxcp:idseq:<表>`）、会话 Coo
 | `wx-component-pro-console` | `master` |
 | `wx-component-pro-server` | `master` |
 | `wx-component-pro-admin` | `master` |
+| `wx-component-pro-oa-server` | `master` |
+| `wx-component-pro-oa-web` | `master` |
 
-**日常开发使用 `develop`。** 工作区和四个子项目分别从现有基线迁出 `develop`，后续开发在这些分支进行。Jenkins「华翠网络-测试」的四个任务固定构建各子项目的远端 `develop`，使用各仓的 Dockerfile 部署到 book K3s。同步开发代码时，在目标子项目的 `develop` 上操作。
+**日常开发使用 `develop`。** 同步开发代码时，在目标子项目的 `develop` 上操作。Jenkins「华翠网络-测试」现有四个任务构建 server、admin、public 和 console 的远端 `develop`，通过各仓 Dockerfile 部署到 book K3s。公众号两个子仓尚未接入部署。
 
 **服务端正式发布**：在 `master` 上运行 `bash scripts/server-release.sh` 查看计划，确认后加
 `--execute`。发版命令归档本版 SQL、创建并推送 `vX.Y.Z-YYYYMMDD` 注解 tag。
@@ -97,6 +107,8 @@ git config submodule.wx-component-pro-public.update merge
 git config submodule.wx-component-pro-console.update merge
 git config submodule.wx-component-pro-server.update merge
 git config submodule.wx-component-pro-admin.update merge
+git config submodule.wx-component-pro-oa-server.update merge
+git config submodule.wx-component-pro-oa-web.update merge
 
 # Pull everything (main repo + submodules)
 git pull

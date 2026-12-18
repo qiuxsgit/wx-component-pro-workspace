@@ -14,3 +14,11 @@
 	path = wx-component-pro-console
 	url = https://gitee.com/qiuxsgit/wx-component-pro-console.git
 	branch = master
+[submodule "wx-component-pro-oa-server"]
+	path = wx-component-pro-oa-server
+	url = https://gitee.com/qiuxsgit/wx-component-pro-oa-server.git
+	branch = master
+[submodule "wx-component-pro-oa-web"]
+	path = wx-component-pro-oa-web
+	url = https://gitee.com/qiuxsgit/wx-component-pro-oa-web.git
+	branch = master
