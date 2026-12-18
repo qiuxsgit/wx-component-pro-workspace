@@ -50,8 +50,8 @@
 | `/api/v1` | 标准信封 `code:200` | 租户侧账号与租户入口 |
 | `/inner` 🔑 | **`{code:0,msg,data}` 兼容契约** | 已实现，见下 |
 | `/ops` | 标准信封 `code:200` | 运维接口，靠 `X-Ops-Token` 共享密钥头鉴权，见下 |
-| `/api/v1/mcp` | Streamable HTTP / JSON-RPC | 个人令牌，由 `internal/projectmcp/server.go` 校验独立 `PROJECT_MCP_ORIGIN`、Bearer 与成员身份。只开放项目及文件工具。 |
-| `/mcp` | Streamable HTTP / JSON-RPC | 平台 Agent MCP，逐请求校验独立 Bearer 令牌；反代配置 `MCP_PUBLIC_ORIGIN`，匹配外部 Host 与 Origin；按 `1/2/4` 位下发并授权读取、写入、删除工具。 |
+| `/api/v1/mcp` | Streamable HTTP / JSON-RPC | 个人令牌，`cmd/server/main.go` 注入 `settings.ConsoleURL`，`internal/projectmcp/server.go` 通过 `mcp.CheckOrigin` 逐请求按工作台地址校验 Host 和 Origin，再校验 Bearer 与成员身份。只开放项目及文件工具。 |
+| `/mcp` | Streamable HTTP / JSON-RPC | 平台 Agent MCP，逐请求校验独立 Bearer 令牌；`cmd/server/main.go` 注入 `settings.PlatformBaseURL`，`internal/mcp/server.go` 的 `CheckOrigin` 按系统设置中的平台对外访问地址校验 Host 与 Origin；按 `1/2/4` 位下发并授权读取、写入、删除工具。 |
 
 ## 微信回调（前缀 `/wx`）
 
@@ -505,7 +505,7 @@ token 字段时，直接序列化会静默泄露。同理 `authorizers/:appid` �
 | 管理端 Agent 与八类配置 | `internal/adminapi/ai_agents.go`、`internal/oaedit/{agent_repository,agent_assets}.go` | 启停与共享资源写入持同一锁，角色只有一个启用指针。保存配置后，后续任务读取当前正文。 | `AgentRepository.List` / `Save` / `SetActive` / `Delete` / `ListAssets` / `SaveAsset` / `DeleteAsset` |
 | 租户权限清单 | `internal/tenantperm/perm.go` | owner、admin、user 角色与 22 个可配置权限点，校验角色授予上限 | `Role`、`Key`、`ParseRole`、`Catalog`/`Lookup`/`Grantable`/`Defaults`/`Normalize` |
 | 模板项目与入库 | `internal/mpdev/visibility.go`、`template_imports.go` | 读写项目和租户分配、管理模板归属和入库记录。未归项目的模板对租户不可见 | `TemplateProjectRepository`、`TemplatePolicy.VisibleTo`、`TemplateImport.Candidates` |
-| 平台设置 | `internal/platformsetting/` | 额度读写、可编辑 KV、GFS 凭据加密及官网配置 | `Get`/`Update`、`ListSettings`/`UpdateSetting`、`GFSConfig`、`PublicSite`/`Site`/`UpdateSite` |
+| 平台设置 | `internal/platformsetting/` | 额度读写、可编辑 KV、GFS 凭据加密及官网配置 | `Get`/`Update`、`ListSettings`/`UpdateSetting`、`GFSConfig`、`PublicSite`/`Site`/`UpdateSite`、`PlatformBaseURL`/`ConsoleURL` |
 | GFS 直传与品牌 | `internal/gfs/client.go`、`internal/adminapi/public_site.go` | GFS 上传及读取签名。绑定前核对用途、目录和图片元信息，图标仅 PNG，公众号二维码支持 PNG、JPEG | `UploadPolicy`、`ReadURL`、`ValidateIcon`、`ValidateWechatQRCode`、`publicSiteUploadToken` |
 | **初始化向导** | `internal/setup/` | 初始 token 生命周期 + 首次初始化流程 | `NewService(Deps)`、`Prepare`（启动时调）/`Initialized`/`Unlock`/`Complete(CompleteInput)`（顺序：校验凭据 → 单事务插入配置与初始化所有者 → 提交后装配）、`GenerateToken`/`HashToken`/`TokenMatches`/`WriteTokenFile`/`RemoveTokenFile`、`Store.Initialize` 接口与 `Repository`、`ErrAlreadyInitialized`/`ErrBadSetupToken` |
 | **管理端接口** | `internal/adminapi/` | `/api/admin/v1` 的 handler。文件按分组切：`setup.go`/`auth.go`/`authorizers.go`/`platform.go`/`templates.go`/**`tokens.go`**/**`dispatch.go`**/`mp.go`（接口与适配器在 `registry.go`） | `New(Deps)`、`Register`、`FromRegistry`、`SetupService`/`UserStore`/`Pinger`/`Registry`（含 `Ready`/`MPDev`/`PreAuthCode`/`Reconcile`/**两个 `ForceRefresh*`**）/`AuthorizerStore`/`CallbackStore`/`ComponentSecretStore`/`Replayer`/**`EndpointService`**/`MPDevService` 接口、`requireInitialized` 就绪门、`endpointFail` 与 `internal/upstreamerr` 错误分流。**`dispatch.go` 收下推配置四端点**（同理由）。`Registry.Endpoints()` **不收 ctx、不返回错误** —— 下推配置是本地配置，没有「未初始化所以拿不到」这回事。**`tokens.go` 收「令牌」这一个主题**：两个作废端点 + 令牌审计列表（`listTokenAudit`）。两个作废端点共用 `upstreamerr.TokenFail`，拆开挂进 platform.go 与 authorizers.go 会让两个调用方隔着一整个文件各自漂移；审计列表放一起是因为它与那两个端点是同一件事的两面——一个产生流水，一个看流水。**`upstreamerr.TokenFailStatus` 统一映射**：响应走 `upstreamerr.TokenFail`、审计走 `recordForceRefresh`，两处各写一遍必然漂移，而漂移的结果是审计里的 `result_code` 与调用方实际收到的状态码对不上。`Deps` 新增 **`TokenAudit tokenaudit.Recorder`**，`Registry` 接口新增 **`TokenAuditRepo() TokenAuditStore`** |
