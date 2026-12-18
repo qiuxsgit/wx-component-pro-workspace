@@ -15,7 +15,7 @@
 | [`public.md`](public.md) | `wx-component-pro-public/`（公开站，Astro 静态站）：页面、布局与组件、`site.ts` 配置、部署 | 改公开站页面 / 品牌与备案信息 / 部署 |
 | [`console.md`](console.md) | `wx-component-pro-console/`（微信工作台）：会话、工作空间、微信账号和同源部署 | 改工作台页面或租户接口调用 |
 | [`oa.md`](oa.md) | `wx-component-pro-oa-server/`、`wx-component-pro-oa-web/`、`wx-component-pro-oa-h5/`（公众号服务端、运营管理和微信内网页） | 查仓库职责和迁移前的服务端、工作台入口 |
-| [公共 Go 库](../../wx-component-pro-common/README.md) | `wx-component-pro-common/` 的 [go.mod](../../wx-component-pro-common/go.mod) 和[开发规范](../../wx-component-pro-common/CLAUDE.md) | 核对模块路径与边界。暂无 Go 包，现有实现仍见 [server.md](server.md) |
+| [`common.md`](common.md) | `wx-component-pro-common/`（公共 Go 库） | 查访问密钥、凭据加密、取号和服务商调用入口 |
 
 > 若两端出现跨端接口契约，再按需加 `api-contract.md`。
 

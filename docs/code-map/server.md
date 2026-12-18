@@ -299,7 +299,7 @@ token 字段时，直接序列化会静默泄露。同理 `authorizers/:appid` �
 
 | | METHOD | 路径 | 文件 | 说明 |
 |--|--------|------|------|------|
-| 🔒 | POST | /integration/authorizer-access-token | `internal/userapi/access_keys.go` | `exchangeAccessKey` 校验 HMAC-SHA256 签名（方法、路径、AccessKey、时间戳、随机数、原始 JSON 正文），`Cache.SetNX` 按密钥和随机数防重放，返回 `data.access_token`。由 `cmd/server/tenant_auth.go` 注入 `KeyBox`、缓存、授权方令牌提供器与令牌审计。 |
+| 🔒 | POST | /integration/authorizer-access-token | `internal/userapi/access_keys.go` | `exchangeAccessKey` 使用[公共库](common.md)的 `accesskey.Parse` 和 `Signature.Verify` 校验 HMAC-SHA256 签名（方法、路径、AccessKey、时间戳、随机数、原始 JSON 正文），`Cache.SetNX` 按密钥和随机数防重放，返回 `data.access_token`。由 `cmd/server/tenant_auth.go` 注入 `KeyBox`、缓存、授权方令牌提供器与令牌审计。 |
 | 🌐 | GET | /auth/captcha | `internal/userapi/auth.go` | 图形验证码挑战，按 IP 限频 |
 | 🌐 | POST | /auth/sms-code | `internal/userapi/auth.go` | 消费挑战，发送注册或登录验证码，或统一受理重置验证码。登录、重置验证码绑定当时的账号和会话版本。三种场景互不通用 |
 | 🌐 | POST | /auth/register | `internal/userapi/auth.go` | 使用注册验证码创建账号并登录。密码必填，昵称可选。手机号重复返回 `40916` |
@@ -342,7 +342,7 @@ token 字段时，直接序列化会静默泄露。同理 `authorizers/:appid` �
 | GET / PUT / DELETE | /projects/:pid/nodes/:nid | `internal/userapi/projects.go` | 读取、更新、移动和删除，更新用正文 version，删除用查询参数 version。PUT 可携带 position（相邻节点字符串 id、version、side 为 before 或 after）指定同级顺序 |
 | GET / POST | /mcp-tokens | `internal/userapi/project_tokens.go` | 成员列出和签发本人的令牌。明文仅返回一次 |
 | PUT / POST | /mcp-tokens/:id、/mcp-tokens/:id/revoke | `internal/userapi/project_tokens.go` | 本人更新授权、吊销 |
-| GET / POST | /access-keys | `internal/userapi/access_keys.go` | `access_key.manage` 列表与创建。所有者可授予管理员，创建时 `agreeAccessSecret` 与浏览器交换临时公钥（`client_public_key`、`server_public_key`），各自派生 AccessSecret |
+| GET / POST | /access-keys | `internal/userapi/access_keys.go` | `access_key.manage` 列表与创建。所有者可授予管理员，创建时由公共库 `accesskey.Issue` 与浏览器交换临时公钥（`client_public_key`、`server_public_key`），各自派生 AccessSecret |
 | PUT | /access-keys/:id | `internal/userapi/access_keys.go` | 同权限，按 version 替换名称、到期时间与 AppID 集合 |
 | POST | /access-keys/:id/revoke | `internal/userapi/access_keys.go` | 同权限，永久吊销 |
 | GET | /oplog | `internal/userapi/operation_log.go` | `oplog.view` 查看本租户操作审计 |
@@ -735,11 +735,11 @@ DDL 三个目录：`sqls/develop/develop.sql`（未归档增量，新 DDL 只追
 | 集成测试库 | `internal/testdb/testdb.go` | `Open` 读取 `WXC_TEST_DSN` 并锁住共享测试库，`IDGen` 为测试构造本地取号器，`Exec` 执行造数与清理 |
 | 中间件 | `internal/middleware/` | `RequestID`（透传/生成 `X-Request-ID`）、`Recovery`（panic→500 信封+堆栈）、`AccessLog`（**日志调用在 defer 里**，否则 panic 路径丢日志）、`RequireInitialized(chk, logger)`（`/inner` 就绪门：`ErrNotInitialized`→1005，其余就绪失败→1003 + Error 日志；收 `InitializedChecker` 接口而非 bootstrap 具体类型，签名里不出现具体类型） |
 | 版本信息 | `internal/version/` | `Version`/`BuildNum`/`BuildTime` 三个变量由部署脚本用 `-ldflags` 在编译期注入（`scripts/deploy-lib.sh` 的 `stamp_version`），未注入时为 `dev`/`0`/`unknown`；另出 `Info` 快照与 `DisplayBuildTime()`/进程启动时间。当前只被 `cmd/server/main.go` 的启动日志用。**不 import 任何 `internal/` 包**——它被 `cmd/` 与将来的版本端点引用，零依赖才不会在装配顺序里制造环。时区用 `time.FixedZone("CST", +8h)` 而非 `LoadLocation`：部署产物是 `CGO_ENABLED=0` 静态二进制，目标机未必有 tzdata |
-| 主键取号 | `pkg/idgen/` | `id = offset + (raw-1)*step`，key `wxcp:idseq:<表名>`，只发正数（负数区间预留系统预置） |
+| 主键取号 | [公共库 `idgen/`](common.md) | `id = offset + (raw-1)*step`，key `wxcp:idseq:<表名>`，只发正数（负数区间预留系统预置） |
 | 微信客户端 | `pkg/wxopen/` | 裸 `Client`（token 当参数，供签发 token 自己用）+ `ComponentAPI` facade（注入 TokenProvider，40001/42001/40014 作废重取**只重试一次**）。代小程序接口在 `wxatemplate.go`（服务商级，4 个）与 `wxadev.go`（授权方级，14 个）——**两族的查询键名都是 `access_token`，只是令牌归属不同**，与 `/cgi-bin/component/*` 那族用 `component_access_token=` 刚好相反。`GetRaw` 供二维码取图片二进制（失败时微信仍回 JSON errcode，先探再当图片用）。**传输层剥离 `*url.Error` 的完整 URL**——否则 query 里的凭据会随任何网络失败进日志。`do` 统一探测响应体里的 `errcode != 0` 并返回 `*APIError`（微信失败是 HTTP 200 带 errcode，不查就会静默拿到全零值） |
 | 公众号菜单客户端 | `pkg/wxopen/official_menu.go` | `Client.GetMenus`、`CurrentMenu`、`CreateMenu`、`AddConditional`、`DeleteConditional`、`DeleteMenu`、`TryMatch`、`MenuTags`。`MenuButton`、`MenuRule` 和 `MenuList` 保留微信历史字段和字符串 ID。`CurrentMenu` 保留手工菜单原文。 |
 | 微信加解密 | `pkg/wxcrypto/` | `Sign`/`VerifySignature`（常数时间比较）、`New`/`Decrypt`/`Encrypt`（AES-256-CBC + PKCS7，明文 `random(16)+len(4,大端)+msg+appid`） |
-| 静态加密 | `pkg/secretbox/` | AES-256-GCM，供服务商三项密钥在 `system_config` 里静态加密。`New(hexKey)`（主密钥 32 字节 / hex 64 字符）、`Seal`（每次重取随机 nonce，同一明文两次结果必然不同）、`Open`。**任何解密失败一律返回同一个 `ErrDecrypt`**，刻意不区分「密钥错」与「密文坏」——区分等于给攻击者一个预言机。**主密钥格式错误时不 `%w` 包裹底层错误**：`hex.InvalidByteError` 的文本里带着那个非法字节本身，而入参正是根密钥。不 import 任何 `internal/` 包 |
+| 静态加密 | [公共库 `secretbox/`](common.md) | AES-256-GCM，供服务商三项密钥在 `system_config` 里静态加密。`New(hexKey)`（主密钥 32 字节 / hex 64 字符）、`Seal`（每次重取随机 nonce，同一明文两次结果必然不同）、`Open`。**任何解密失败一律返回同一个 `ErrDecrypt`**，刻意不区分「密钥错」与「密文坏」——区分等于给攻击者一个预言机。**主密钥格式错误时不 `%w` 包裹底层错误**：`hex.InvalidByteError` 的文本里带着那个非法字节本身，而入参正是根密钥。不 import 任何 `internal/` 包 |
 
 ## 入口
 

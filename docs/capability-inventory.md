@@ -13,7 +13,7 @@
 | 公众号服务端 | [仓库职责](../wx-component-pro-oa-server/README.md) · [服务协作约定](oa-integration.md) | 待迁移的公众号业务接口、规则与数据 |
 | 公众号管理前端 | [仓库职责](../wx-component-pro-oa-web/README.md) | 待迁移的公众号运营页面，现有入口见[公众号代码地图](code-map/oa.md) |
 | 公众号微信内网页 | [仓库职责](../wx-component-pro-oa-h5/README.md) | 微信用户网页授权、公众号内置业务页面 |
-| 公共 Go 库 | [仓库职责](../wx-component-pro-common/README.md) | 服务商和公众号服务共用，目前仅初始化模块与开发规范 |
+| 公共 Go 库 | [仓库职责](../wx-component-pro-common/README.md) | 访问密钥协商与签名、凭据加密、主键取号，服务商已接入 |
 
 ## 实施顺序
 

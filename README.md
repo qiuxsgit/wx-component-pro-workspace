@@ -129,7 +129,7 @@
 | [`wx-component-pro-oa-server`](https://gitee.com/qiuxsgit/wx-component-pro-oa-server) | 公众号专属服务端 | 仅初始化文档 |
 | [`wx-component-pro-oa-web`](https://gitee.com/qiuxsgit/wx-component-pro-oa-web) | 公众号管理前端 | 仅初始化文档 |
 | [`wx-component-pro-oa-h5`](https://gitee.com/qiuxsgit/wx-component-pro-oa-h5) | 公众号微信内网页与用户网页授权 | 仅初始化文档 |
-| [`wx-component-pro-common`](https://gitee.com/qiuxsgit/wx-component-pro-common) | 服务商与公众号服务的公共库 | Go 1.25.7 · 仅初始化模块 |
+| [`wx-component-pro-common`](https://gitee.com/qiuxsgit/wx-component-pro-common) | 服务商与公众号服务的公共库 | Go 1.25.7 · 访问密钥、凭据加密、主键取号 |
 
 现有公众号运营功能仍由服务端和微信工作台提供。参见[公众号代码地图](docs/code-map/oa.md)和[服务协作约定](docs/oa-integration.md)。
 

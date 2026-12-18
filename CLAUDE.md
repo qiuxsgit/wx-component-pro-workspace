@@ -21,7 +21,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 | `wx-component-pro-oa-server/` | 公众号专属服务端（WeChat Official Account） | 已初始化，待迁移 |
 | `wx-component-pro-oa-web/` | 公众号管理前端 | 已初始化，待迁移 |
 | `wx-component-pro-oa-h5/` | 公众号微信内网页（移动端 H5） | 已初始化 |
-| `wx-component-pro-common/` | 服务商和公众号服务共用的 Go 库 | 仅初始化模块和开发规范 |
+| `wx-component-pro-common/` | 服务商和公众号服务共用的 Go 库 | 访问密钥、凭据加密、主键取号 |
 
 八个子项目都是 **git submodule**，各有独立的 git 历史。**提交或推送时进对应子目录操作**。
 
@@ -80,7 +80,7 @@ Redis key 前缀 `wxcp:`（含主键计数器 `wxcp:idseq:<表>`）、会话 Coo
 | `docs/code-map/public.md` | 公开站：页面、布局与组件、`site.ts` 配置、部署 |
 | `docs/code-map/console.md` | 微信工作台、工作空间与微信账号 |
 | `docs/code-map/oa.md` | 公众号服务端、运营管理前端、微信内 H5 的职责及现有实现入口 |
-| `docs/code-map/README.md` | 公共 Go 库模块入口和开发规范 |
+| `docs/code-map/common.md` | 公共 Go 库的签名、凭据加密和取号接口 |
 
 **[收尾必做]** 代码任务结束前检查本次是否有**结构性改动**（例如接口、业务域、包、核心类型、数据表或目录结构变化）。
 若有，读取 [`code-map-update` 技能](.claude/skills/code-map-update/SKILL.md)，自动执行地图更新并核对结果，再结束任务。地图随本次任务的 Git 策略处理。
