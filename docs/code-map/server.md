@@ -338,7 +338,7 @@ token 字段时，直接序列化会静默泄露。同理 `authorizers/:appid` �
 | GET / PUT | /projects/:pid/profile | `internal/userapi/projects.go`、`internal/project/profile.go` | 读取六项档案需 project.read 与项目分配。更新还需 project.edit 和工作台请求头，仅提交变更键和项目版本，空串清除。 |
 | GET | /projects/:pid/icon | `internal/userapi/projects.go`、`internal/project/icon.go` | `project.read` 与项目分配校验后按 GFS 来源及文件 ID 返回 JPEG 或 PNG。创建和编辑项目传 `icon_image`（Base64，原图最多 512 KB），省略保留，空串移除。 |
 | GET / POST | /projects/:pid/nodes | `internal/userapi/projects.go` | 目录树，按 q 检索名称与正文，新增目录、文本和图片 |
-| GET / PUT / DELETE | /projects/:pid/nodes/:nid | `internal/userapi/projects.go` | 读取、更新、移动和删除，更新用正文 version，删除用查询参数 version |
+| GET / PUT / DELETE | /projects/:pid/nodes/:nid | `internal/userapi/projects.go` | 读取、更新、移动和删除，更新用正文 version，删除用查询参数 version。PUT 可携带 position（相邻节点字符串 id、version、side 为 before 或 after）指定同级顺序 |
 | GET / POST | /mcp-tokens | `internal/userapi/project_tokens.go` | 成员列出和签发本人的令牌。明文仅返回一次 |
 | PUT / POST | /mcp-tokens/:id、/mcp-tokens/:id/revoke | `internal/userapi/project_tokens.go` | 本人更新授权、吊销 |
 | GET / POST | /access-keys | `internal/userapi/access_keys.go` | `access_key.manage` 列表与创建。所有者可授予管理员，创建时 `agreeAccessSecret` 与浏览器交换临时公钥（`client_public_key`、`server_public_key`），各自派生 AccessSecret |
@@ -677,7 +677,7 @@ AppId 校验用**解密后**返回的 appid，而非外层未签名信封里的 
 | `system_config` | `internal/systemconfig/repository.go`、`internal/platformsetting/kv.go` | `singleton='X'` 唯一保留给服务商凭据和初始化。运营配置使用 `singleton=NULL`，按 `config_key` 唯一，记录值和备注。GFS 两项密钥加密并绑定服务地址。预置 KV 通过 CLI 手动迁移 |
 | `oa_ai_provider` · `oa_ai_agent` · `oa_ai_role` | `internal/oaedit/{provider_repository,agent_repository}.go` | 提供商连接与加密密钥、Agent 模型和配置引用、五个预置角色的启用指针。对话角色 ID 为 -5，默认停用。 |
 | `workspace_project` · `project_member` · `project_authorizer` | `internal/project/project.go` | 项目基础资料、工作空间成员行及微信账号关联。档案在 `workspace_project.profile` 可空 JSON 列。项目图标由 `icon_file_id`、`icon_origin` 标识，原 `icon` 保留旧文字。 |
-| `project_node` | `internal/project/files.go` | 目录父子关系、名称、版本、文本或 GFS 来源和文件 ID。 |
+| `project_node` | `internal/project/files.go` | 目录父子关系、名称、版本、文本或 GFS 来源和文件 ID。可空 sort_order 记录同级顺序，SaveNode 在项目事务内调用 orderSiblings，未排序项按名称排列。 |
 | `project_mcp_token` | `internal/project/tokens.go` | 令牌摘要、指纹、所属成员、项目范围、读写权限、版本和吊销时间。 |
 | `mcp_tokens` | `internal/mcp/{token,token_service,token_repository}.go` | 平台 MCP 令牌摘要、指纹、签发人、独立读写删除权限位、到期及吊销状态。 |
 | `mcp_call_logs` | `internal/mcp/{server,calls}.go` | 记录工具、令牌 ID、结果码、耗时，不保存参数或凭据。成功写入和 `internal/oaedit/configaudit.go` 的审计回调在同一事务提交。 |
