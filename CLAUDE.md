@@ -10,7 +10,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Workspace Overview
 
-本仓库是**微信开放平台第三方平台（服务商）**项目的工作区，含七个子项目：
+本仓库是**微信开放平台第三方平台（服务商）**项目的工作区，含八个子项目：
 
 | 目录 | 角色 | 状态 |
 |------|------|------|
@@ -21,8 +21,9 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 | `wx-component-pro-oa-server/` | 公众号专属服务端（WeChat Official Account） | 已初始化，待迁移 |
 | `wx-component-pro-oa-web/` | 公众号管理前端 | 已初始化，待迁移 |
 | `wx-component-pro-oa-h5/` | 公众号微信内网页（移动端 H5） | 已初始化 |
+| `wx-component-pro-common/` | 服务商和公众号服务共用的 Go 库 | 仅初始化模块和开发规范 |
 
-七个子项目都是 **git submodule**，各有独立的 git 历史。**提交或推送时进对应子目录操作**。
+八个子项目都是 **git submodule**，各有独立的 git 历史。**提交或推送时进对应子目录操作**。
 
 **项目定位**：提供微信服务商通道和租户管理入口，覆盖票据与令牌、授权链路、回调收验签解密和代小程序开发。
 租户管理账号和会话由本服务管理。授权方终端用户体系、业务邀请关系、返利和业务会话归下游服务。
@@ -79,6 +80,7 @@ Redis key 前缀 `wxcp:`（含主键计数器 `wxcp:idseq:<表>`）、会话 Coo
 | `docs/code-map/public.md` | 公开站：页面、布局与组件、`site.ts` 配置、部署 |
 | `docs/code-map/console.md` | 微信工作台、工作空间与微信账号 |
 | `docs/code-map/oa.md` | 公众号服务端、运营管理前端、微信内 H5 的职责及现有实现入口 |
+| `docs/code-map/README.md` | 公共 Go 库模块入口和开发规范 |
 
 **[收尾必做]** 代码任务结束前检查本次是否有**结构性改动**（例如接口、业务域、包、核心类型、数据表或目录结构变化）。
 若有，读取 [`code-map-update` 技能](.claude/skills/code-map-update/SKILL.md)，自动执行地图更新并核对结果，再结束任务。地图随本次任务的 Git 策略处理。
@@ -96,8 +98,11 @@ Redis key 前缀 `wxcp:`（含主键计数器 `wxcp:idseq:<表>`）、会话 Coo
 | `wx-component-pro-oa-server` | `master` |
 | `wx-component-pro-oa-web` | `master` |
 | `wx-component-pro-oa-h5` | `master` |
+| `wx-component-pro-common` | `master` |
 
 **日常开发使用 `develop`。** 同步开发代码时，在目标子项目的 `develop` 上操作。Jenkins「华翠网络-测试」现有四个任务构建 server、admin、public 和 console 的远端 `develop`，通过各仓 Dockerfile 部署到 book K3s。公众号三个子仓尚未接入部署。
+
+公共库 `wx-component-pro-common` 通过 Go Module 引用，无需单独部署。修改前先读[公共库开发规范](wx-component-pro-common/CLAUDE.md)。
 
 **服务端正式发布**：在 `master` 上运行 `bash scripts/server-release.sh` 查看计划，确认后加
 `--execute`。发版命令归档本版 SQL、创建并推送 `vX.Y.Z-YYYYMMDD` 注解 tag。
@@ -112,6 +117,7 @@ git config submodule.wx-component-pro-admin.update merge
 git config submodule.wx-component-pro-oa-server.update merge
 git config submodule.wx-component-pro-oa-web.update merge
 git config submodule.wx-component-pro-oa-h5.update merge
+git config submodule.wx-component-pro-common.update merge
 
 # Pull everything (main repo + submodules)
 git pull

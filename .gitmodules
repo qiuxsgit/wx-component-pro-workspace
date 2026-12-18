@@ -26,3 +26,7 @@
 	path = wx-component-pro-oa-h5
 	url = https://gitee.com/qiuxsgit/wx-component-pro-oa-h5.git
 	branch = master
+[submodule "wx-component-pro-common"]
+	path = wx-component-pro-common
+	url = https://gitee.com/qiuxsgit/wx-component-pro-common.git
+	branch = master

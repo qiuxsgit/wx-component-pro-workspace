@@ -120,7 +120,7 @@ The four endpoint groups use different response formats:
 
 ## Repository layout
 
-This is the workspace repository. The seven sub-projects are git submodules, each with its own history:
+This is the workspace repository. The eight sub-projects are git submodules, each with its own history:
 
 | Directory | Role | Stack |
 |-----------|------|-------|
@@ -131,6 +131,7 @@ This is the workspace repository. The seven sub-projects are git submodules, eac
 | [`wx-component-pro-oa-server`](https://gitee.com/qiuxsgit/wx-component-pro-oa-server) | WeChat Official Account backend | Documentation only |
 | [`wx-component-pro-oa-web`](https://gitee.com/qiuxsgit/wx-component-pro-oa-web) | WeChat Official Account management UI | Documentation only |
 | [`wx-component-pro-oa-h5`](https://gitee.com/qiuxsgit/wx-component-pro-oa-h5) | In-WeChat pages and user authorization for Official Accounts | Documentation only |
+| [`wx-component-pro-common`](https://gitee.com/qiuxsgit/wx-component-pro-common) | Shared Go library for the platform and Official Account services | Go 1.25.7 · Module only |
 
 Existing Official Account management features still run in the server and console. See the [migration map](docs/code-map/oa.md) and [service integration design](docs/oa-integration.md).
 
