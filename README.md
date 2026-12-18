@@ -118,7 +118,7 @@
 
 ## 仓库结构
 
-本仓库是工作区，六个子项目以 git submodule 引入，各有独立的提交历史：
+本仓库是工作区，七个子项目以 git submodule 引入，各有独立的提交历史：
 
 | 目录 | 角色 | 技术栈 |
 |------|------|--------|
@@ -128,8 +128,9 @@
 | [`wx-component-pro-console`](https://gitee.com/qiuxsgit/wx-component-pro-console) | 微信工作台 | React 19 · TypeScript · Vite · Ant Design 6 |
 | [`wx-component-pro-oa-server`](https://gitee.com/qiuxsgit/wx-component-pro-oa-server) | 公众号专属服务端 | 仅初始化文档 |
 | [`wx-component-pro-oa-web`](https://gitee.com/qiuxsgit/wx-component-pro-oa-web) | 公众号管理前端 | 仅初始化文档 |
+| [`wx-component-pro-oa-h5`](https://gitee.com/qiuxsgit/wx-component-pro-oa-h5) | 公众号微信内网页与用户网页授权 | 仅初始化文档 |
 
-公众号功能仍由服务端和微信工作台提供。参见[公众号代码地图](docs/code-map/oa.md)和[服务协作约定](docs/oa-integration.md)。
+现有公众号运营功能仍由服务端和微信工作台提供。参见[公众号代码地图](docs/code-map/oa.md)和[服务协作约定](docs/oa-integration.md)。
 
 工作区根目录还有 `docker-compose.yml`（本地体验环境）和 `docs/`（文档）。
 

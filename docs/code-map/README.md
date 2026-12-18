@@ -14,7 +14,7 @@
 | [`admin.md`](admin.md) | `wx-component-pro-admin/`（管理端前端）：路由与门、引导三态、`lib/` 模块、组件、视觉令牌 | 改任何前端页面 / 加路由 / 找某页面数据来源 |
 | [`public.md`](public.md) | `wx-component-pro-public/`（公开站，Astro 静态站）：页面、布局与组件、`site.ts` 配置、部署 | 改公开站页面 / 品牌与备案信息 / 部署 |
 | [`console.md`](console.md) | `wx-component-pro-console/`（微信工作台）：会话、工作空间、微信账号和同源部署 | 改工作台页面或租户接口调用 |
-| [`oa.md`](oa.md) | `wx-component-pro-oa-server/`、`wx-component-pro-oa-web/`（公众号专属服务） | 查仓库职责和迁移前的服务端、工作台入口 |
+| [`oa.md`](oa.md) | `wx-component-pro-oa-server/`、`wx-component-pro-oa-web/`、`wx-component-pro-oa-h5/`（公众号服务端、运营管理和微信内网页） | 查仓库职责和迁移前的服务端、工作台入口 |
 
 > 若两端出现跨端接口契约，再按需加 `api-contract.md`。
 

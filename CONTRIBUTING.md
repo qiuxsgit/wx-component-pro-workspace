@@ -36,7 +36,7 @@ nvm use && npm install && npm run dev
 
 ## 克隆与子模块
 
-工作区的[六个子项目](README.md#仓库结构)均为独立的 Git 子模块。`.gitmodules` 跟踪各仓的发布基线 `master`。
+工作区的[七个子项目](README.md#仓库结构)均为独立的 Git 子模块。`.gitmodules` 跟踪各仓的发布基线 `master`。
 
 ```bash
 git clone --recursive https://gitee.com/qiuxsgit/wx-component-pro-workspace.git
@@ -51,7 +51,7 @@ git config submodule.recurse true
 ## 分支模型
 
 - 日常开发和功能 PR 使用对应仓库的 `develop`，正式发布基线为 `master`。
-- 公众号服务端和管理前端目前仅有文档，职责和开发规范见各自的 `README.md` 和 `CLAUDE.md`。
+- 公众号服务端、管理前端和微信内 H5 目前仅有文档，职责和开发规范见各自的 `README.md` 和 `CLAUDE.md`。
 - Gitee 是主仓库，GitHub 是镜像。
 
 ## 提交信息

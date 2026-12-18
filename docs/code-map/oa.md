@@ -1,11 +1,12 @@
 # WeChat Official Account · 公众号代码地图
 
-两个子仓目前只有职责和开发规范，尚无可运行工程。各仓的 `AGENTS.md` 均链接到 `CLAUDE.md`。双向 HTTP 鉴权和用户会话边界见[服务协作约定](../oa-integration.md)。
+三个子仓目前只有职责和开发规范，尚无可运行工程。各仓的 `AGENTS.md` 均链接到 `CLAUDE.md`。双向 HTTP 鉴权和用户会话边界见[服务协作约定](../oa-integration.md)。
 
 | 目标子仓 | 职责 | 开发规范 |
 | --- | --- | --- |
 | [wx-component-pro-oa-server](../../wx-component-pro-oa-server/README.md) | 公众号和服务号的业务接口、规则与数据 | [CLAUDE.md](../../wx-component-pro-oa-server/CLAUDE.md) |
 | [wx-component-pro-oa-web](../../wx-component-pro-oa-web/README.md) | 公众号和服务号的运营页面 | [CLAUDE.md](../../wx-component-pro-oa-web/CLAUDE.md) |
+| [wx-component-pro-oa-h5](../../wx-component-pro-oa-h5/README.md) | 微信用户网页授权、公众号内置业务页面 | [CLAUDE.md](../../wx-component-pro-oa-h5/CLAUDE.md) |
 
 ## 迁移前的实现入口
 

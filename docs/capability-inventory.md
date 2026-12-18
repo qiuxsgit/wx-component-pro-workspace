@@ -12,6 +12,7 @@
 | 微信工作台 | [代码地图](code-map/console.md) | 工作空间、成员、微信账号和现有公众号操作 |
 | 公众号服务端 | [仓库职责](../wx-component-pro-oa-server/README.md) · [服务协作约定](oa-integration.md) | 待迁移的公众号业务接口、规则与数据 |
 | 公众号管理前端 | [仓库职责](../wx-component-pro-oa-web/README.md) | 待迁移的公众号运营页面，现有入口见[公众号代码地图](code-map/oa.md) |
+| 公众号微信内网页 | [仓库职责](../wx-component-pro-oa-h5/README.md) | 微信用户网页授权、公众号内置业务页面 |
 
 ## 实施顺序
 
@@ -240,6 +241,8 @@
 - `/cgi-bin/media/uploadimg` 和 `/cgi-bin/material/add_material` 是 multipart 上传，走独立的请求构造路径。
 
 ### 1.6 网页授权 / 粉丝授权（计划）
+
+由 `wx-component-pro-oa-h5` 承载授权发起和回跳后的页面交互，授权码兑换由后端完成。
 
 | 能力 | 微信接口 | 状态 |
 |---|---|---|
