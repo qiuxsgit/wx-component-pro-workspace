@@ -23,7 +23,7 @@
 |🔒| `/platform/settings` | 同上 | `features/platform/SystemSettingsPage` | `GET /platform/system-settings`、`PATCH /platform/system-settings/:key`，逐项编辑值和备注。 |
 |🔒| `/platform/ai-models` | `RequireSession` + `AppShell` | 旧链接重定向 `/platform/ai-model-prices` | — |
 |🔒| `/platform/ai-providers` | 同上 | `features/platform/AIProvidersPage` | 名称、接口地址、协议、API Key 配置状态和引用数 |
-|🔒| `/platform/ai-assets/{persona,work,rule,skill,common,output,tool,scene}` | 同上 | `features/platform/AIAgentAssetPage` | `/platform/ai-assets/:kind`，分别管理当前正文和引用。公共指令、输出约定、工具说明、场景补充只展示编辑操作 |
+|🔒| `/platform/ai-assets/{persona,work,rule,skill,common,output,tool,scene}` | 同上 | `features/platform/AIAgentAssetPage` | `/platform/ai-assets/:kind`，从「AI 配置 → 提示词库」进入，页内切换八类提示词，分别管理正文和引用。公共指令、输出约定、工具说明、场景补充只展示编辑操作 |
 |🔒| `/platform/ai-model-prices` | 同上 | `features/platform/AIModelPricesPage`、`AIModelPriceForm`、`AIModelBillingEditor` | `/platform/ai-model-prices` 与 `/billing`，按提供商和模型管理倍率和价格版本，`/image-model` 设置公众号 AI 生图模型 |
 |🔒| `/platform/ai-credit-settings` | 同上 | `features/platform/AICreditSettingsPage` | `/platform/ai-credit-settings`，保存平台计费开关和每点金额 |
 |🔒| `/platform/ai-usage` | 同上 | `features/platform/AIUsageRecordsPage` | `/platform/ai-usage` 与 `/:id`，查询逐轮调用和分类用量。`/options` 提供筛选项 |
@@ -31,7 +31,7 @@
 |🔒| `/platform/ai-agent` | `RequireSession` + `AppShell` | `features/platform/AIAgentPage` | `/platform/ai-agents`，对话、写文案、排版、续写、审稿五种角色与状态筛选、同角色启用替换、停用后删除，列表只显示提供商和上游模型名称 |
 |🔒| `/platform/public-site` | 同上 | `features/platform/PublicSitePage` | `GET/PUT /platform/public-site`、`POST /platform/public-site/upload-token`，修改名称、图标、工作台入口及微信公众号名称、引导语和二维码。 |
 |🔒| `/platform/admin-users` | `RequireSession` + 所有者角色 | `features/platform/PlatformAdminUsersPage` | `GET/POST /admin-users`、`PATCH /admin-users/:id`，管理员直接访问显示无权限。 |
-|🔒| `/platform/mcp-tokens` | `RequireSession` | `features/platform/MCPTokenPage` | `useMCPTokens`、`useCreateMCPToken`、`useRevokeMCPToken`；签发、吊销及一次性显示平台 MCP 令牌。 |
+|🔒| `/platform/mcp-tokens` | `RequireSession` | `features/platform/MCPTokenPage` | `useMCPTokens`、`useCreateMCPToken`、`useRevokeMCPToken`；「平台设置 → MCP 令牌」签发、吊销及一次性显示平台 MCP 令牌。当前工具范围为 Agent 配置、提示词和模型及提供商查询。 |
 |🔒| `/customers/accounts` | 同上 | `features/customers/CustomerAccountsPage` | `/accounts`、`/accounts/:id`、`/platform/settings`，按手机号前缀查询，管理账号状态和自助建租户额度 |
 |🔒| `/customers/tenants` | 同上 | `features/customers/TenantsPage` | `/tenants`、`/tenants/:tid`，按名称、所有者手机号和状态查询、代建与启停 |
 |🔒| `/customers/tenants/:tid` | 同上 | `features/customers/TenantDetailPage` | `/tenants/:tid`，查看成员、授权方和角色权限（含 `access_key.manage`），管理租户状态。AI 额度页签由 `TenantAICredits` 提供，对应 `/tenants/:tid/ai-credits` |
@@ -105,7 +105,7 @@
 | AI 消耗记录与成本 | `src/lib/queries.ts`、`src/lib/types.ts`、`features/platform/AIUsageTokens.tsx` | 增加筛选、模型调用明细、日成本曲线与三种分组。Token 金额及数据库 ID 用字符串。 | `useAIUsageRecords`、`useAIUsageRecord`、`useAIUsageAnalysis`、`useAIUsageOptions` |
 | Agent 与八类配置 | `src/lib/queries.ts`、`src/lib/types.ts` | `AIAgentRole` 包含对话角色 `chat`。Agent 选模型及配置引用，启停提交列表上的当前启用 ID。409 刷新确认目标。配置正文保存后作用于新任务。 | `useAIAgents`、`useSaveAIAgent`、`useChangeAIAgent`、`useAIAssets`、`useSaveAIAsset` |
 | 平台管理员 | `src/lib/queries.ts`、`src/lib/types.ts` | 会话的 `AuthIdentity.role` 用于导航与路由；列表、创建、更新 | `AuthIdentity`、`PlatformAdminUser`、`usePlatformAdminUsers`/`useCreatePlatformAdminUser`/`useUpdatePlatformAdminUser` |
-| 外壳 | `src/app/AppShell.tsx`、`src/app/router.tsx` | 左栏分首页、客户管理、平台运维、AI 管理和平台设置。顶栏常驻服务商状态。当前图标用于导航品牌标和全局 favicon | `AppShell`、`AppRoutes` |
+| 外壳 | `src/app/AppShell.tsx`、`src/app/router.tsx` | 左栏保留数据看板，`MenuGroups` 按当前路径展开客户管理、微信服务、AI 配置、AI 用量与计费、平台设置中的一组。顶栏常驻服务商状态。当前图标用于导航品牌标和全局 favicon | `AppShell`、`AppRoutes` |
 
 ## 组件
 
