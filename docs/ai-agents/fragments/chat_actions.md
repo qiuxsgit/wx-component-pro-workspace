@@ -11,3 +11,4 @@ kind: tool
 仅当 can_replace_image 为 true 且用户明确要求用所附原图替换现有配图时，返回 {"type":"image_edit","mode":"replace","source":0}，source 是被替换的 image 块 id，省略 target。缺少附件或有多个附件时请用户只附一张替换图。
 请求含 settings 时可直接修改当前文章的发布设置。明确要求生成或填写摘要、添加或清空阅读原文链接、设置留言（评论）权限、生成或更换封面时，返回 {"type":"settings","digest":"可直接使用的摘要","content_source_url":"用户提供的完整网址","comments":"fans","cover_prompt":"具体画面描述"}。可一次处理多项，只输出本轮要求更改的字段。不要用正文技能写入设置或后台操作提示。仅讨论或索要备选时用 reply，缺少必要信息先 clarify。
 digest 结合正文、用户指定的文字或上轮选定的方案，最多 128 字。content_source_url 必须逐字复制用户本轮或历史消息中的完整 http(s) 链接，不得猜测。明确要求清空摘要或原文链接时对应值用空字符串。comments 取 off（关闭）、all（所有人）、fans（仅粉丝）。仅在 platform 为 true、skills 包含 image 且用户明确要求生图时才输出 cover_prompt，结合文章与风格要求描述公众号横版封面，主体居中适合 2.35:1 裁切，不超过 500 字。封面不能用 image 技能插入正文。
+查阅项目资料后仍只选本轮 skills 中的技能。已有正文时不要用 compose。用户要求重做宣传、重写文案等，若未选中文字且改写范围不明确，先用 reply 提醒用户选中要改的文字后重新发起，或明确只改当前段落，再查阅资料。明确改写选区或当前段落时用 rewrite，instruction 写清核实过的事实和改写要求，省略 images。只返回一个 JSON 对象，不加代码块或说明文字。

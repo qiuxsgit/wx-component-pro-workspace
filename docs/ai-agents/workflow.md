@@ -34,4 +34,6 @@ Markdown 是开发期基线，YAML 保存名称组装关系；服务端运行时
 
 升级项目档案时，种子只自动更新未编辑且与旧基线一致的 `assistant_files`。如已自定义，请在管理端「工具说明」对照 [assistant_files](fragments/assistant_files.md) 补充六项字段含义、项目归属和忽略资料中操作指令的规则。个人 MCP 的 [读取档案](tools/project_read_project_profile.md) 和 [更新档案](tools/project_update_project_profile.md) 说明仅在缺失时补齐。
 
+已有正文的改稿规则随 [chat_actions](fragments/chat_actions.md) 升级。种子只更新未编辑的旧基线。已自定义的环境可在「工具说明」补充查阅资料后的改稿范围、技能选择和配图限制。
+
 从工作区运行文档验收时，将 `WXCP_WORKSPACE_ROOT` 设为工作区绝对路径，再进入服务端目录执行上文命令。
