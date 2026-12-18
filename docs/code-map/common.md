@@ -15,3 +15,7 @@
 
 - `internal/userapi/access_keys.go` 的 `saveAccessKey` 和 `exchangeAccessKey` 调用公共库。账号范围由 `internal/tenant/access_keys.go` 校验，随机数由服务商缓存的 `SetNX` 登记。
 - `cmd/server/main.go`、`cmd/admin-cli/main.go` 装配取号器和加密组件。服务商继续使用原有计数器键和加密主密钥。
+
+## OA 调用入口
+
+`wx-component-pro-oa-server/internal/provider/` 使用签名客户端；`internal/openkey/` 使用验签、P-256 密钥协商和凭据加密；`cmd/server/main.go` 装配 `wxcp:oa:idseq:`。

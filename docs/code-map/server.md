@@ -299,6 +299,8 @@ token 字段时，直接序列化会静默泄露。同理 `authorizers/:appid` �
 
 | | METHOD | 路径 | 文件 | 说明 |
 |--|--------|------|------|------|
+| 🔒 | GET | /tenants/:tid/authorizers/:appid/oa-entry | `internal/userapi/oa_integration.go` | 供工作台中转；检查成员、归属和 OA 是否启用。 |
+| HMAC | POST | /internal/oa/{session,account,authorizer-token,oauth-exchange} | `internal/userapi/oa_integration.go` | 完整前缀 `/api/v1`，只供平台内部，独立 Redis nonce 命名空间；核验会话、归属版本、权限集 4，复用现有令牌及代公众号身份适配器。 |
 | 🔒 | POST | /integration/authorizer-access-token | `internal/userapi/access_keys.go` | `exchangeAccessKey` 使用[公共库](common.md)的 `accesskey.Parse` 和 `Signature.Verify` 校验 HMAC-SHA256 签名（方法、路径、AccessKey、时间戳、随机数、原始 JSON 正文），`Cache.SetNX` 按密钥和随机数防重放，返回 `data.access_token`。由 `cmd/server/tenant_auth.go` 注入 `KeyBox`、缓存、授权方令牌提供器与令牌审计。 |
 | 🌐 | GET | /auth/captcha | `internal/userapi/auth.go` | 图形验证码挑战，按 IP 限频 |
 | 🌐 | POST | /auth/sms-code | `internal/userapi/auth.go` | 消费挑战，发送注册或登录验证码，或统一受理重置验证码。登录、重置验证码绑定当时的账号和会话版本。三种场景互不通用 |
@@ -788,3 +790,9 @@ DDL 三个目录：`sqls/develop/develop.sql`（未归档增量，新 DDL 只追
 | `scripts/deploy-lib.sh` | `stamp_version` / `build_*` / `parse_hosts` / `deploy_to_host` / `deploy_all`；**`sync_env_file`**：重启前 rsync `.env`（0600）；**`sync_config_dir`**：`wxc_config_dir`（与 `wxc_env_file` 二选一）的顶层文件逐个 rsync 到部署目录（0600，不 `--delete`），`check_config_dir` 构建前校验（只收普通文件、须含 `.env`、拒绝保留名与 `.env.host`）；两者共用 **`guard_master_key`**：**目标机已有主密钥且不同则拒绝覆盖**（比 sha256，`wxc_allow_key_change=1` 放行）；成功后写 `.deployed-rev` 与 `.deployed-config-version` |
 | `scripts/server.sh` | 目标机控制脚本（start/stop/restart/status）。启动前 source `.env` 再 source **`.env.host`**（本机专属，如 `GOMEMLIMIT`，部署从不碰）。发布摘流量**可选**，只读本机 **`.lb.conf`**（`LB_CONF_FILE` 可覆盖；不存在即不摘）。未初始化时提示去 `LOG_FILE`（未配则 nohup 日志）grep 初始 token |
 | `Dockerfile` / `.dockerignore` | 多阶段构建：`/app/bin/server`（ENTRYPOINT）+ `/app/bin/admin-cli`，`/app/sqls/develop.sql` 供测试迁移 Job 使用。非 root，日志走 stdout，数据卷 `/app/data`（初始 token 落这里），`HEALTHCHECK` 探 `/health`。工作区根 `docker-compose.yml` 用它起体验环境 |
+
+## 公众号开放能力的服务商适配
+
+- `internal/authorizer/tenants.go` → `OABinding`：核对账号大小写、类型、当前有效归属及撤权时间，向 OA 提供绑定版本。
+- `internal/bootstrap/providers.go` → `OAExchangeWebCode` 复用服务商令牌；`pkg/wxopen/officialoauth.go` 调微信代公众号换码与用户信息，只回身份标识。身份不完整或 OpenID 不一致时，`ErrOfficialOAuthIdentity` 由 `oaOAuthExchange` 映射为 `internal/httpx/subcode.go` 的 `SubOAInvalidIdentity`（50201）。
+- `internal/config/tenant_auth.go` / `cmd/server/tenant_auth.go`：`OA_INBOUND_ACCESS_KEY` 与 `OA_INBOUND_ACCESS_SECRET` 成对配置，服务间签名要求 Redis。原 `/inner` 和工作空间密钥接口不变。

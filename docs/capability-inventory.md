@@ -10,8 +10,8 @@
 | 管理端 | [GitHub](https://github.com/qiuxsgit/wx-component-pro-admin/blob/master/FEATURES.md) · [Gitee](https://gitee.com/qiuxsgit/wx-component-pro-admin/blob/master/FEATURES.md) | 管理页面、操作流程和权限提示 |
 | 公开站 | [GitHub](https://github.com/qiuxsgit/wx-component-pro-public/blob/master/FEATURES.md) · [Gitee](https://gitee.com/qiuxsgit/wx-component-pro-public/blob/master/FEATURES.md) | 客户页面、能力说明和接入资料 |
 | 微信工作台 | [代码地图](code-map/console.md) | 工作空间、成员、微信账号和现有公众号操作 |
-| 公众号服务端 | [仓库职责](../wx-component-pro-oa-server/README.md) · [服务协作约定](oa-integration.md) | 待迁移的公众号业务接口、规则与数据 |
-| 公众号管理前端 | [仓库职责](../wx-component-pro-oa-web/README.md) | 待迁移的公众号运营页面，现有入口见[公众号代码地图](code-map/oa.md) |
+| 公众号服务端 | [仓库职责](../wx-component-pro-oa-server/README.md) · [服务协作约定](oa-integration.md) | 首版开放接口：密钥、网页授权、身份兑换与 JS-SDK；历史运营待迁移 |
+| 公众号管理前端 | [仓库职责](../wx-component-pro-oa-web/README.md) | 首版公众号工作台、密钥管理和接口文档；迁移入口见[公众号代码地图](code-map/oa.md) |
 | 公众号微信内网页 | [仓库职责](../wx-component-pro-oa-h5/README.md) | 微信用户网页授权、公众号内置业务页面 |
 | 公共 Go 库 | [仓库职责](../wx-component-pro-common/README.md) | 访问密钥协商与签名、凭据加密、主键取号，服务商已接入 |
 
@@ -39,6 +39,8 @@
 - [x] **服务商管理端数据看板与工作空间导航**（2026-12-07）。首页展示注册用户、工作空间、当前授权及其类型构成，提供三项新增趋势。服务商状态在全局顶栏，微信账号通过所属工作空间查看。 [设计](superpowers/specs/2026-12-07-provider-dashboard-design.md)
 - [x] **微信工作台首次使用引导**（2026-12-04）。没有可用工作空间时，可创建空间或处理邀请。创建支持选填备注和全局唯一标识，留空时自动生成标识。服务端 `aca42c0`，工作台 `0.1.0`（`37f6505`）。 [设计](superpowers/specs/2026-12-04-workspace-onboarding-design.md) · [实施计划](superpowers/plans/2026-12-04-workspace-onboarding.md)
 - [x] **平台管理员**（2026-12-04）。首次初始化设立唯一所有者。所有者可添加、停用和恢复管理员并重置密码，管理员可使用平台业务功能。服务端 `01ddc86`，管理端 `56a3bc4`。 [设计](superpowers/specs/2026-12-04-platform-admin-roles-design.md) · [实施计划](superpowers/plans/2026-12-04-platform-admin-roles.md)
+
+- [x] **公众号开放平台首版**（2026-12-18）。微信工作台统一登录与账号切换、公众号开放密钥、代公众号网页授权经 H5 回跳、PKCE 身份兑换、JS-SDK 页面签名。真实微信环境需单独验收。[服务协作](oa-integration.md) · [协议](oa-web-authorization.md) · [部署与验收](oa-deployment.md)。
 
 ## 待实现能力
 
