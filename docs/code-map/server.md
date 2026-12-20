@@ -306,7 +306,7 @@ token 字段时，直接序列化会静默泄露。同理 `authorizers/:appid` �
 | HMAC | POST | /internal/oa/images/{model,quote,begin,entry,finish,generate,submit,query,download} | `internal/userapi/oa_images.go` | 模型选择、图片计费、执行、查询及下载。模型密钥留在服务商。 |
 | HMAC | POST | /internal/oa/origins | `internal/userapi/oa_integration.go` | 请求体 `{}`，返回系统设置中的 `console_origin` 和 `oa_console_origin`。 |
 | HMAC | POST | /internal/oa/handoff | `internal/userapi/oa_handoff.go` | 服务商一次性消费短码，核验浏览器绑定、原会话、账号归属和成员，返回 OA 专用引用；`oaSession` 每次回查原会话。 |
-| HMAC | POST | /internal/oa/{session,account,authorizer-token,oauth-exchange} | `internal/userapi/oa_integration.go` | 完整前缀 `/api/v1`，只供平台内部，独立 Redis nonce 命名空间；核验会话、权限和归属版本。网页能力另验权限集 4。operations 用于核对运营归属、获取或刷新授权方令牌。 |
+| HMAC | POST | /internal/oa/{session,account,authorizer-token,oauth-exchange} | `internal/userapi/oa_integration.go` | 完整前缀 `/api/v1`，只供平台内部，独立 Redis nonce 命名空间；核验会话、权限和归属版本。网页能力另验权限集 4。operations 用于核对运营归属、获取或刷新授权方令牌。`oaTokenError` 将微信 61004 映射为 `SubOAIPDenied`（50202），不透传原始报错。 |
 | 🔒 | POST | /integration/authorizer-access-token | `internal/userapi/access_keys.go` | `exchangeAccessKey` 使用[公共库](common.md)的 `accesskey.Parse` 和 `Signature.Verify` 校验 HMAC-SHA256 签名（方法、路径、AccessKey、时间戳、随机数、原始 JSON 正文），`Cache.SetNX` 按密钥和随机数防重放，返回 `data.access_token`。由 `cmd/server/tenant_auth.go` 注入 `KeyBox`、缓存、授权方令牌提供器与令牌审计。 |
 | 🌐 | GET | /auth/captcha | `internal/userapi/auth.go` | 图形验证码挑战，按 IP 限频 |
 | 🌐 | POST | /auth/sms-code | `internal/userapi/auth.go` | 消费挑战，发送注册或登录验证码，或统一受理重置验证码。登录、重置验证码绑定当时的账号和会话版本。三种场景互不通用 |
