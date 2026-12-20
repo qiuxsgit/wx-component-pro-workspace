@@ -50,7 +50,7 @@
 | `/api/v1` | 标准信封 `code:200` | 租户侧账号与租户入口 |
 | `/inner` 🔑 | **`{code:0,msg,data}` 兼容契约** | 已实现，见下 |
 | `/ops` | 标准信封 `code:200` | 运维接口，靠 `X-Ops-Token` 共享密钥头鉴权，见下 |
-| `/api/v1/mcp` | Streamable HTTP / JSON-RPC | 个人令牌，`cmd/server/main.go` 注入 `settings.ConsoleURL`，`internal/projectmcp/server.go` 通过 `mcp.CheckOrigin` 逐请求按工作台地址校验 Host 和 Origin，再校验 Bearer 与成员身份。按令牌范围提供项目、项目档案及资料文件工具。 |
+| `/api/v1/mcp` | Streamable HTTP / JSON-RPC | 个人令牌，`cmd/server/main.go` 注入 `settings.ProjectMCPOrigin`，`internal/projectmcp/server.go` 通过 `mcp.CheckOrigin` 逐请求按个人 MCP 来源校验 Host 和 Origin，留空跟随工作台地址，再校验 Bearer 与成员身份。按令牌范围提供项目、项目档案及资料文件工具。 |
 | `/mcp` | Streamable HTTP / JSON-RPC | 平台 Agent MCP，逐请求校验独立 Bearer 令牌；`cmd/server/main.go` 注入 `settings.PlatformBaseURL`，`internal/mcp/server.go` 的 `CheckOrigin` 按系统设置中的平台对外访问地址校验 Host 与 Origin；按 `1/2/4` 位下发并授权读取、写入、删除工具。 |
 
 ## 微信回调（前缀 `/wx`）
@@ -291,7 +291,7 @@ token 字段时，直接序列化会静默泄露。同理 `authorizers/:appid` �
 
 | | METHOD | 路径 | 文件 | 说明 |
 |--|--------|------|------|------|
-| 🌐 | GET | /api/public/v1/site | `internal/router/router.go` | 返回 `{console_url,platform_name,icon_url,wechat_name,wechat_guide,wechat_qrcode_url}`。配置 `USER_AUTH_PUBLIC_ORIGINS` 后，`internal/userapi/auth.go` 的 `PublicOrigin` 提供首个来源作为 `public_url`。官网与工作台共用，响应禁止缓存 |
+| 🌐 | GET | /api/public/v1/site | `internal/router/router.go` | 返回 `{console_url,project_mcp_origin?,platform_name,icon_url,wechat_name,wechat_guide,wechat_qrcode_url}`。配置 `USER_AUTH_PUBLIC_ORIGINS` 后，`internal/userapi/auth.go` 的 `PublicOrigin` 提供首个来源作为 `public_url`。官网与工作台共用，响应禁止缓存 |
 
 ## 租户侧接口（前缀 `/api/v1`）
 
@@ -299,7 +299,10 @@ token 字段时，直接序列化会静默泄露。同理 `authorizers/:appid` �
 
 | | METHOD | 路径 | 文件 | 说明 |
 |--|--------|------|------|------|
-| 🔒 | GET | /tenants/:tid/authorizers/:appid/oa-entry | `internal/userapi/oa_integration.go` | 供工作台中转；检查成员、归属和 OA 是否启用。 |
+| 🔒 | GET | /tenants/:tid/authorizers/:appid/oa-entry | `internal/userapi/oa_integration.go` | 供工作台中转。检查成员、归属和 OA 是否启用，按当前系统设置返回 `oa_origin`。 |
+| 🔒 | POST | /tenants/:tid/authorizers/:appid/oa-entry | `internal/userapi/oa_handoff.go` | 独立站模式下，登录控制台同源 POST 签发一次性短码；原 GET 返回 `oa_origin`。 |
+| HMAC | POST | /internal/oa/origins | `internal/userapi/oa_integration.go` | 请求体 `{}`，返回系统设置中的 `console_origin` 和 `oa_console_origin`。 |
+| HMAC | POST | /internal/oa/handoff | `internal/userapi/oa_handoff.go` | 服务商一次性消费短码，核验浏览器绑定、原会话、账号归属和成员，返回 OA 专用引用；`oaSession` 每次回查原会话。 |
 | HMAC | POST | /internal/oa/{session,account,authorizer-token,oauth-exchange} | `internal/userapi/oa_integration.go` | 完整前缀 `/api/v1`，只供平台内部，独立 Redis nonce 命名空间；核验会话、归属版本、权限集 4，复用现有令牌及代公众号身份适配器。 |
 | 🔒 | POST | /integration/authorizer-access-token | `internal/userapi/access_keys.go` | `exchangeAccessKey` 使用[公共库](common.md)的 `accesskey.Parse` 和 `Signature.Verify` 校验 HMAC-SHA256 签名（方法、路径、AccessKey、时间戳、随机数、原始 JSON 正文），`Cache.SetNX` 按密钥和随机数防重放，返回 `data.access_token`。由 `cmd/server/tenant_auth.go` 注入 `KeyBox`、缓存、授权方令牌提供器与令牌审计。 |
 | 🌐 | GET | /auth/captcha | `internal/userapi/auth.go` | 图形验证码挑战，按 IP 限频 |
@@ -350,7 +353,7 @@ token 字段时，直接序列化会静默泄露。同理 `authorizers/:appid` �
 | GET | /oplog | `internal/userapi/operation_log.go` | `oplog.view` 查看本租户操作审计 |
 | GET | /ai-credits/balance、/ai-credits/ledger | `internal/userapi/workspace_credits.go` | 成员查看本空间点数及简化流水。流水支持获取或消耗筛选，按入账时间和记录 ID 向后分页。 |
 | GET | /authorizers | `internal/userapi/authorizers.go` | 当前租户授权方和原始 `service_type`，user 只列分配给自己的授权方 |
-| GET | /auth-url | `internal/userapi/authorization.go` | `authorizer.authorize` 生成授权链接。仅允许 `USER_AUTH_REDIRECT_HOSTS` 列出的回跳主机 |
+| GET | /auth-url | `internal/userapi/authorization.go` | `authorizer.authorize` 生成授权链接。使用 `platformsetting.Repository.RedirectHosts` 实时读取回跳主机，留空跟随工作台 |
 | POST | /authorizers/claim | `internal/userapi/authorization.go` | `authorizer.authorize` 用一次性 state 与授权码认领，成功返回 appid |
 | POST / GET | /authorizers/scan-attempts、/authorizers/scan-attempts/:attempt_id | `internal/userapi/scan.go` | `authorizer.authorize` 发起扫码及查询结果，绑定发起账号和租户 |
 | GET | /mini-program-registration-sources | `internal/userapi/mp_registration.go` | `authorizer.authorize` 列当前空间已授权、已微信认证且有权限集 27 的公众号和服务号 |
@@ -678,7 +681,7 @@ AppId 校验用**解密后**返回的 appid，而非外层未签名信封里的 
 | `authorizer_endpoint` | `internal/dispatch/repository.go` | 授权方事件下推配置，`authorizer_appid` 唯一。`secret_enc` 是 AES-256-GCM 密文（主密钥同 `system_config`），但语义相反——它由**本服务生成并签发给下游**，不是微信凭据，所以允许在生成的那一次响应里出明文。**严格逐授权方配，没有全局默认**：没配 = 不转发（流水标 `3 skipped`）。保留 `enabled` 让下游维护窗口能临时停推而不丢密钥。`public_only` 随地址保存。租户写入 `1`，平台普通编辑沿用现值，显式 `allow_private: true` 时可置 `0`。下推配置独立存储，更新微信账号信息时沿用原配置，归属迁走时由归属事务清理 |
 | `authorizer_token` | `internal/authorizer/repository.go` | 授权方令牌。**写入只有三个窄方法**：`SaveRefreshToken`（只动 refresh 列）、`SaveAccessToken` 与 `ClearAccessToken`（都只动 access 列）——全覆盖的 `UpsertToken` 已删除，因为"漏带字段静默清空"的形态曾两次发作 |
 | `authorizer` | `internal/authorizer/repository.go` | 授权方账号信息与授权状态。`SaveProfile` 更新账号资料，`SetAuthStatus` 更新授权状态和对应时间，`ownership.go` 更新 `tenant_id` 和 `tenant_bound_at`。`raw_info` 保存微信 `authorizer_info` 子对象的解析前快照 |
-| `system_config` | `internal/systemconfig/repository.go`、`internal/platformsetting/kv.go` | `singleton='X'` 唯一保留给服务商凭据和初始化。运营配置使用 `singleton=NULL`，按 `config_key` 唯一，记录值和备注。GFS 两项密钥加密并绑定服务地址。预置 KV 通过 CLI 手动迁移 |
+| `system_config` | `internal/systemconfig/repository.go`、`internal/platformsetting/kv.go` | `singleton='X'` 唯一保留给服务商凭据和初始化。运营配置使用 `singleton=NULL`，按 `config_key` 唯一，记录值和备注。GFS 两项密钥加密并绑定服务地址。额度等基础 KV 由 CLI 迁移。工作台域名四项见 `internal/platformsetting/console.go` 的 `ConsoleOrigins`、`RedirectHosts` 和 `ProjectMCPOrigin`，由 `sqls/develop/develop.sql` 预置 |
 | `oa_ai_provider` · `oa_ai_agent` · `oa_ai_role` | `internal/oaedit/{provider_repository,agent_repository}.go` | 提供商连接与加密密钥、Agent 模型和配置引用、五个预置角色的启用指针。对话角色 ID 为 -5，默认停用。 |
 | `workspace_project` · `project_member` · `project_authorizer` | `internal/project/project.go` | 项目基础资料、工作空间成员行及微信账号关联。档案在 `workspace_project.profile` 可空 JSON 列。项目图标由 `icon_file_id`、`icon_origin` 标识，原 `icon` 保留旧文字。 |
 | `project_node` | `internal/project/files.go` | 目录父子关系、名称、版本、文本或 GFS 来源和文件 ID。可空 sort_order 记录同级顺序，SaveNode 在项目事务内调用 orderSiblings，未排序项按名称排列。 |
@@ -707,7 +710,7 @@ AppId 校验用**解密后**返回的 appid，而非外层未签名信封里的 
 | `tenant` | `internal/tenant/repository.go` | 租户、owner 与创建者。自助创建占额度，注销释放额度。`identifier` 全平台唯一且只在创建时写入，`remark` 可留空 |
 | `tenant_member` | `internal/tenant/repository.go` | 账号与租户间的成员关系，记录 owner、admin、user 角色 |
 | `tenant_role_permission` | `internal/tenant/repository.go` | 每租户一份 admin 和 user 的角色配置，一行一个权限点 |
-| `platform_setting` | `internal/platformsetting/site.go`、`internal/sms/providers.go` | 预置行 `id=-1`，保存加密的短信供应商配置、工作台地址和图标字段 `public_site_icon_file_id`、`public_site_icon_origin`。公众号配置使用 `wechat_name`、`wechat_guide`、`wechat_qrcode_file_id` 和 `wechat_qrcode_origin`。旧额度列供迁移和回滚使用。 |
+| `platform_setting` | `internal/platformsetting/site.go`、`internal/sms/providers.go` | 预置行 `id=-1`，旧 `console_url` 仅用于初次迁移，官网和系统设置共用 `system_config` 的 `console_origin` 键。保存加密的短信供应商配置和图标字段 `public_site_icon_file_id`、`public_site_icon_origin`。公众号配置使用 `wechat_name`、`wechat_guide`、`wechat_qrcode_file_id` 和 `wechat_qrcode_origin`。旧额度列供迁移和回滚使用。 |
 | `tenant_access_key` | `internal/tenant/access_keys.go` | 工作空间 AccessKey、AES-GCM 加密的 `secret_enc`、有效期、吊销时间与版本 |
 | `access_key_authorizer` | `internal/tenant/access_keys.go` | 按密钥 ID 关联允许取令牌的 AppID |
 | `member_authorizer` | `internal/tenant/assignments.go` | user 的授权方分配 |
@@ -729,8 +732,8 @@ DDL 三个目录：`sqls/develop/develop.sql`（未归档增量，新 DDL 只追
 | 配置 | `internal/config/` | `Load()` 读全部 env，读之前先由 `dotenv.go` 的 `loadDotEnv()` 把 `.env` 补进环境（`ENV_FILE` → 可执行文件上一级 → 当前目录，**已有环境变量优先**，坏行报错并只报行号不回显内容）。**服务商四件套不在这里**——只校验 `DB_NAME` 与 `CONFIG_ENCRYPTION_KEY`（必填、hex、64 字符，启动期就校验，否则故障点离病根很远）。`ComponentConfig` 类型仍在本包，但值来自 `system_config`。`DispatchConfig.Timeout` 来自 **`DISPATCH_TIMEOUT_MS`**（默认 3500，**须在 1..5000，越界启动失败**——微信只给 5 秒，配到那之后每条回调都白等一场）。**`AuditConfig`**（`TOKEN_AUDIT_ENABLED`/`_QUEUE_SIZE`(256..65536)/`_BATCH_SIZE`(1..1000 且 ≤ QUEUE_SIZE)/`_FLUSH_MS`(100..10000)，**越界启动失败**——把 QUEUE_SIZE 打错成 40 时兜底会让它安静地跑着并大量丢记录）与 **`OpsConfig`**（`OPS_TOKEN`，**留空即 `/ops` 整组不注册**）。`NewLogger()` slog + lumberjack 轮转，文件不可写时告警回退 stdout |
 | 数据库 | `internal/database/` | `Open()` 连接池 + 5s ping；`IsDuplicateKey(err, indexName)` **必须比对索引名**（1062 不区分 PRIMARY 与业务键） |
 | 发布 SQL | `internal/sqlscript/` | `Split` 切分 SQL，`Execute` 用同一 MySQL 会话持锁并逐条执行。只跳过单次新增列或索引的对应重复错误。 |
-| 缓存 | `internal/cache/` | `Cache` 与 Local/Redis 实现，`New(ctx, cfg)` 构造并探活。`auth_local.go`、`auth_redis.go` 提供原子消费、条件更新、滑动计数、额度预留和索引会话操作 |
-| 租户账号与授权配置 | `internal/config/tenant_auth.go` | `LoadTenantAuth` 读取 `CAPTCHA_PROVIDER`、`USER_AUTH_REDIRECT_HOSTS`、`USER_AUTH_PUBLIC_ORIGINS`。回跳主机首项用于扫码 HTTPS 回调。 |
+| 缓存 | `internal/cache/` | `Cache` 与 Local/Redis 实现，`New(ctx, cfg)` 构造并探活。`auth_local.go`、`auth_redis.go` 提供按值原子续期 `RefreshIfEqual`（OA 会话代际）、原子消费、条件更新、滑动计数、额度预留和索引会话操作 |
+| 租户账号与授权配置 | `internal/config/tenant_auth.go` | `LoadTenantAuth` 读取 `CAPTCHA_PROVIDER`、`USER_AUTH_PUBLIC_ORIGINS` 和 OA 入站凭据。扫码回调按系统设置取首个主机。 |
 | 响应助手 | `internal/httpx/envelope.go`、`subcode.go`、`inner.go` | 标准信封入口 `OK`/`Created`/`NoData`/`ErrorL`/`ErrorS`/`Fail`，操作审计用 `Result` 取实际响应码。通用错误子码为 `code*100`。`InnerOK`/`InnerFail` 写兼容信封，并设置 `InnerCodeKey`/`InnerMsgKey` 供令牌审计读取 |
 | 操作审计 | `internal/oplog/` | `Middleware` 记录已认证的写操作，`SetActor`/`SetTarget`/`SetDetail` 补充快照，`Repository.Append`/`List` 追加与查询。`adminapi.API.write` 使用当前平台账号 ID 与用户名。手机号查看通过 `Writer.Append` 同步追加记录 |
 | 上游错误 | `internal/upstreamerr/errors.go` | 共享 `MPFail`、`TokenFail`、`TokenFailStatus`，保留管理端原有子码、状态码和文案 |
@@ -795,4 +798,4 @@ DDL 三个目录：`sqls/develop/develop.sql`（未归档增量，新 DDL 只追
 
 - `internal/authorizer/tenants.go` → `OABinding`：核对账号大小写、类型、当前有效归属及撤权时间，向 OA 提供绑定版本。
 - `internal/bootstrap/providers.go` → `OAExchangeWebCode` 复用服务商令牌；`pkg/wxopen/officialoauth.go` 调微信代公众号换码与用户信息，只回身份标识。身份不完整或 OpenID 不一致时，`ErrOfficialOAuthIdentity` 由 `oaOAuthExchange` 映射为 `internal/httpx/subcode.go` 的 `SubOAInvalidIdentity`（50201）。
-- `internal/config/tenant_auth.go` / `cmd/server/tenant_auth.go`：`OA_INBOUND_ACCESS_KEY` 与 `OA_INBOUND_ACCESS_SECRET` 成对配置，服务间签名要求 Redis。原 `/inner` 和工作空间密钥接口不变。
+- `internal/config/tenant_auth.go` / `cmd/server/tenant_auth.go`：`OA_INBOUND_ACCESS_KEY` 与 `OA_INBOUND_ACCESS_SECRET` 成对配置，工作台地址由 `internal/platformsetting/console.go` 按请求读取，服务间签名要求 Redis。原 `/inner` 和工作空间密钥接口不变。

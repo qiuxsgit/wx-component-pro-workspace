@@ -30,7 +30,7 @@
 |🔒| `/platform/ai-usage` | 同上 | `features/platform/AIUsageRecordsPage` | `/platform/ai-usage` 与 `/:id`，查询逐轮调用和分类用量。`/options` 提供筛选项 |
 |🔒| `/platform/ai-cost-analysis` | 同上 | `features/platform/AICostAnalysisPage`、`AIUsageTrend` | `/platform/ai-usage/analysis`，查看日成本曲线和 Agent、工作空间、用户分组 |
 |🔒| `/platform/ai-agent` | `RequireSession` + `AppShell` | `features/platform/AIAgentPage` | `/platform/ai-agents`，对话、写文案、排版、续写、审稿五种角色与状态筛选、同角色启用替换、停用后删除，列表只显示提供商和上游模型名称 |
-|🔒| `/platform/public-site` | 同上 | `features/platform/PublicSitePage` | `GET/PUT /platform/public-site`、`POST /platform/public-site/upload-token`，修改名称、图标、工作台入口及微信公众号名称、引导语和二维码。工作台地址供个人 MCP 校验来源。 |
+|🔒| `/platform/public-site` | 同上 | `features/platform/PublicSitePage` | `GET/PUT /platform/public-site`、`POST /platform/public-site/upload-token`，修改名称、图标、工作台入口及微信公众号名称、引导语和二维码。工作台地址与系统设置共用，个人 MCP 来源留空时跟随该地址。 |
 |🔒| `/platform/admin-users` | `RequireSession` + 所有者角色 | `features/platform/PlatformAdminUsersPage` | `GET/POST /admin-users`、`PATCH /admin-users/:id`，管理员直接访问显示无权限。 |
 |🔒| `/platform/mcp-tokens` | `RequireSession` | `features/platform/MCPTokenPage` | `useMCPTokens`、`useCreateMCPToken`、`useRevokeMCPToken`；「平台设置 → MCP 令牌」签发、吊销及一次性显示平台 MCP 令牌。当前工具范围为 Agent 配置、提示词和模型及提供商查询。 |
 |🔒| `/customers/accounts` | 同上 | `features/customers/CustomerAccountsPage` | `/accounts`、`/accounts/:id`、`/platform/settings`，按手机号前缀查询，管理账号状态和自助建租户额度 |
@@ -99,7 +99,7 @@
 | 装配 | `src/app/Providers.tsx` | `QueryClient`（`retry:false`、`staleTime` 30s）+ `BrowserRouter` | `Providers` |
 | 客户管理数据 | `src/lib/queries.ts`、`src/lib/types.ts` | 客户账号、租户及默认额度查询与编辑。手机号查看走独立 POST | `useCustomerAccounts`、`usePlatformTenants`、`usePlatformTenant`、`usePlatformSettings`、`requestAccountPhone` |
 | 模板项目 | `src/lib/queries.ts`、`src/lib/types.ts` | `CodeTemplate.project` 是范围来源，未归项目为 null。模板库分别读取普通、标准，平台上传保留原查询方式 | `TemplateProject`、`TemplateImport`、`useTemplateProjects`、`useSaveTemplateProject`、`useAssignTemplateProject`、`useResolveTemplateImport` |
-| 系统设置与官网品牌 | `src/lib/queries.ts`、`src/lib/api.ts` | 逐项保存后刷新相关查询。品牌读公开配置。GFS 跨域请求使用独立直传处理，文件 ID 按字符串传递 | `useSystemSettings`、`useSaveSystemSetting`、`usePublicSite`、`useUploadPublicSiteImage`、`apiGetPublicSite`、`uploadToGFS` |
+| 系统设置与官网品牌 | `src/lib/queries.ts`、`src/lib/api.ts` | `src/features/platform/SystemSettingsPage.tsx` 和 `settingsSchema.ts` 管理工作台地址、公众号工作台地址、授权回跳主机和个人 MCP 来源。逐项保存后刷新相关查询。品牌读公开配置。GFS 跨域请求使用独立直传处理，文件 ID 按字符串传递 | `useSystemSettings`、`useSaveSystemSetting`、`usePublicSite`、`useUploadPublicSiteImage`、`apiGetPublicSite`、`uploadToGFS` |
 | AI 提供商 | `src/lib/queries.ts`、`src/lib/types.ts`、`features/platform/AIModelPicker` | 按提供商 ID 调用服务端模型目录，切换清空旧模型。列表和下拉显示上游模型名。 | `useAIProviders`、`useAIProviderModels`、`useSaveAIProvider` |
 | 公众号 AI 模型定价 | `src/lib/queries.ts`、`src/lib/types.ts` | 在线文本支持时段、日期、服务和用量档，图片支持按张或 Token。成本使用人民币十进制字符串。 | `useAIModelBilling`、`useSaveAIModelBilling`、`useAIModelPrices`、`useSaveAIModelPrice`、`useDeleteAIModelPrice`、`useAIImageModel`、`useSaveAIImageModel` |
 | 工作空间 AI 额度 | `src/lib/queries.ts`、`src/lib/types.ts` | 查询余额与记录、发放调减、核对待结算用量、保存平台计费开关与点值。余额和数据库 ID 用字符串。 | `useAICredits`、`useAdjustAICredits`、`useReconcileAICredits`、`useAICreditSettings` |

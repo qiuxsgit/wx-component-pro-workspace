@@ -68,7 +68,7 @@
 
 以工作台显示的 **AccessSecret 字符串原文**作为 HMAC 密钥，直接按 UTF-8 编码，无需 Base64 解码。依次拼接大写请求方法、路径、AccessKey、时间戳、随机数和原始请求体，段间使用单字节换行符 `\n`，末尾不追加换行。发送签名时使用的同一份正文，避免再次序列化改变空格或字段顺序。
 
-以下 Python 3 示例使用标准库。将 `CONSOLE_ORIGIN` 设置为工作台 HTTPS 地址，例如 `https://console.example.com`。请从服务端安全配置中读取其余变量。
+以下 Python 3 示例使用标准库。将接入方的 `WXCP_API_BASE` 设置为开放接口 HTTPS 地址，例如 `https://api-console.example.com`。请从服务端安全配置中读取其余变量。
 
 ```python
 import hmac
@@ -87,7 +87,7 @@ def get_token(appid):
     body = json.dumps({"appid": appid}, separators=(",", ":")).encode("utf-8")
     prefix = "\n".join(["POST", path, key, timestamp, nonce, ""]).encode("utf-8")
     signature = hmac.digest(secret, prefix + body, "sha256").hex()
-    request = Request(os.environ["CONSOLE_ORIGIN"].rstrip("/") + path, data=body, headers={
+    request = Request(os.environ["WXCP_API_BASE"].rstrip("/") + path, data=body, headers={
         "Content-Type": "application/json",
         "X-Access-Key": key,
         "X-Timestamp": timestamp,

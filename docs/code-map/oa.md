@@ -13,12 +13,13 @@
 | 能力 | 位置 | 接口与约定 |
 | --- | --- | --- |
 | OA Server 装配 | `cmd/server/main.go`、`internal/httpapi/router.go` | `GET /health`；配置服务商才启用运营路由，同时配置 OA 主密钥和授权来源才启用密钥管理、OAuth 及 JS-SDK。 |
-| 运营入口与会话 | `internal/httpapi/operator.go`、`internal/provider/client.go` | `GET /api/oa/v1/tenants/:tid/authorizers/:appid/context` 复用并续期工作台 Cookie，通过签名服务接口实时检查会话和账号范围。 |
+| 独立站交接 | `internal/httpapi/handoff.go`、`internal/provider/client.go` | `provider.Client.ConsoleOrigins` 通过内部签名接口实时读取工作台地址，`NewOrigins` 校验来源，`RegisterConsole` 装配 `GET /api/oa/v1/handoff/start`、`POST /api/oa/v1/handoff/complete`；`Redeem` 签名兑换后写入专属主机 Cookie。`GET /api/oa/v1/handoff/console` 按当前配置返回微信工作台。 |
+| 运营入口与会话 | `internal/httpapi/operator.go`、`internal/provider/client.go` | `GET /api/oa/v1/tenants/:tid/authorizers/:appid/context` 续期 OA 会话引用（同源模式复用工作台 Cookie），通过签名服务接口实时检查会话和账号范围。 |
 | 接入密钥 | `internal/httpapi/keys.go`、`internal/openkey/` | 运营账号路径下 `GET/POST /access-keys`、`POST /access-keys/:id/revoke`；P-256/HKDF，一次性明文由前端派生，按账号和归属版本绑定，签名的 nonce 由 Redis 去重。 |
 | 网页授权、身份交换 | `internal/httpapi/oauth.go`、`internal/weboauth/` | `POST/GET /oauth/authorize`、`POST /oauth/wechat/complete`、`POST /oauth/exchange`；Redis 绑定并原子消费 ticket/state/业务码，校验 PKCE；服务商负责代换微信码。`internal/provider/client.go` 将换码子码 50201 转为 `ErrInvalidIdentity`，`weboauth.errorRedirect` 回跳 `server_error`。 |
 | JS-SDK | `internal/httpapi/jssdk.go`、`internal/jssdk/` | `POST /jssdk/sign`；按 AppID 和归属版本缓存票据，Redis 并发合并刷新，保留 URL 原文计算签名。 |
 | OA 数据 | `sqls/init.sql` | `oa_access_key` 存加密凭据和配置；`oa_wechat_identity` 按二进制 `(appid,openid)` 唯一，存历史 UnionID；主键由 `wxcp:oa:idseq:` 分配。 |
-| OA Web | `src/Workbench.tsx`、`src/routes.ts`、`src/pages/{AccessKeys,Docs}.tsx`、`src/lib/{api,accessKeys}.ts` | `/oa/tenants/:tid/authorizers/:appid`，子页 `/access-keys`、`/docs`；切换账号重新加载空间和账号数据。 |
+| OA Web | `src/Workbench.tsx`、`src/routes.ts`、`src/pages/{AccessKeys,Docs}.tsx`、`src/lib/{api,accessKeys}.ts` | 独立站 `/tenants/:tid/authorizers/:appid`，同源模式加 `/oa` 前缀；`vite.config.ts`、`docker/nginx.conf.template` 和 `docker/standalone.conf` 让两种路径共用同一镜像，子页 `/access-keys`、`/docs`；切换账号重新加载空间和账号数据。 |
 | OA H5 | `h5/oauth/callback/index.html`、`src/{callback,complete,main}.ts` | 微信回跳先清理地址栏，再同源提交并由 H5 跳转固定登记回调。 |
 
 ## 尚未迁移的实现入口

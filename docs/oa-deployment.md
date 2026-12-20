@@ -5,8 +5,27 @@
 ## 构建顺序
 
 1. 确认公共库 `c90caee` 对应的伪版本 `v0.0.0-20261218080437-c90caeeb6139` 已在远端可下载，再构建服务商与 OA Server。维护者授权发布前不得推送。若仅本地联编，在仓外新建临时目录，在其中运行 `go work init /路径/wx-component-pro-common /路径/wx-component-pro-server /路径/wx-component-pro-oa-server`；进入相应子目录时以 `GOWORK=/临时目录/go.work` 指定它，不改 `go.mod`。
-2. 分别在 OA Web、OA H5 子仓运行 `pnpm install --frozen-lockfile && pnpm build`，或使用各自 `Dockerfile`。OA Web 资源基路径为 `/oa/`，H5 固定页面为 `/h5/oauth/callback`。
+2. 分别在 OA Web、OA H5 子仓运行 `pnpm install --frozen-lockfile && pnpm build`，或使用各自 `Dockerfile`。OA Web 静态资源统一使用 `/oa/assets/`，页面兼容独立站 `/` 和同源 `/oa/`，H5 固定页面为 `/h5/oauth/callback`。
 3. 在独立 MySQL 8 数据库实例或库空间运行 `wx-component-pro-oa-server/sqls/init.sql`，为 OA 建立只可访问 `wxcp_oa` 的应用用户。配置启用持久化的 Redis；避免逐出计数器 `wxcp:oa:idseq:*`；不要用共享实例的 `FLUSHDB` 清 OA 临时状态。
+
+## 独立工作台域名
+
+服务商先执行本版增量 SQL。管理端「平台设置 → 系统设置」是以下地址的配置入口。保存后新请求直接生效，无需重启服务或重新构建前端。
+
+| 配置键 | 迁移及用途 |
+| --- | --- |
+| `console_origin` | 微信工作台地址。升级时从原官网设置的 `platform_setting.console_url` 复制一次，此后官网设置和系统设置共用这个键。 |
+| `oa_console_origin` | 独立公众号工作台 HTTPS 地址。与微信工作台同站、不同主机、均不带端口。留空沿用 `/oa/` 同源模式。 |
+| `user_auth_redirect_hosts` | 留空使用微信工作台主机。需要多主机时填完整列表，英文逗号分隔，首项用于扫码回调。 |
+| `project_mcp_origin` | 留空跟随微信工作台，独立提供个人项目 MCP 时填其根地址。 |
+
+已有独立部署应先把原域名转入上述设置，再移除两端的域名环境变量。网页授权使用的 `OA_AUTH_ORIGIN` 独立保留，H5、OAuth 和 JS-SDK 路径不变。
+
+1. 准备 DNS、TLS 和两个主机的 Ingress。保留现有域，先验证新域和待切换的服务版本；如需新旧并行，独立部署新配置的后端和 OA Web，勿在旧流量上先行切换单个后端。
+2. 先核对微信平台回调白名单、扫码登录和 MCP 客户端。官网的登录态查询来源仍由 `USER_AUTH_PUBLIC_ORIGINS` 单独控制。
+3. OA Web 独立站就绪探针使用 `/`。控制台 `/` 转控制台服务，保留现有 `/api/v1/`、`/api/public/v1/site`、流式及上传路径，禁止 `/api/v1/internal/oa/` 公网访问。新 OA 主机 `/api/oa/v1/` 原样转 OA Server，`/` 转 OA Web。不要把控制台 `/oa-entry` 交给 OA Web。更新 Jenkins 中的 Ingress 和探针，避免下次部署覆盖。
+4. 所有反代保留浏览器原始 Host、Origin、方法和请求体；独立 OA 运营路由核验 Host，控制台来源须允许向固定 OA 域表单 POST（CSP `form-action`，控制台用 `strict-origin` 以保留 Origin）。交接路径关闭缓存及访问日志，禁止记录正文、Cookie 和参数。Nginx 示例见 [独立站路由片段](oa-console-nginx.md)。旧域只对明确的普通页面做临时跳转，不把未知参数、登录或微信回调票据带到新域。
+5. 新域通过内部预验后统一切换外部反代，核对官网返回的 `console_url` 与新控制台一致。首次访问新域需登录一次。验证工作台入口、深链、账号切换、退出、已有旧书签、H5 路径和无权响应。旧入口别名仅过渡使用；回滚时恢复上个版本的路由、匹配模式的服务配置及前端镜像和官网链接。
 
 ## 配置及反代
 
@@ -14,7 +33,7 @@
 | --- | --- |
 | 服务商 | `MC_TYPE=redis`；`OA_INBOUND_ACCESS_KEY=ak_…` 和 `OA_INBOUND_ACCESS_SECRET` 同时设置；独立生成至少 32 字符高熵密钥。留空时不挂服务间接口，工作台不显示 OA 入口。 |
 | OA Server | `PROVIDER_URL` 指向服务商内网 HTTPS 来源，`PROVIDER_ACCESS_KEY`/`PROVIDER_ACCESS_SECRET` 与服务商入站值对应；`OA_ENCRYPTION_KEY` 用独立 32 字节 hex 主密钥，不得和服务商共用；`OA_AUTH_ORIGIN` 为固定授权域 HTTPS 来源，不带结束斜线；其余见子仓 `.env.example`。 |
-| 工作台域 | 保留工作台现有 `/api/v1/`，拦截 `/api/v1/internal/oa/`（按内网主机另设入口）；原样转发 `/oa/` 到 OA Web、`/api/oa/v1/` 到 OA Server。OA Web 和控制台必须同浏览器来源，不能通过跨域 CORS 共享会话。 |
+| 同源兼容模式 | 保留工作台现有 `/api/v1/`，拦截 `/api/v1/internal/oa/`（按内网主机另设入口）；原样转发 `/oa/` 到 OA Web、`/api/oa/v1/` 到 OA Server。OA Web 和控制台必须同浏览器来源，不能通过跨域 CORS 共享会话。 |
 | 统一授权域 | `/h5/oauth/callback` 和 H5 `/assets/` 到 OA H5；`/oauth/authorize`、`/oauth/wechat/complete`、`/oauth/exchange` 与 `/jssdk/sign` 到 OA Server。勿开放运营管理接口。 |
 
 微信工作台容器内的 Nginx 仍负责 `/oa-entry` SPA fallback。若部署在上层反代，`proxy_pass` 不附 URI，保留签名路径。只把运营 Cookie 转发到运营入口，授权域上不使用该 Cookie。授权回跳、OAuth、JS-SDK 和服务间路由不记录请求查询串、签名头、Cookie、请求/响应正文或带参数的 Location；包括最外层访问日志、错误日志、APM 和调试代理。不要在授权域重写 `/h5/oauth/callback` 的路径或触发二次跳转；部署边缘与 H5 服务都设置 `Referrer-Policy: no-referrer` 和 `Cache-Control: no-store`。示例（放在授权域 HTTPS `server` 块；按本地 DNS 改后端名）：
