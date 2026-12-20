@@ -10,7 +10,7 @@
 | 管理端 | [GitHub](https://github.com/qiuxsgit/wx-component-pro-admin/blob/master/FEATURES.md) · [Gitee](https://gitee.com/qiuxsgit/wx-component-pro-admin/blob/master/FEATURES.md) | 管理页面、操作流程和权限提示 |
 | 公开站 | [GitHub](https://github.com/qiuxsgit/wx-component-pro-public/blob/master/FEATURES.md) · [Gitee](https://gitee.com/qiuxsgit/wx-component-pro-public/blob/master/FEATURES.md) | 客户页面、能力说明和接入资料 |
 | 微信工作台 | [代码地图](code-map/console.md) | 工作空间、成员、微信账号和公众号工作台入口 |
-| 公众号服务端 | [仓库职责](../wx-component-pro-oa-server/README.md) · [服务协作约定](oa-integration.md) | 首版开放接口：密钥、网页授权、身份兑换与 JS-SDK；运营接口经签名调用既有服务商处理器 |
+| 公众号服务端 | [仓库职责](../wx-component-pro-oa-server/README.md) · [服务协作约定](oa-integration.md) | 首版开放接口：密钥、网页授权、身份兑换与 JS-SDK；素材、草稿、发布、菜单、自动回复及生图任务 |
 | 公众号管理前端 | [仓库职责](../wx-component-pro-oa-web/README.md) | 公众号运营、密钥管理和接口文档，入口见[公众号代码地图](code-map/oa.md) |
 | 公众号微信内网页 | [仓库职责](../wx-component-pro-oa-h5/README.md) | 微信用户网页授权、公众号内置业务页面 |
 | 公共 Go 库 | [仓库职责](../wx-component-pro-common/README.md) | 访问密钥协商与签名、凭据加密、主键取号，服务商已接入 |
@@ -217,9 +217,9 @@
 
 ### 1.5 代公众号与服务号运营
 
-内容、菜单和回复在公众号工作台管理。未启用 OA 时沿用微信工作台。其余基础运营接口的拆项和优先级见[服务端功能清单](../wx-component-pro-server/FEATURES.md)。文章模板由下游业务服务负责。
+内容、菜单和回复在公众号工作台管理。运营接口和数据由公众号服务端承接。其余基础运营接口的拆项和优先级见[服务端功能清单](../wx-component-pro-server/FEATURES.md)。文章模板由下游业务服务负责。
 
-- [x] [公众号运营入口迁移](superpowers/plans/2026-12-20-oa-operations-migration.md)（2026-12-20）。新标签页进入公众号工作台，覆盖素材、草稿、发布、菜单、自动回复、写作助手和生图。服务商保留实际业务存储和回调。
+- [x] [公众号运营入口迁移](superpowers/plans/2026-12-20-oa-operations-migration.md)（2026-12-20）。新标签页进入公众号工作台，覆盖素材、草稿、发布、菜单、自动回复、写作助手和生图。服务商保留通用鉴权、令牌、模型、点数与微信回调通道。
 - [x] [工作台桌面改版](superpowers/specs/2026-12-18-console-design.md)和[项目档案](superpowers/specs/2026-12-18-project-profile-design.md)（2026-12-18）。项目侧栏、快捷操作、可调宽和横向滚动的目录树。六项档案支持工作台与个人 MCP 读写，整项目授权提供给写作助手，局部引用不附带档案。
 - [x] [工作空间项目资料库与写作助手](superpowers/specs/2026-12-17-project-library-design.md)（2026-12-18）。项目与成员分配、Markdown/TXT 和真实图片、个人 MCP、结构化反问、对话授权及管理端提示词配置。运营数据分析单独规划。
 - [x] 公众号和服务号自动回复（2026-12-17）。工作台按账号管理关键词、关注、菜单点击、扫码和消息类型规则，支持文字、图片、语音、视频和单条图文链接。可测试匹配并拖拽排序。[匹配和转发规则](integration.md#51-哪些消息会转发)

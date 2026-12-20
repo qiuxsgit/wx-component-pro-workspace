@@ -33,9 +33,11 @@
 
 ## 运营请求
 
-公众号工作台以当前账号为前缀，向同源 `/api/oa/v1/tenants/:tid/authorizers/:appid/operations` 追加原工作台的 `/tenants/:tid/…` 业务路径。写请求带 `X-Workspace-Request: 1`。服务端先验证 OA 会话，检查路径归属，再通过签名 POST `/api/v1/internal/oa/operations` 提交 `tenant_id, appid, binding, session, method, path, headers, body`。body 为原始请求字节的 Base64，文件保留 multipart 边界。服务商只接受对应账号的内容、菜单、自动回复和必要的只读依赖，重新核验归属版本、成员与角色权限，复用原操作审计。业务 JSON 沿用工作台信封，文件分段和 AI 流直接透传。
+页面地址和请求前缀保持兼容。公众号工作台向同源 `/api/oa/v1/tenants/:tid/authorizers/:appid/operations` 追加工作空间路径。写请求带 `X-Workspace-Request: 1`。OA 读取服务商校验后的成员、账号、权限集和绑定版本，在本地执行业务。素材、菜单、回复、草稿与发布使用 OA 库和微信客户端。图片任务、回执、租约与补偿也在 OA。
 
-业务数据、写入、任务、点数和微信回调保留在原服务商。无需复制历史数据。切回旧工作台时先回退总控制台入口，再回退 OA Web、OA Server 和服务商，避免页面请求尚未支持的栏目。
+服务商的 `/api/v1/internal/oa/operations` 只提供工作空间、已分配账号、转发设置、点数、项目只读数据和文本 Agent 调用。签名接口 `/storage` 提供短期 GFS 策略，`/audit` 记录成员操作，`/images/*` 负责模型调用和计费。运行时读取管理端模型和提示词配置。服务商不查询 OA 数据表。
+
+服务商经 `OA_SERVICE_URL` 将解密后的消息和发布结果交给 OA。微信消息匹配命中时服务商加密回包，未命中交下游。回放和不支持被动回复的事件直接下推。OA 处理失败沿用重推约定。ToAPIs 仍在服务商入口验签，回执由 OA 入库。服务端之间使用既有服务凭据签名，两个方向路径及 Redis nonce 前缀分别独立。见[迁移和切换](oa-deployment.md#运营数据切换)。
 
 ## 公众号工作台内切换账号
 

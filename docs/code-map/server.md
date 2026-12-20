@@ -58,7 +58,7 @@
 | | METHOD | 路径 | Handler | 说明 |
 |--|--------|------|---------|------|
 |📡| POST | /wx/isv/callback | `callback.NewGinHandler(Registry.Pipeline, SourceComponent, log)` | 服务商全局：ticket 推送、授权事件 |
-|📡| POST | /wx/isv/app/:appid/callback | `callback.NewGinHandler(Registry.Pipeline, SourceAuthorizer, log)` | 授权方消息与事件。**代码审核结果**（`weapp_audit_success`/`fail`/`delay`）和**公众号发布结果**（`PUBLISHJOBFINISH`）在此处理，之后也转发下游；其余业务消息进入 `internal/officialreply`，未命中时由 `internal/dispatch` 转发给下游|
+|📡| POST | /wx/isv/app/:appid/callback | `callback.NewGinHandler(Registry.Pipeline, SourceAuthorizer, log)` | 授权方消息与事件。**代码审核结果**（`weapp_audit_success`/`fail`/`delay`）和**公众号发布结果**（`PUBLISHJOBFINISH`）在此处理，之后也转发下游；可回复消息由 `internal/oaclient.Delivery` 请求 OA 匹配，未命中走 `internal/dispatch`|
 
 **首参是「取管线的函数」而非管线本身**：路由无条件注册，管线在**请求时**才解析——
 进程可能在未初始化状态下就已经监听端口了，那时管线还不存在。
@@ -301,10 +301,12 @@ token 字段时，直接序列化会静默泄露。同理 `authorizers/:appid` �
 |--|--------|------|------|------|
 | 🔒 | GET | /tenants/:tid/authorizers/:appid/oa-entry | `internal/userapi/oa_integration.go` | 供工作台中转。检查成员、归属和 OA 是否启用，按当前系统设置返回 `oa_origin`。 |
 | 🔒 | POST | /tenants/:tid/authorizers/:appid/oa-entry | `internal/userapi/oa_handoff.go` | 独立站模式下，登录控制台同源 POST 签发一次性短码；原 GET 返回 `oa_origin`。 |
-| HMAC | POST | /internal/oa/operations | `internal/userapi/{oa_operations,oa_integration,scope}.go` | `oaOperationRoute` 限制内容、菜单、回复及工作空间、账号、点数、项目只读依赖。核对签名、绑定版本、会话、成员和原业务权限。沿用业务审计、文件与 AI 流。 |
+| HMAC | POST | /internal/oa/operations | `internal/userapi/{oa_operations,oa_integration,scope}.go` | `oaOperationRoute` 仅挂载工作空间、账号、点数、项目只读依赖。`registerTextAI` 在内部路由表单独提供文本 Agent 流及追问取消。 |
+| HMAC | POST | /internal/oa/{storage,audit} | `internal/userapi/oa_shared.go` | 签发 GFS 短期上传/读取凭证、按会话和绑定版本记录成员操作。 |
+| HMAC | POST | /internal/oa/images/{model,quote,begin,entry,finish,generate,submit,query,download} | `internal/userapi/oa_images.go` | 模型选择、图片计费、执行、查询及下载。模型密钥留在服务商。 |
 | HMAC | POST | /internal/oa/origins | `internal/userapi/oa_integration.go` | 请求体 `{}`，返回系统设置中的 `console_origin` 和 `oa_console_origin`。 |
 | HMAC | POST | /internal/oa/handoff | `internal/userapi/oa_handoff.go` | 服务商一次性消费短码，核验浏览器绑定、原会话、账号归属和成员，返回 OA 专用引用；`oaSession` 每次回查原会话。 |
-| HMAC | POST | /internal/oa/{session,account,authorizer-token,oauth-exchange} | `internal/userapi/oa_integration.go` | 完整前缀 `/api/v1`，只供平台内部，独立 Redis nonce 命名空间；核验会话、归属版本、权限集 4，复用现有令牌及代公众号身份适配器。 |
+| HMAC | POST | /internal/oa/{session,account,authorizer-token,oauth-exchange} | `internal/userapi/oa_integration.go` | 完整前缀 `/api/v1`，只供平台内部，独立 Redis nonce 命名空间；核验会话、权限和归属版本。网页能力另验权限集 4。operations 用于核对运营归属、获取或刷新授权方令牌。 |
 | 🔒 | POST | /integration/authorizer-access-token | `internal/userapi/access_keys.go` | `exchangeAccessKey` 使用[公共库](common.md)的 `accesskey.Parse` 和 `Signature.Verify` 校验 HMAC-SHA256 签名（方法、路径、AccessKey、时间戳、随机数、原始 JSON 正文），`Cache.SetNX` 按密钥和随机数防重放，返回 `data.access_token`。由 `cmd/server/tenant_auth.go` 注入 `KeyBox`、缓存、授权方令牌提供器与令牌审计。 |
 | 🌐 | GET | /auth/captcha | `internal/userapi/auth.go` | 图形验证码挑战，按 IP 限频 |
 | 🌐 | POST | /auth/sms-code | `internal/userapi/auth.go` | 消费挑战，发送注册或登录验证码，或统一受理重置验证码。登录、重置验证码绑定当时的账号和会话版本。三种场景互不通用 |
@@ -385,54 +387,9 @@ token 字段时，直接序列化会静默泄露。同理 `authorizers/:appid` �
 | POST | /token/refresh | `token.refresh` |
 | DELETE | /ownership | `authorizer.unbind`，解除系统内归属并清理成员分配、下推配置 |
 
-### 公众号自动回复（`/api/v1/tenants/:tid/authorizers/:appid`）
+### 公众号运营业务
 
-`internal/userapi/official_reply.go` 的 `registerOfficialReply` 注册以下接口。`cmd/server/tenant_auth.go` 通过 `Registry.OfficialReply()` 注入配置仓库。PUT 和 POST 要求 `X-Workspace-Request: 1`，审计不保存请求正文。
-
-| METHOD | 路径 | 权限与行为 |
-| --- | --- | --- |
-| GET | /auto-reply | 账号可见的成员读取总开关、规则和版本 |
-| PUT | /auto-reply | `oa.reply.manage`。按版本保存完整有序列表，冲突返回业务码 409 |
-| POST | /auto-reply/match | 账号可见的成员按版本测试已保存规则，返回从 0 开始的 index，未命中为 -1 |
-
-### 公众号自定义菜单（`/api/v1/tenants/:tid/authorizers/:appid/menu`）
-
-`internal/userapi/official_menu.go` 的 `registerOfficialMenu` 检查账号类型、归属及成员分配。`cmd/server/tenant_auth.go` 装配 `Deps.OfficialMenu`。POST 要求 `X-Workspace-Request: 1`，审计不记录请求正文。新空间管理员默认有编辑和发布权限，存量空间由所有者配置。
-
-| METHOD | 路径 | 权限与行为 |
-| --- | --- | --- |
-| GET | /drafts、/live | 账号可见的成员查空间草稿与待核对状态、微信线上菜单与摘要 |
-| GET / POST | GET /tags、POST /match | `oa.menu.manage` 或 `oa.menu.publish`。读取标签和测试粉丝线上匹配 |
-| POST | /save、/import、/discard | `oa.menu.manage`。保存、从线上导入、删除草稿，校验草稿版本 |
-| POST | /publish、/remove、/resolve | `oa.menu.publish`。按最新线上摘要确认发布、下线或核对结果 |
-
-### 公众号内容管理（`/api/v1/tenants/:tid/authorizers/:appid/content`）
-
-`internal/userapi/official_content.go` 的 `registerOfficialContent` 沿用授权方归属与成员分配检查。写接口要求同源工作台请求头 `X-Workspace-Request: 1`，并审计。微信素材、推送和发布操作需要对应的微信权限集。平台草稿、平台资产和 AI 成稿在空间内使用。存量空间可由所有者给角色授予新增权限。
-
-| METHOD | 路径 | 权限与说明 |
-|---|---|---|
-| GET | /capabilities | 已通过账号范围检查的成员，读取素材、草稿、发布和 AI 编辑能力。AI 未配置时返回 `ai.available=false` |
-| DELETE | /ai/questions/:task | `internal/userapi/official_ai.go` 取消当前用户在该空间及账号下的待回答任务。 |
-| 📡 POST | /ai | `internal/userapi/official_ai.go`，`oa.content.manage`、账号范围和同源请求头。旧微信稿调用还检查草稿权限，平台调用携带 `platform: true`。成功后根据 `Accept` 返回 SSE 或兼容 NDJSON。SSE 客户端通过 `X-AI-Reasoning: 1` 接收思考事件，通过 `X-AI-Credits: 1` 订阅 `credit_estimate`、`credit_result`。`X-AI-Run-ID` 标识一次运行。`chat` 携带 `assistant` 时支持 `material` 查阅进度、`questions` 反问组和 `action.images` 选图。常规对话返回 `reply`、`clarify`、`action`、`image_edit` 或 `settings`。仅携带当前文章设置的请求可收到 `settings`。文本技能另起一次运行。`compose` 依次调用写文案和排版，独立事件提供标题、摘要和配图建议。旧 `draft` 不可用。 |
-| GET | /materials、/materials/detail、/materials/file | 读取永久素材及历史图文分组。文件同源读取，支持 Range |
-| POST | /materials、/article-images | `oa.content.manage`，分别上传永久素材与正文图片 |
-| DELETE | /materials | `oa.content.manage`，图片、视频、语音支持删除 |
-| GET | /drafts、/drafts/detail | 分组读取，其中详情返回组版本及各篇版本 |
-| POST / PATCH / DELETE | /drafts | `oa.content.manage`，新建或另存整组、按篇更新、删除整组 |
-| GET | /platform-drafts、/platform-drafts/:id | 按空间和公众号读取平台草稿、当前版本、最后推送版本、微信状态及发布锁。 |
-| POST / PATCH | /platform-drafts、/platform-drafts/:id | `oa.content.manage`，创建或按版本保存整组平台草稿。标题、正文和封面可暂空。 |
-| POST | /platform-drafts/import-wechat、/platform-drafts/:id/copy | `oa.content.manage`，按篇导入支持的普通微信图文，或按篇复制平台稿。 |
-| POST | /platform-drafts/:id/push、/platform-drafts/:id/push/resolve | `oa.content.manage`，映射图片到微信，按版本推送。异常时核对、解除或确认另推新稿。 |
-| POST | /platform-drafts/:id/publish | `oa.publish`，核对平台版本及关联微信草稿后直接提交。 |
-| POST / GET | /draft-assets、/draft-assets/:id | 上传需要 `oa.content.manage`，JPEG/PNG 存入 GFS，账号成员通过同源稳定 ID 读取。 |
-| POST | /image-jobs/quote、/image-jobs | `oa.content.manage`，报价和幂等开启生图任务。 |
-| GET | /image-jobs、/image-jobs/:id | 读取本空间公众号对应草稿和篇目的任务、图片及结算状态。 |
-| POST | /publish-jobs | `oa.publish`，按非托管微信草稿版本提交发布 |
-| GET | /publish-jobs、/publish-jobs/:job_id | 查看本空间任务和提交快照 |
-| POST | /publish-jobs/:job_id/refresh | 已通过账号范围检查的成员，主动查询微信任务 |
-| POST | /publish-jobs/:job_id/resolve、/publish-block/resolve | `oa.publish`，人工核对后解除待核对任务的草稿限制。平台任务也可携带 `article_id` 核对已公开的微信图文 |
-| GET | /published、/published/detail | 按微信 `article_id` 分组读取已公开发布的文章 |
+内容、菜单、回复、发布和生图业务由 [OA Server](oa.md#运营业务路由) 执行，服务商不再挂载旧运营路由。`internal/userapi/*_legacy_test.go` 只为迁移前的契约测试保留。`cmd/server/tenant_auth.go` 装配共用的身份、项目、模型和点数服务。
 
 ## 运维接口（前缀 `/ops`，共享密钥头鉴权）
 
@@ -441,7 +398,7 @@ token 字段时，直接序列化会静默泄露。同理 `authorizers/:appid` �
 | | METHOD | 路径 | 说明 |
 |--|--------|------|------|
 | | POST | /ops/token-audit/prune | 删除 `days` 天前的令牌审计流水。`days` **必传、无默认值**，范围 1–3650。回 `{deleted, truncated, before}` |
-| | POST | /ops/official-image-jobs/reconcile | `internal/opsapi/official_images.go`，需 `X-Ops-Token`，提交 `{"limit":10}`（1–100）。消费已落库的 ToAPIs 回执、补查上游任务或恢复结算，不重新提交生图。 |
+| | POST | /ops/official-image-jobs/reconcile | `internal/opsapi/official_images.go`，需 `X-Ops-Token`，提交 `{"limit":10}`（1–100）。由 `oaclient.Client.Reconcile` 调用 OA 的补偿接口。 |
 | 📡 | POST | /callback/toapis | `internal/toapiswebhook/handler.go`、`cmd/server/toapis.go`，使用 ToAPIs HMAC 签名验证原始请求体，保存已验证回执并按任务处理图片结果。 |
 
 标准信封 `code:200`（不是 `/inner` 的 `code:0`——它是运维口，不是给下游业务服务的契约）。
@@ -493,23 +450,18 @@ token 字段时，直接序列化会静默泄露。同理 `authorizers/:appid` �
 | 租户邀请 | `internal/tenant/invitations.go` | 查待办邀请、发出或撤回邀请、按手机号加入租户。个人邀请列表和接受操作仅适用于启用的租户 | `ListInvitations`/`ListPendingInvitations`、`Invite`/`RevokeInvitation`/`RespondInvitation` |
 | 工作空间访问密钥 | `internal/tenant/access_keys.go` | `AccessKey`、`AccessKeyConfig`，读写密钥与账号范围，取令牌前后检查有效性 | `ListAccessKeys`、`SaveAccessKey`、`RevokeAccessKey`、`CheckAccessKey` |
 | 授权方分配 | `internal/tenant/assignments.go` | 查询 user 的授权方分配并整组替换 | `ListMemberAuthorizers`/`ReplaceMemberAuthorizers`/`HasMemberAuthorizer` |
-| 公众号自动回复 | `internal/officialreply/{model,service,repository}.go` | 规则校验、首条匹配、被动回复 XML 和配置读写 | `Config.Validate`、`Config.Match`、`Handler.HandleWithReply`、`Repository.Get/Save/Live`。回调消息的 `Content` 和 `EventKey` 在 `internal/callback/message.go` 解析。 |
-| 公众号自定义菜单 | `internal/officialmenu/{model,repository,service,publish}.go` | 共享草稿、微信读取、发布、下线、匹配与结果核对 | `Drafts` / `Save` / `Discard` / `Import`、`Live` / `Tags` / `Match`、`Publish` / `Remove` / `Resolve`。`State` 包含当前空间草稿和待核对状态，`Live.Revision` 绑定线上快照。 |
-| 公众号内容与发布 | `internal/officialcontent/` | 素材、平台稿与微信稿、推送指纹、发布锁、快照及回调更新 | `GetPlatformDraft`、`UpdatePlatformDraft`、`PushPlatformDraft`、`ResolvePlatformPush`、`SubmitPlatformPublish`、`ConfirmPlatformPublish`、`RefreshPublishJob`、`Handle`。微信客户端见 `pkg/wxopen/official_account.go`，由 `bootstrap.Registry.OfficialContent` 装配。 |
-| 图文正文卡片 | `internal/officialcontent/{article_cards,platform_html,platform_draft,draft_push,draft}.go` | 小程序卡片、小卡片、图文跳转和公众号名片。`compactCard` 校验小卡片的头像、名称和简介，`styleCompactCard` 在微信跳转链接上生成固定样式。平台稿封面引用沿用正文素材归属校验与上传。微信直接保存异常返回 `Draft.card_warning` 和草稿 ID，平台推送沿用冲突与待核对状态。 | `validateCards`、`cardAttribute`、`renderWechatCards`、`cardWarning` |
-| 平台草稿图片与生成 | `internal/officialcontent/{draft_asset,draft_push,draft_push_repository,image_job}.go`、`internal/gfs/object.go`、`internal/oaedit/image_client.go` | GFS 保存上传和生成图片。推送正文图片时按微信限制转换并缓存 URL。封面上传回执随平台草稿按篇保留。生图任务记录请求、资产和扣点结果。 | `Service.UploadDraftAsset`、`ReadDraftAsset`、`ImageJobs.Quote` / `Start` / `Get` / `List` |
-| ToAPIs 异步生图 | `internal/oaedit/{toapis_image,toapis_signing}.go`、`internal/officialcontent/{image_async,image_async_store,image_result,image_webhook,image_reconcile}.go`、`internal/toapiswebhook/handler.go`、`cmd/server/toapis.go` | `POST /callback/toapis` 按原始正文验签、持久化并去重，返回真实 HTTP 状态码；ops 恢复交付与结算。配置签名密钥后，新请求通过 `platformsetting.Repository.ToAPIsCallback` 优先读取完整的 `toapis_callback_url`，留空时沿用 HTTPS 平台地址加 `/callback/toapis`。 | `ImageJobs.Reconcile` / `ApplyToAPIsResult` / `ReceiveToAPIsWebhook` |
+| 公众号服务调用 | `internal/oaclient/client.go`、`internal/bootstrap/assemble.go` | `Client.Handle` 交付发布结果，`Delivery.HandleWithReply` 为有效公众号请求规则匹配。消息加密回包和下游分发仍由服务商执行 | `OA_SERVICE_URL`、`Client.Reconcile`、`cmd/server/toapis.go` |
 | 公众号 AI 编辑 | `internal/oaedit/{model,client,agent,prompts,agent_repository,compose}.go`、`internal/userapi/official_ai.go` | 写文案、排版、续写、审稿各按角色取一个运行快照，包含 Agent、正文、连接和计费配置。`ModelDelta` 单独传递提供商正文和 `reasoning_content`，支持思考的 SSE 客户端在正文开始前接收思考事件。写文案和续写按正文增量推送，旧客户端使用 NDJSON。AI 成稿组合写文案、排版并提供独立建议字段。审计记录 Agent、提供商和模型。 | `RoleForOperation`、`AgentRepository.Resolve` / `Available`、`Agent.Run` / `RunText`。旧 `draft` 在开流前返回不可用。 |
 | 工作空间项目资料 | `internal/project/{project,files,icon,profile}.go`、`internal/userapi/projects.go` | 租户角色与成员分配取交集，GFS 存原图，目录版本随子项更新。 | `Store.List` / `Save` / `ReadProfile` / `UpdateProfile` / `ReadIcon` / `Assign` / `Nodes` / `Read` / `SaveNode` / `DeleteNode` |
 | 个人 MCP | `internal/project/tokens.go`、`internal/projectmcp/server.go`、`internal/oplog/repository.go` | 令牌限定成员和项目，操作记在用户本人名下。资料写入和成功审计同事务。`read_project_profile` 和 `update_project_profile` 与工作台共享项目版本。 | `Store.Authenticate` / `Token.Allows` / `projectmcp.New` / `AppendTx` |
 | 结构化反问与查阅 | `internal/oaedit/assistant.go`、`internal/userapi/{assistant,assistant_files}.go` | 整项目引用由 `references` 注入非空 `Material.Profile`，反问恢复重读，局部引用不带档案。SSE 多轮查阅、真实图片与授权校验，按 `wxcp:assistant:<tid>:<uid>:<appid>:<task>` 缓存问答任务 30 分钟，恢复沿用提示词快照。 | `Agent.assistantChat` / `prepareAssistant` / `Browse` / `Recheck` / `CheckImages` |
 | 公众号写作助手 | `internal/oaedit/{chat,model,agent,prompts}.go`、`internal/userapi/official_ai.go` | `chat` 角色读取当前指令、正文、选区、光标和近期问答。仅对话支持 `kind: image` 块。`ChatDeleteText.valid` 仅在 `can_delete_text` 开启时允许 `delete_text`，按块 ID 核对唯一原文或完整选区。`ChatImageEdit.valid` 按块 ID 校验配图互换、前移或后移到指定块旁的操作，原位替换须有 `can_replace_image`。`ChatSettings` 提供当前摘要、原文链接、留言权限和封面状态。`chatSettings` 校验单次多项变更，原文链接限用户消息里的完整网址，封面提示词仅供允许生图的平台稿使用。对话未启用时仍可手选技能。 | `validateChat`、`Agent.chat`、`ChatTurn`、`ChatSettings`、`providedSourceURL` |
-| 公众号智能排版 | `internal/oaedit/{prompts,model,agent,compose}.go`、`internal/officialcontent/{platform_html,draft_push}.go` | 独立排版和成稿共享排版要求。`layout.changes` 按块携带 `TextStyle` 和原文定位的 `Highlight`。平台稿支持引言、引用、提示框及 `accent` 主色。草稿保留预设标记和内联样式，推送时转为微信正文装饰。 | `Agent.format`、`validChange`、`platformStyle`、`renderWechatPresets` |
+| 公众号智能排版 | `internal/oaedit/{prompts,model,agent,compose}.go`、[OA 端图文渲染](oa.md) | 独立排版和成稿共享排版要求。`layout.changes` 按块携带 `TextStyle` 和原文定位的 `Highlight`。平台稿支持引言、引用、提示框及 `accent` 主色。草稿保留预设标记和内联样式，推送时转为微信正文装饰。 | `Agent.format`、`validChange`、`platformStyle`、`renderWechatPresets` |
 | 对话成稿与可选识图 | `internal/oaedit/{model,guided,agent,client,compose}.go` | `Request.Guided` 仅限 compose。ask 可返回独立 question 事件并跳过排版，write 直接成稿。成稿事件带可选 image_positions。`image_previews` 支持带 guided 的成稿、写文案、改稿、续写及允许删除正文的对话。项目识图由工具在确认范围内生成缩略图。validateGuided 核验最多 4 张 JPEG 缩略图，userMessage 将缩略图交给对应的写作或对话模型。 | `validateGuided`、`guidedPrompt`、`userMessage`、`Agent.compose` |
 | 管理端 AI 提供商 | `internal/adminapi/ai_agents.go`、`internal/oaedit/{provider_repository,model_endpoint}.go` | 连接集中配置，密钥加密。按同一出站规则调用目录和模型，目录请求禁止重定向。 | `ModelRepository.Providers` / `SaveProvider` / `DeleteProvider` / `ProviderModels` |
 | 管理端 AI 模型定价 | `internal/adminapi/official_ai_prices.go`、`internal/oaedit/{agent_billing,online_pricing,price_repository,image_model}.go` | 按供应商和型号维护倍率和价格版本。支持北京时间的时段和日期覆盖、服务档、用量区间、图片按张或 Token 计费。 | `ModelRepository.ListModelBilling` / `SaveModelBilling` / `ListPrices` / `SavePrice` / `ImageModel` |
 | 工作空间 AI 扣点 | `internal/aicredit/{service,cost,repository,model,text_hold,image,settings}.go`、`internal/adminapi/official_ai_credits.go` | 工作空间共享钱包。文本运行按累计用量冻结，点数不足时停止上游并结算可支付点数。每轮优先用供应商报告，缺失时按输出估算。整次运行结算一次。无法匹配定价的用量可进入待核对。生图按原任务报价和交付状态结算。 | `Service.Prepare` / `QuoteImage` / `BeginImage`、`Run.Stream` / `Finish`、`Repository.SaveConfig` / `Adjust` / `Reconcile` |
-| 模型访问记录 | `internal/oaedit/{model_access,model_access_repository,client,image_client,toapis_image}.go`、`internal/adminapi/model_access.go` | `internal/aicredit/service.go` 注入文本轮次，`cmd/server/main.go` 为 `ImageJobs.Access` 注入写入方法。`internal/officialcontent/{image_job,image_async,image_reconcile}.go` 关联同步生图、异步提交和查询。 | `WithModelAccess`、`ModelRepository.SaveModelAccess` / `ListModelAccess` / `ModelAccessDetail` |
+| 模型访问记录 | `internal/oaedit/{model_access,model_access_repository,client,image_client,toapis_image}.go`、`internal/adminapi/model_access.go` | `internal/aicredit/service.go` 注入文本轮次，`internal/userapi/oa_images.go` 关联 OA 传入的图片任务 ID。 | `WithModelAccess`、`ModelRepository.SaveModelAccess` / `ListModelAccess` / `ModelAccessDetail` |
 | AI 消耗与分析 | `internal/aicredit/{usage_repository,usage_report}.go`、`internal/adminapi/official_ai_usage.go` | 按次采集文本与生图用量，独立于计费开关。保留 Agent 与提供商归属、分类 Token、价格和原始模型成本。支持成本分析与点数流水关联。 | `Repository.ListUsage` / `UsageDetail` / `AnalyzeUsage` / `UsageOptions`；`Service.StartImageUsage` |
 | 工作台点数查询 | `internal/userapi/workspace_credits.go`、`internal/aicredit/ledger.go` | 本空间成员读取余额和已入账或免扣点的记录，流水仅返回事项所需字段。 | `Repository.Balance` / `ListLedger` |
 | 管理端 Agent 与八类配置 | `internal/adminapi/ai_agents.go`、`internal/oaedit/{agent_repository,agent_assets}.go` | 启停与共享资源写入持同一锁，角色只有一个启用指针。保存配置后，后续任务读取当前正文。 | `AgentRepository.List` / `Save` / `SetActive` / `Delete` / `ListAssets` / `SaveAsset` / `DeleteAsset` |
@@ -619,7 +571,7 @@ AppId 校验用**解密后**返回的 appid，而非外层未签名信封里的 
 | `event:weapp_audit_success` | `mpdev.NewAuditSuccessHandler`（`RegisterEventAndForward`） | 直接将本地在审版本写为 `audit_ok`，开启自动发布时同时写入 `running` 并异步发布，发布前不再查微信审核状态。无在审记录时查单补录，默认不发布。原事件继续下推 |
 | `event:weapp_audit_fail` | `mpdev.NewAuditFailHandler`（`RegisterEventAndForward`） | 驳回 → `audit_fail` + 落原因与截图 media_id，再下推 |
 | `event:weapp_audit_delay` | `mpdev.NewAuditDelayHandler`（`RegisterEventAndForward`） | 延后不是终态，只追加备注，**不改 stage**，再下推 |
-| **兜底槽位**（`SetAuthorizerFallback`） | `officialreply.Handler` → `dispatch.Forwarder` | `internal/bootstrap/assemble.go` 装配。公众号实时消息和微信重推先匹配，命中直接回复。未命中、回放、审核和发布事件走原转发器 |
+| **兜底槽位**（`SetAuthorizerFallback`） | `oaclient.Delivery` → `dispatch.Forwarder` | `internal/bootstrap/assemble.go` 装配。公众号实时消息和微信重推先匹配，命中直接回复。未命中、回放、审核和发布事件走原转发器 |
 
 **`RegisterEventAndForward` 的组合语义**（`pipeline.go` 的 `handleAndForward`）：本地处理与下推两步都执行，本地失败也照样下推。任一步普通错误 → `2 failed` + 微信重推；本地成功但下推被跳过 → `3 skipped`，理由前缀「本地已处理；」；下游被动回复丢弃。回放同样两步都跑，租户回放只下推。
 
@@ -696,14 +648,7 @@ AppId 校验用**解密后**返回的 appid，而非外层未签名信封里的 
 | `oa_ai_usage` | `internal/aicredit/{usage_repository,usage_report}.go` | 逐轮模型调用、分类用量及成本。时间以 UNIX 毫秒记录，人民币成本保留 14 位小数，可关联整次点数流水。 |
 | `oa_prompt` · `oa_prompt_version` | `internal/oaedit/agent_assets.go` | `oa_prompt.content` 保存人设、工作内容、规则、技能和共享片段的当前正文。`ReadFragments` 由 stage 装载，`PromptSnapshot.assemble` 组装。`oa_prompt_version` 保留升级前的历史。 |
 | `mp_version` | `internal/mpversion/repository.go` | 小程序版本流水。一行 = 一次 commit 产生的版本尝试，`stage` 随流程推进。**体验版必须本地记账**：微信有 `POST /wxa/commit` 却**没有**把体验版信息查回来的接口。**刻意不加 `(appid,user_version)` 唯一键**——微信允许用同一版本号反复 commit 覆盖体验版。索引用 `created_at` 而非设计稿写的 `id`（Redis INCR 不保证单调）。`committed` + `audit_id≠0` 表示**审核被撤回后退回体验版**。`FinishAudit` 使旧待发布版变为 `audit_expired`。本次提审的选择和结果由 `auto_release`、`auto_release_status`、`auto_release_error` 保存 |
-| `official_reply` | `internal/officialreply/repository.go` | 公众号按 AppID 唯一保存空间、版本、总开关和有序规则 JSON。保存时锁账号，`internal/authorizer/ownership.go` 在解绑或迁移时清理。DDL 在 `sqls/develop/develop.sql`。 |
-| `official_menu_workspace`、`official_menu_pending` | `internal/officialmenu/repository.go` | 前者按工作空间与 AppID 保存各套菜单草稿。后者按 AppID 唯一占用尚未确认的线上操作。DDL 在 `sqls/develop/develop.sql`。 |
-| `official_publish_job` | `internal/officialcontent/repository.go` | 按空间和账号读取发布快照。微信任务 ID 在账号内唯一，草稿在账号内只能有一个活动槽位，按递增版本更新。DDL 在 `sqls/develop/develop.sql`。 |
-| `official_platform_draft` | `internal/officialcontent/platform_draft.go` | 工作空间和公众号内的图文组、整组版本和推送版本。发布状态及原稿锁随发布任务更新。 |
-| `official_draft_asset` · `official_draft_media` | `internal/officialcontent/{draft_asset,draft_push_repository}.go` | 资产保存 GFS 来源和文件 ID。正文 URL 按公众号、GFS 来源和文件唯一；封面写入 `official_platform_draft.cover_uploads` 的单篇回执，首次推送时可沿用历史封面记录。 |
-| `official_draft_push` · `official_draft_push_link` | `internal/officialcontent/draft_push_repository.go` | 推送尝试保留发送快照、核对基准和状态。微信媒体 ID 的历史关联阻止从旧入口发布过期稿。 |
-| `official_image_job` | `internal/officialcontent/image_job.go` | 按空间、公众号、草稿和篇目取回图片任务。请求键幂等，保留资产与钱包关联。 |
-| `official_image_job_request`、`official_image_job_input`、`official_image_job_attempt`、`official_image_job_toapis`、`official_image_job_webhook_event` | `internal/officialcontent/{image_async_store,image_result,image_webhook}.go` | 独立保存请求和输入引用、执行租约、上游任务与结算回执、验签后的事件收件记录。 |
+| 公众号运营历史表 | [OA 数据表](oa.md#运营数据表) | 15 张 `official_*` 表由 OA 负责。原库只保留切换前历史快照，服务商计费按 `oa_credit_entry.stages` 的 `async_image` 标记处理到期冻结。 |
 | `mp_registration_attempt` | `internal/mpregistration/repository.go` | 按发起账号和空间读取尝试，唯一票据摘要防重复提交，可空的唯一来源槽位阻止并行创建 |
 | `token_audit` | `internal/tokenaudit/repository.go` | 令牌申请审计流水。**append-only、无唯一键、不参与幂等**，因此「先查后写」那条禁令在这里没有适用场景。**绝不落 token 值本身**——与 `callback_event.payload` 的差异要分清：那张表有意存明文是为了支撑**重放**，审计没有重放需求，存了就是纯增加泄露面。`target_appid` 一列通吃两类令牌（服务商令牌填服务商自身 appid），靠 `token_kind` 区分归属，于是「按账号查」不必 union。**刻意不给 `caller` 建索引**：写多读少的表，每条二级索引都摊在每次 INSERT 上，而 caller 基数极低、选择性差。`Prune` 是唯一的删除入口，分批 `DELETE ... LIMIT` 避免大事务锁表（**全仓第二处允许用 `RowsAffected` 的地方**：DELETE 的已变更行数就是已删行数，不存在「已匹配 vs 已变更」的歧义） |
 | `admin_user` | `internal/adminuser/repository.go` | 平台管理员账号。`role` 默认 `admin`，`owner_marker` 的唯一索引约束唯一所有者。密码用 bcrypt，状态或密码变更递增 `session_version` |
@@ -799,4 +744,4 @@ DDL 三个目录：`sqls/develop/develop.sql`（未归档增量，新 DDL 只追
 
 - `internal/authorizer/tenants.go` → `OABinding`：核对账号大小写、类型、当前有效归属及撤权时间，向 OA 提供绑定版本。
 - `internal/bootstrap/providers.go` → `OAExchangeWebCode` 复用服务商令牌；`pkg/wxopen/officialoauth.go` 调微信代公众号换码与用户信息，只回身份标识。身份不完整或 OpenID 不一致时，`ErrOfficialOAuthIdentity` 由 `oaOAuthExchange` 映射为 `internal/httpx/subcode.go` 的 `SubOAInvalidIdentity`（50201）。
-- `internal/config/tenant_auth.go` / `cmd/server/tenant_auth.go`：`OA_INBOUND_ACCESS_KEY` 与 `OA_INBOUND_ACCESS_SECRET` 成对配置，工作台地址由 `internal/platformsetting/console.go` 按请求读取，服务间签名要求 Redis。原 `/inner` 和工作空间密钥接口不变。
+- `internal/config/tenant_auth.go` / `cmd/server/tenant_auth.go`：`OA_INBOUND_ACCESS_KEY` 与 `OA_INBOUND_ACCESS_SECRET` 成对配置，出站优先使用 `OA_SERVICE_URL`，未配置时使用 K3s 注入的同命名空间 OA Service 地址，工作台地址由 `internal/platformsetting/console.go` 按请求读取，服务间签名要求 Redis。原 `/inner` 和工作空间密钥接口不变。

@@ -48,7 +48,7 @@ location ^~ /jssdk/ { return 404; }
 location / { proxy_pass https://cluster_entry; }
 ```
 
-OA Server 到服务商的内部 `POST /api/v1/internal/oa/operations` 需容纳 Base64 编码后的上传，内部反代建议允许 20 MiB，并保留流式响应。不要在公网开放该内部接口。
+素材文件直接交 OA Server 处理。OA Server 到服务商的内部文本模型调用需保留流式响应。不要在公网开放 `/api/v1/internal/oa/` 或 `/internal/oa/`。
 
 ## 旧域过渡
 

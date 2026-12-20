@@ -15,7 +15,7 @@
 | OA Server 装配 | `cmd/server/main.go`、`internal/httpapi/router.go` | `GET /health`；配置服务商才启用运营路由，同时配置 OA 主密钥和授权来源才启用密钥管理、OAuth 及 JS-SDK。 |
 | 独立站交接 | `internal/httpapi/handoff.go`、`internal/provider/client.go` | `provider.Client.ConsoleOrigins` 通过内部签名接口实时读取工作台地址，`NewOrigins` 校验来源，`RegisterConsole` 装配 `GET /api/oa/v1/handoff/start`、`POST /api/oa/v1/handoff/complete`；`Redeem` 签名兑换后写入专属主机 Cookie。`GET /api/oa/v1/handoff/console` 按当前配置返回微信工作台。 |
 | 运营入口与会话 | `internal/httpapi/operator.go`、`internal/provider/client.go` | `GET /api/oa/v1/tenants/:tid/authorizers/:appid/context` 续期 OA 会话引用（同源模式复用工作台 Cookie），通过签名服务接口实时检查会话和账号范围。 |
-| 运营接口 | `internal/httpapi/operations.go`、`internal/provider/client.go` | `RegisterOperations` 在账号下挂载 `/operations/tenants/:tid/…`。绑定会话与账号，`Client.Operate` 签名调用服务商。转发文件 Range、AI 事件流和工作台响应信封。 |
+| 运营接口 | `internal/httpapi/operations.go`、`internal/provider/client.go` | `RegisterOperations` 在账号下挂载 `/operations/tenants/:tid/…`。`internal/userapi/api.go` 的 New 挂载本地业务，`internal/provider/access.go` 核验归属、权限和令牌。仅工作空间读取和文本 AI 经 `Client.Operate` 调用服务商。 |
 | 接入密钥 | `internal/httpapi/keys.go`、`internal/openkey/` | 运营账号路径下 `GET/POST /access-keys`、`POST /access-keys/:id/revoke`；P-256/HKDF，一次性明文由前端派生，按账号和归属版本绑定，签名的 nonce 由 Redis 去重。 |
 | 网页授权、身份交换 | `internal/httpapi/oauth.go`、`internal/weboauth/` | `POST/GET /oauth/authorize`、`POST /oauth/wechat/complete`、`POST /oauth/exchange`；Redis 绑定并原子消费 ticket/state/业务码，校验 PKCE；服务商负责代换微信码。`internal/provider/client.go` 将换码子码 50201 转为 `ErrInvalidIdentity`，`weboauth.errorRedirect` 回跳 `server_error`。 |
 | JS-SDK | `internal/httpapi/jssdk.go`、`internal/jssdk/` | `POST /jssdk/sign`；按 AppID 和归属版本缓存票据，Redis 并发合并刷新，保留 URL 原文计算签名。 |
@@ -28,13 +28,114 @@
 
 `src/pages/Operations.tsx` 根据当前账号和权限加载内容管理 `/content`、图文编辑器 `/editor`、自定义菜单 `/menu`、自动回复 `/auto-reply`。`src/routes.ts` 处理栏目和登录恢复。`src/lib/api.ts` 的 `operationURL` 生成同源运营地址。`src/lib/{projects,workspaceCredits}.ts` 读取项目和点数。
 
-下表路径分别相对 [wx-component-pro-server](server.md) 和 `wx-component-pro-oa-web`。未启用 OA 的环境保留[原工作台页面](console.md)。
+下表路径分别相对 `wx-component-pro-oa-server` 和 `wx-component-pro-oa-web`。
 
-| 功能 | 服务商业务处理 | 公众号工作台 |
+| 功能 | 公众号服务端 | 公众号工作台 |
 | --- | --- | --- |
 | 素材、草稿、图文与发布 | `internal/userapi/official_content.go`、`internal/officialcontent/` | `src/pages/officialContent/` |
-| 图文写作助手 | `internal/userapi/official_ai.go`、`internal/userapi/official_images.go`、`internal/oaedit/` | `src/pages/officialContent/AiWriting.tsx`、`src/lib/officialAi.ts` |
+| 图文写作助手 | `internal/httpapi/writing.go`、`internal/userapi/official_images.go`、`internal/officialcontent/image*.go` | `src/pages/officialContent/AiWriting.tsx`、`src/lib/officialAi.ts` |
 | 自定义菜单 | `internal/userapi/official_menu.go`、`internal/officialmenu/` | `src/pages/officialMenu/` |
 | 自动回复 | `internal/userapi/official_reply.go`、`internal/officialreply/` | `src/pages/AutoReply.tsx` |
 
-服务商保留用户管理、会话（`internal/usersession/`）、账号授权、令牌、权限校验、微信回调验签解密和事件转发。自动回复匹配与未命中转发见 `internal/bootstrap/assemble.go` 。工作台保留登录、工作空间、成员及账号管理。模型配置和工作空间点数等共享能力按原入口维护，见[管理端地图](admin.md)。
+服务商保留用户管理、会话（`internal/usersession/`）、账号授权、令牌、权限校验、微信回调验签解密和事件转发。匹配在 OA 执行，未命中转发见服务商 `internal/bootstrap/assemble.go`。工作台保留登录、工作空间、成员及账号管理。模型配置和工作空间点数等共享能力按原入口维护，见[管理端地图](admin.md)。
+
+## 公众号工作台编辑功能
+
+下表路径相对 `wx-component-pro-oa-web`。账号页签与全屏编辑器入口由 `src/pages/Operations.tsx` 装配。
+
+| 功能 | 路径 | 行为 |
+| --- | --- | --- |
+| 公众号内容管理 | `src/pages/officialContent/{ContentPage,Materials,Drafts,PlatformDrafts,Publications,ArticleDetail}.tsx` | `/tenants/:tid/authorizers/:appid/content` 使用账号顶栏。平台稿、微信草稿、素材和发布记录各有列表。微信草稿、历史图文和发布详情通过 `ArticleDetail` 共用逐篇手机预览，`ArticlePreview` 读取账号头像和昵称，`content.css` 限定手机比例与正文滚动区域。 |
+| 公众号正文卡片 | `src/lib/articleCards.ts`、`src/pages/officialContent/{CardDialog.tsx,ArticleCardNode.ts,ArticleDetail.tsx,RichText.tsx,DraftEditor.tsx,chatEditing.ts}` | 两类草稿共用双栏弹窗，选工作空间已授权账号或手填。小程序支持卡片、小卡片、图片、文字。小卡片（`compact`）只显示头像、名称和简介。公众号名片接受标识或含 `__biz` 的文章链接。`readCard`、`cardHTML` 处理正文往返，`previewArticle` 兼容微信回读的名称标签与嵌套样式，和编辑器共用 `cardView`。`PreviewBody` 在手机预览和只读正文中处理卡片点击，仅提示在微信内跳转。改写跳过含卡片的选区。微信稿保存返回 `card_warning` 时保留输入并提示核对。 |
+| 公众号草稿编辑 | `src/pages/officialContent/{DraftEditor,RichText,PresetToolbar,CoverPicker,CoverCrop,ArticleDetail,PlatformDrafts}.tsx`、`content.css` | 文章列表、AI 助手、正文与微信阅读预览四栏排列。正文随内容增高，平台稿两行工具栏吸顶，第二行提供引言、引用、提示框、自由配色、边框、背景和恢复正文。封面、摘要、原文链接、留言及保存跟随文末。专注写作收起侧栏。`/content/editor?draft_id=…` 打开平台草稿，旧微信稿以 `media_id` 打开。保存与推送分开，已推送当前版本可提交发布。核对后锁定的原稿提供逐篇公开链接和按篇复制。 |
+| 公众号 AI 编辑 | `src/pages/officialContent/{AiWriting,AiSlashMenu,AiPopup,AiResults,AiThinking}.tsx`、`useAiEditing.ts`、`aiEditor.ts`、`aiLayout.ts` | 与写作助手共用技能执行流程。改稿针对选中文本或光标所在段落，AiResults 在右侧预览区弹窗确认改动，审稿建议在对话区采纳。正文指令和助手技能均支持「快速配图」。对话发起的任务在助手中显示过程，成稿与写文案完成后一次写入。正文续写保留光标处进度和实时写入，外部操作不写入对话。手动样式与通用版式支持预览及撤销。 |
+| 资料引用和反问 | `src/QuestionCard.tsx`、`src/pages/officialContent/{ProjectReferences,AiWriting,AiChatInput}.tsx`、`src/lib/officialAi.ts` | 行内引用携带项目与节点 ID，支持多选和逐项撤销。通过对话流接收问题组、查阅进度与选图。`writingImages.ts` 中的 `insertProjectImages` 再查目录范围及版本，读取原图并通过平台或微信正文上传接口按段落插入。 |
+| 公众号写作助手 | `src/pages/officialContent/{AiWriting.tsx,AiChatInput.tsx,AiChatInput.css,aiChat.ts,chatEditing.ts,imagePlan.ts,useAiEditing.ts}` | Tiptap 行内技能节点支持句中输入 / 及退格删除。手选技能按当前对话能力执行。平台稿无附件时，`isDirectImageRequest` 识别明确的单张配图指令，直接调用快速配图。其余请求由 `runChat` 发送本篇文章上下文，按整轮裁剪历史。结算完成后按发送时的编辑目标调用技能，`editCommand` 组装编辑请求。对话和技能消耗分别计入本轮。 |
+| 对话删除正文 | `src/lib/officialAi.ts`、`src/pages/officialContent/{AiWriting.tsx,aiChat.ts,chatEditing.ts,aiReview.ts}` | `canDeleteText` 识别删除请求，附图时提示并将本轮缩略图交给对话模型定位。`runChat` 结算后交付 `delete_text`，`applyChatDelete` 核对发送时的选区或通过 `resolveQuote` 唯一匹配块内原文，整段删除不留空行，支持撤销。 |
+| 对话调整正文配图 | `src/lib/officialAi.ts`、`src/pages/officialContent/{AiWriting.tsx,aiChat.ts,chatEditing.ts,writingImages.ts}` | `chatContext` 按图片块 ID 和说明提供定位信息。`runChat` 结算后交付 `image_edit`，`applyChatImageEdit` 互换原图或移到指定块前后。单张附件可由 `insertSourceImages` 原位替换，保留宽度。操作可撤销，不触发生图。 |
+| 对话修改发布设置 | `src/lib/officialAi.ts`、`src/pages/officialContent/{AiWriting.tsx,aiChat.ts,chatEditing.ts,DraftEditor.tsx}` | `runChat` 在结算及流结束后交付 `ChatSettingsChange`。`settingsChange` 和 `applyChatSettings` 按需写入摘要、原文链接、留言权限。平台稿的 `cover_prompt` 交给 `generateCover`，新篇首次保存包含同轮的字段修改。 |
+| 公众号智能排版 | `src/lib/{officialAi,officialContent}.ts`、`src/pages/officialContent/{aiLayout,articleTypography,articlePresets,draftEditing}.ts` | `AIChange` 和 `AITextStyle` 描述整段与局部样式。平台稿的明确指令由 `AiWriting` 在请求前交给 `styleCommand`，与工具栏共用 `styleTransaction`，预设通过 `styleAttrs` 与模型预览保持一致。平台稿独立排版由 `planArticleLayout` 将已有列表逐项送给模型，按原位置还原样式。留空自动排版会补充引言、标题和步骤的视觉层次。`previewLayout` 按块和唯一原文应用 `highlights`。平台稿通过 `BlockAppearance`、`TextAppearance` 保存引言、字体、颜色、底色与边框，`sanitizedArticle`、`hasUnsupportedBody` 处理预览和重开。 |
+| 写作助手图片 | `src/pages/officialContent/{AiChatInput.tsx,AiWriting.tsx,ComposeDialog.tsx,guidedCompose.ts,writingImages.ts}` | 空白稿和已有正文都可粘贴图片。`pendingImages` 区分待发送图片和追问保留的素材，`AiWriting` 在对应消息中显示图片并支持预览。看图写文案、改稿、续写由 `thumbnail` 提供缩略图，普通对话不携带图片数据。`insertSourceImages` 经平台草稿资产或微信正文图片接口上传原图，按顺序插入目标段落后，可整体撤销。 |
+| 对话成稿与素材 | `src/pages/officialContent/{ComposeDialog.tsx,guidedCompose.ts,articleArt.ts,useAiEditing.ts}` | 空白平台稿先由对话 Agent 澄清需求，返回成稿动作后使用 `guided=write`。对话停用且没有项目引用时，手选成稿沿用 `guided=ask` 和「按现有资料写」。ComposeDialog 配置图片用途与识图。`buildBrief` 合并本轮描述、问答和图片用途。可选 `thumbnail` 识图。排版完成后 `illustrate` 上传已有素材，`placeImages` 按原段落序号和文末用途插图，`titleCover` 仅在用户提供封面背景时叠加标题。 |
+| 公众号 AI 生图 | `src/pages/officialContent/{AiWriting.tsx,DraftEditor.tsx,ImageGeneration.tsx,ImageSuggestion.tsx,imageJob.ts,imagePlan.ts,imageSlot.ts,useImagePolling.ts,CoverPicker.tsx,cover-generating.webp}` | 助手配图由 `chatImagePlan` 定位，缺少信息先在对话中追问。`generateChatImage` 插入正文占位并自动生成，正文工具栏仍可编辑提示词。成稿按缺失素材和 `image_request` 规划封面与插图，续写通过 `needsIllustration` 判断是否建议配图。新篇先保存平台草稿。`startImage` 获取报价后直接提交，`useImagePolling` 轮询，sessionStorage 按草稿和文章恢复任务。正文通过 ProseMirror 装饰定位，成功原位插图，失败可重试，原段落删除后手动定位。封面上传区播放彩色动图，完成后自动设为封面，支持重新裁剪。 |
+| 公众号 AI 流式请求 | `src/lib/officialAi.ts`、`src/lib/api.ts` | `runOfficialAI` 和 `runOfficialChat` 调用 `POST .../content/ai`，解析 SSE 与兼容 NDJSON。平台编辑请求携带 `platform: true`，用 `X-AI-Credits: 1` 订阅 `credit_estimate` 和 `credit_result`，并接收思考、正文及成稿建议。对话成稿带 `guided`，支持 `question` 和 `compose.image_positions`。 |
+| 公众号内容请求 | `src/lib/officialContent.ts`、`src/lib/api.ts` | 同源 API 和 FormData 上传。 `BroadcastChannel` 按工作空间和公众号刷新列表。平台正文与封面通过 `/draft-assets` 保存，预览按稳定 ID 同源读取。 |
+
+## 运营业务路由
+
+下表路径均加前缀 `/api/oa/v1/tenants/:tid/authorizers/:appid/operations`。外层和内层账号必须一致，OA Server 在本地校验角色权限。微信调用在 `pkg/wxopen/{official_account,official_menu}.go`，`internal/httpapi/audit.go` 回传操作记录。
+
+### 公众号自动回复（`/tenants/:tid/authorizers/:appid`）
+
+`internal/userapi/official_reply.go` 的 `registerOfficialReply` 注册以下接口。`cmd/server/main.go` 注入 OA 配置仓库。PUT 和 POST 要求 `X-Workspace-Request: 1`，审计不保存请求正文。
+
+| METHOD | 路径 | 权限与行为 |
+| --- | --- | --- |
+| GET | /auto-reply | 账号可见的成员读取总开关、规则和版本 |
+| PUT | /auto-reply | `oa.reply.manage`。按版本保存完整有序列表，冲突返回业务码 409 |
+| POST | /auto-reply/match | 账号可见的成员按版本测试已保存规则，返回从 0 开始的 index，未命中为 -1 |
+
+### 公众号自定义菜单（`/tenants/:tid/authorizers/:appid/menu`）
+
+`internal/userapi/official_menu.go` 的 `registerOfficialMenu` 检查账号类型、归属及成员分配。`cmd/server/main.go` 装配 `Deps.OfficialMenu`。POST 要求 `X-Workspace-Request: 1`，审计不记录请求正文。新空间管理员默认有编辑和发布权限，存量空间由所有者配置。
+
+| METHOD | 路径 | 权限与行为 |
+| --- | --- | --- |
+| GET | /drafts、/live | 账号可见的成员查空间草稿与待核对状态、微信线上菜单与摘要 |
+| GET / POST | GET /tags、POST /match | `oa.menu.manage` 或 `oa.menu.publish`。读取标签和测试粉丝线上匹配 |
+| POST | /save、/import、/discard | `oa.menu.manage`。保存、从线上导入、删除草稿，校验草稿版本 |
+| POST | /publish、/remove、/resolve | `oa.menu.publish`。按最新线上摘要确认发布、下线或核对结果 |
+
+### 公众号内容管理（`/tenants/:tid/authorizers/:appid/content`）
+
+`internal/userapi/official_content.go` 的 `registerOfficialContent` 沿用授权方归属与成员分配检查。写接口要求同源工作台请求头 `X-Workspace-Request: 1`，并审计。微信素材、推送和发布操作需要对应的微信权限集。平台草稿、平台资产和 AI 成稿在空间内使用。存量空间可由所有者给角色授予新增权限。
+
+| METHOD | 路径 | 权限与说明 |
+|---|---|---|
+| GET | /capabilities | 已通过账号范围检查的成员，读取素材、草稿、发布和 AI 编辑能力。AI 未配置时返回 `ai.available=false` |
+| DELETE | /ai/questions/:task | `internal/httpapi/writing.go` 经签名调用服务商文本 Agent 取消当前用户在该空间及账号下的待回答任务。 |
+| 📡 POST | /ai | `internal/httpapi/writing.go` 经签名调用服务商文本 Agent，`oa.content.manage`、账号范围和同源请求头。旧微信稿调用还检查草稿权限，平台调用携带 `platform: true`。成功后根据 `Accept` 返回 SSE 或兼容 NDJSON。SSE 客户端通过 `X-AI-Reasoning: 1` 接收思考事件，通过 `X-AI-Credits: 1` 订阅 `credit_estimate`、`credit_result`。`X-AI-Run-ID` 标识一次运行。`chat` 携带 `assistant` 时支持 `material` 查阅进度、`questions` 反问组和 `action.images` 选图。常规对话返回 `reply`、`clarify`、`action`、`image_edit` 或 `settings`。仅携带当前文章设置的请求可收到 `settings`。文本技能另起一次运行。`compose` 依次调用写文案和排版，独立事件提供标题、摘要和配图建议。旧 `draft` 不可用。 |
+| GET | /materials、/materials/detail、/materials/file | 读取永久素材及历史图文分组。文件同源读取，支持 Range |
+| POST | /materials、/article-images | `oa.content.manage`，分别上传永久素材与正文图片 |
+| DELETE | /materials | `oa.content.manage`，图片、视频、语音支持删除 |
+| GET | /drafts、/drafts/detail | 分组读取，其中详情返回组版本及各篇版本 |
+| POST / PATCH / DELETE | /drafts | `oa.content.manage`，新建或另存整组、按篇更新、删除整组 |
+| GET | /platform-drafts、/platform-drafts/:id | 按空间和公众号读取平台草稿、当前版本、最后推送版本、微信状态及发布锁。 |
+| POST / PATCH | /platform-drafts、/platform-drafts/:id | `oa.content.manage`，创建或按版本保存整组平台草稿。标题、正文和封面可暂空。 |
+| POST | /platform-drafts/import-wechat、/platform-drafts/:id/copy | `oa.content.manage`，按篇导入支持的普通微信图文，或按篇复制平台稿。 |
+| POST | /platform-drafts/:id/push、/platform-drafts/:id/push/resolve | `oa.content.manage`，映射图片到微信，按版本推送。异常时核对、解除或确认另推新稿。 |
+| POST | /platform-drafts/:id/publish | `oa.publish`，核对平台版本及关联微信草稿后直接提交。 |
+| POST / GET | /draft-assets、/draft-assets/:id | 上传需要 `oa.content.manage`，JPEG/PNG 存入 GFS，账号成员通过同源稳定 ID 读取。 |
+| POST | /image-jobs/quote、/image-jobs | `oa.content.manage`，报价和幂等开启生图任务。 |
+| GET | /image-jobs、/image-jobs/:id | 读取本空间公众号对应草稿和篇目的任务、图片及结算状态。 |
+| POST | /publish-jobs | `oa.publish`，按非托管微信草稿版本提交发布 |
+| GET | /publish-jobs、/publish-jobs/:job_id | 查看本空间任务和提交快照 |
+| POST | /publish-jobs/:job_id/refresh | 已通过账号范围检查的成员，主动查询微信任务 |
+| POST | /publish-jobs/:job_id/resolve、/publish-block/resolve | `oa.publish`，人工核对后解除待核对任务的草稿限制。平台任务也可携带 `article_id` 核对已公开的微信图文 |
+| GET | /published、/published/detail | 按微信 `article_id` 分组读取已公开发布的文章 |
+
+## 运营数据表
+
+`sqls/init.sql` 初始化表结构。`cmd/migrate-operations` 调用 `internal/migration.Copy` 核对并复制存量数据，`EnsureSequences` 在启动前校准 OA Redis 取号。[执行方法](../../wx-component-pro-oa-server/cmd/migrate-operations/README.md)
+
+| 表 | 实现 | 用途 |
+| --- | --- | --- |
+| `official_reply` | `internal/officialreply/repository.go` | 按 AppID 和 ownership_binding 唯一保存空间、版本、开关和规则。重新绑定后旧规则不参与匹配。DDL 在 `sqls/init.sql`。 |
+| `official_menu_workspace`、`official_menu_pending` | `internal/officialmenu/repository.go` | 前者按工作空间与 AppID 保存各套菜单草稿。后者按 AppID 唯一占用尚未确认的线上操作。DDL 在 `sqls/init.sql`。 |
+| `official_publish_job` | `internal/officialcontent/repository.go` | 按空间和账号读取发布快照。微信任务 ID 在账号内唯一，草稿在账号内只能有一个活动槽位，按递增版本更新。DDL 在 `sqls/init.sql`。 |
+| `official_platform_draft` | `internal/officialcontent/platform_draft.go` | 工作空间和公众号内的图文组、整组版本和推送版本。发布状态及原稿锁随发布任务更新。 |
+| `official_draft_asset` · `official_draft_media` | `internal/officialcontent/{draft_asset,draft_push_repository}.go` | 资产保存 GFS 来源和文件 ID。正文 URL 按公众号、GFS 来源和文件唯一；封面写入 `official_platform_draft.cover_uploads` 的单篇回执，首次推送时可沿用历史封面记录。 |
+| `official_draft_push` · `official_draft_push_link` | `internal/officialcontent/draft_push_repository.go` | 推送尝试保留发送快照、核对基准和状态。微信媒体 ID 的历史关联阻止从旧入口发布过期稿。 |
+| `official_image_job` | `internal/officialcontent/image_job.go` | 按空间、公众号、草稿和篇目取回图片任务。请求键幂等，保留资产与钱包关联。 |
+| `official_image_job_request`、`official_image_job_input`、`official_image_job_attempt`、`official_image_job_toapis`、`official_image_job_webhook_event` | `internal/officialcontent/{image_async_store,image_result,image_webhook}.go` | 独立保存请求和输入引用、执行租约、上游任务与结算回执、验签后的事件收件记录。 |
+
+## 服务商发来的事件
+
+`internal/httpapi/internal.go` 的 RegisterInternal 在 `/internal/oa` 下面挂载五个签名 POST。Redis 校验 nonce，禁止公网代理。服务商调用入口在 `internal/oaclient/client.go`。
+
+| 路径 | 处理 |
+| --- | --- |
+| `/reply` | `officialreply.Handler.HandleWithReply` 按实时归属版本读取规则，返回明文回复或空结果 |
+| `/publish` | `officialcontent.Service.Handle` 按微信任务号回写发布状态 |
+| `/image-provider`、`/image-receipt` | 根据任务定位供应商，持久化服务商验签后的回执 |
+| `/reconcile` | `ImageJobs.Reconcile` 补查结果并恢复资产及结算 |
