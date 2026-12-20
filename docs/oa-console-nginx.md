@@ -35,12 +35,20 @@ location ^~ /api/oa/v1/ {
     error_log /dev/null crit;
     proxy_cache off;
     proxy_pass https://cluster_entry;
+    location ~ ^/api/oa/v1/tenants/[0-9]+/authorizers/[A-Za-z0-9_-]+/operations/ {
+        client_max_body_size 12m;
+        proxy_read_timeout 100s;
+        proxy_buffering off;
+        proxy_pass https://cluster_entry;
+    }
 }
 location ^~ /api/ { return 404; }
 location ^~ /oauth/ { return 404; }
 location ^~ /jssdk/ { return 404; }
 location / { proxy_pass https://cluster_entry; }
 ```
+
+OA Server 到服务商的内部 `POST /api/v1/internal/oa/operations` 需容纳 Base64 编码后的上传，内部反代建议允许 20 MiB，并保留流式响应。不要在公网开放该内部接口。
 
 ## 旧域过渡
 

@@ -301,6 +301,7 @@ token 字段时，直接序列化会静默泄露。同理 `authorizers/:appid` �
 |--|--------|------|------|------|
 | 🔒 | GET | /tenants/:tid/authorizers/:appid/oa-entry | `internal/userapi/oa_integration.go` | 供工作台中转。检查成员、归属和 OA 是否启用，按当前系统设置返回 `oa_origin`。 |
 | 🔒 | POST | /tenants/:tid/authorizers/:appid/oa-entry | `internal/userapi/oa_handoff.go` | 独立站模式下，登录控制台同源 POST 签发一次性短码；原 GET 返回 `oa_origin`。 |
+| HMAC | POST | /internal/oa/operations | `internal/userapi/{oa_operations,oa_integration,scope}.go` | `oaOperationRoute` 限制内容、菜单、回复及工作空间、账号、点数、项目只读依赖。核对签名、绑定版本、会话、成员和原业务权限。沿用业务审计、文件与 AI 流。 |
 | HMAC | POST | /internal/oa/origins | `internal/userapi/oa_integration.go` | 请求体 `{}`，返回系统设置中的 `console_origin` 和 `oa_console_origin`。 |
 | HMAC | POST | /internal/oa/handoff | `internal/userapi/oa_handoff.go` | 服务商一次性消费短码，核验浏览器绑定、原会话、账号归属和成员，返回 OA 专用引用；`oaSession` 每次回查原会话。 |
 | HMAC | POST | /internal/oa/{session,account,authorizer-token,oauth-exchange} | `internal/userapi/oa_integration.go` | 完整前缀 `/api/v1`，只供平台内部，独立 Redis nonce 命名空间；核验会话、归属版本、权限集 4，复用现有令牌及代公众号身份适配器。 |

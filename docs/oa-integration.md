@@ -25,11 +25,17 @@
 
 独立域名模式：控制台和 OA 位于同站不同 HTTPS 主机，不共享父域 Cookie。在管理端「平台设置 → 系统设置」维护微信工作台地址和公众号工作台地址。OA 服务按请求通过签名接口读取，读取失败时拒绝交接。控制台 `GET .../oa-entry` 校验入口并返回 `oa_origin`；`/oa-entry` 或 OA 深链发起 `GET /api/oa/v1/handoff/start`。OA 生成每次随机的 state 和浏览器证明，将证明与目标放入独立的 `__Host-` HttpOnly 临时 Cookie（10 分钟），只把挑战摘要、state、工作空间 ID、AppID 与栏目带回固定控制台。登录后保留该结构化目标，不接收外部回跳 URL。
 
-控制台同源 `POST .../oa-entry` 签发 60 秒一次性短码。浏览器表单将短码和 state POST 到 OA `/api/oa/v1/handoff/complete`；OA 校验来源和临时 Cookie 后通过 HMAC `POST /api/v1/internal/oa/handoff` 兑换。服务商原子消费、核对证明、原会话和当前归属，返回仅用于 OA 的会话引用。同一原会话和 OA 来源的多标签页共享一个有效代际；使用条件原子续期，过期后再次交接生成新随机代际，不恢复之前过期的引用。OA 以 `__Host-wxcp_oa_session` 保存引用，303 到 `/tenants/:tid/authorizers/:appid` 的概览、`access-keys` 或 `docs`。不把短码放到 URL、存储或日志。回跳标记仅用于避免 Cookie 不可用时的重定向循环，不参与鉴权。
+控制台同源 `POST .../oa-entry` 签发 60 秒一次性短码。浏览器表单将短码和 state POST 到 OA `/api/oa/v1/handoff/complete`；OA 校验来源和临时 Cookie 后通过 HMAC `POST /api/v1/internal/oa/handoff` 兑换。服务商原子消费、核对证明、原会话和当前归属，返回仅用于 OA 的会话引用。同一原会话和 OA 来源的多标签页共享一个有效代际；使用条件原子续期，过期后再次交接生成新随机代际，不恢复之前过期的引用。OA 以 `__Host-wxcp_oa_session` 保存引用，303 到 `/tenants/:tid/authorizers/:appid` 的概览、`access-keys`、`docs`、`content`、`menu`、`auto-reply` 或 `editor`。表单可另带白名单业务查询 `query`，仅支持内容栏目、发布任务和草稿标识。不把短码放到 URL、存储或日志。回跳标记仅用于避免 Cookie 不可用时的重定向循环，不参与鉴权。
 
 服务商 `/api/v1/internal/oa/{origins,session,handoff,account,authorizer-token,oauth-exchange}` 沿用独立签名。独立模式 `session` 仅接受 OA 引用，实时验证原会话、成员和账号，按确认的有效期续期。退出、修改密码或撤权后下次请求即拒绝；401 重新登录，403 说明无权访问，不自动跳转。未配置两个来源时保留同源 `wxcp_user_session` 与 `/oa/` 前缀，不注册交接接口。接入密钥和在途授权继续绑定发放时的账号归属版本。
 
 浏览器不接触服务间密钥，公众号服务不直接读写服务商的用户表或会话存储。OA 密钥管理采用独立权限 `oa.access_key.manage`，不复用工作空间机器密钥的权限；沿用所有者授予管理员的策略。
+
+## 运营请求
+
+公众号工作台以当前账号为前缀，向同源 `/api/oa/v1/tenants/:tid/authorizers/:appid/operations` 追加原工作台的 `/tenants/:tid/…` 业务路径。写请求带 `X-Workspace-Request: 1`。服务端先验证 OA 会话，检查路径归属，再通过签名 POST `/api/v1/internal/oa/operations` 提交 `tenant_id, appid, binding, session, method, path, headers, body`。body 为原始请求字节的 Base64，文件保留 multipart 边界。服务商只接受对应账号的内容、菜单、自动回复和必要的只读依赖，重新核验归属版本、成员与角色权限，复用原操作审计。业务 JSON 沿用工作台信封，文件分段和 AI 流直接透传。
+
+业务数据、写入、任务、点数和微信回调保留在原服务商。无需复制历史数据。切回旧工作台时先回退总控制台入口，再回退 OA Web、OA Server 和服务商，避免页面请求尚未支持的栏目。
 
 ## 公众号工作台内切换账号
 
