@@ -8,7 +8,7 @@
 | 工作台品牌 | `src/ui.tsx`、`src/lib/api.ts` | 应用入口挂载 `BrandProvider`，通过同源 `GET /api/public/v1/site` 读取名称与图标，应用到登录页、顶栏和浏览器标签。Vite 与 Nginx 代理此路径。 |
 | 关注公众号 | `src/ui.tsx`、`src/workspace.tsx`、`src/styles.css` | `BrandProvider` 复用官网配置中的公众号信息。二维码加载成功后，`FollowWeChat` 在工作空间菜单左下角显示按钮，点击打开居中弹窗。 |
 | 注册、登录与找回密码 | `src/pages/Auth.tsx`、`src/SmsChallenge.tsx` | `/register`、`/login`、`/password`。注册通过 `POST /auth/register` 验证短信并保存密码及可选昵称。图形验证码和短信重发倒计时与账号设置共用。 |
-| 账号与安全 | `src/pages/Profile.tsx`、`src/workspace.tsx` | 官网账号按钮使用 `/settings/profile` 作为跳转入口，登录后优先进入最近可用工作空间的 `/tenants/:tid/settings/profile`，其次进入首个可用工作空间的同一页面。无可用空间时进入 `/tenants`。工作空间内从右上账号菜单的「个人设置」打开当前空间的账号设置页。`PUT /auth/nickname` 保存或清除昵称，`POST /auth/password` 改密，`/auth/phone` 下的接口验证旧、新手机号后换号。凭据变更后回登录页。 |
+| 账号与安全 | `src/pages/Profile.tsx`、`src/workspace.tsx` | 官网账号按钮使用 `/settings/profile` 作为跳转入口，登录后优先进入最近可用工作空间的 `/tenants/:tid/settings/profile`，其次进入首个可用工作空间的同一页面。无可用空间时进入 `/tenants`。工作空间内从右上账号菜单的「个人设置」打开当前空间的账号设置页。公众号工作台的退出入口跳到 `/tenants/:tid/workbench?logout=1`，`WorkspaceApplication` 只打开退出确认弹窗，确认后才调用 `POST /auth/logout`。`PUT /auth/nickname` 保存或清除昵称，`POST /auth/password` 改密，`/auth/phone` 下的接口验证旧、新手机号后换号。凭据变更后回登录页。 |
 | 选择、创建工作空间 | `src/pages/Spaces.tsx` | `/tenants` 在没有可进入空间时提供创建与邀请引导。`WorkspaceCreationForm` 支持选填标识和备注。成功后进入对应工作台。 |
 | 通知中心 | `src/workspace.tsx`、`src/pages/Spaces.tsx`、`src/ui.tsx` | 顶栏 `NotificationTrigger` 打开 `/notifications` 或 `/tenants/:tid/notifications`。两处共用 `NotificationCenter`，通过 `/invitations` 查询当前账号待办，接受后进入受邀空间。旧 `/invitations` 页面地址跳转到通知中心。 |
 | AI 点数 | `src/WorkspaceCredits.tsx`、`src/workspaceCredits.css`、`src/lib/workspaceCredits.ts` | 工作台和草稿编辑页顶栏共用入口。`/tenants/:tid/ai-credits/balance` 读取余额，`/ledger` 读取全部、获取或消耗流水。流式 AI 开始和结束时按工作空间刷新，取消后补读。 |

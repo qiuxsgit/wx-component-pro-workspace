@@ -13,14 +13,15 @@
 | 能力 | 位置 | 接口与约定 |
 | --- | --- | --- |
 | OA Server 装配 | `cmd/server/main.go`、`internal/httpapi/router.go` | `GET /health`；配置服务商才启用运营路由，同时配置 OA 主密钥和授权来源才启用密钥管理、OAuth 及 JS-SDK。 |
-| 独立站交接 | `internal/httpapi/handoff.go`、`internal/provider/client.go` | `provider.Client.ConsoleOrigins` 通过内部签名接口实时读取工作台地址，`NewOrigins` 校验来源，`RegisterConsole` 装配 `GET /api/oa/v1/handoff/start`、`POST /api/oa/v1/handoff/complete`；`Redeem` 签名兑换后写入专属主机 Cookie。`GET /api/oa/v1/handoff/console` 按当前配置返回微信工作台。 |
-| 运营入口与会话 | `internal/httpapi/operator.go`、`internal/provider/client.go` | `GET /api/oa/v1/tenants/:tid/authorizers/:appid/context` 续期 OA 会话引用（同源模式复用工作台 Cookie），通过签名服务接口实时检查会话和账号范围。 |
+| 独立站交接 | `internal/httpapi/handoff.go`、`internal/provider/client.go` | `provider.Client.ConsoleOrigins` 通过内部签名接口实时读取工作台地址，`NewOrigins` 校验来源，`RegisterConsole` 装配 `GET /api/oa/v1/handoff/start`、`POST /api/oa/v1/handoff/complete`；`Redeem` 签名兑换后写入专属主机 Cookie。`GET /api/oa/v1/handoff/console` 按当前配置返回微信工作台，支持账号详情、事件转发、通知、个人设置和退出确认。 |
+| 工作台品牌 | `internal/httpapi/handoff.go`、`internal/provider/client.go`、`src/lib/api.ts`、`src/ui.tsx` | `BrandProvider` 通过同源 `GET /api/oa/v1/site` 读取名称、图标及公众号关注信息，应用到浏览器标签和侧栏。`provider.Client.Site` 调用服务商签名接口 `/api/v1/internal/oa/site`。 |
+| 运营入口与会话 | `internal/httpapi/operator.go`、`internal/provider/client.go` | `GET /api/oa/v1/tenants/:tid/authorizers/:appid/context` 续期 OA 会话引用（同源模式复用工作台 Cookie），通过签名服务接口实时检查会话和账号范围。返回昵称、脱敏手机号、空间名称和账号列表（含 `head_img`）。 |
 | 运营接口 | `internal/httpapi/operations.go`、`internal/provider/client.go` | `RegisterOperations` 在账号下挂载 `/operations/tenants/:tid/…`。`internal/userapi/api.go` 的 New 挂载本地业务，`internal/provider/access.go` 核验归属、权限和令牌。仅工作空间读取和文本 AI 经 `Client.Operate` 调用服务商。令牌子码 50202 和微信 61004 均在内容和菜单页提示检查出口 IP 白名单。 |
 | 接入密钥 | `internal/httpapi/keys.go`、`internal/openkey/` | 运营账号路径下 `GET/POST /access-keys`、`POST /access-keys/:id/revoke`；P-256/HKDF，一次性明文由前端派生，按账号和归属版本绑定，签名的 nonce 由 Redis 去重。 |
 | 网页授权、身份交换 | `internal/httpapi/oauth.go`、`internal/weboauth/` | `POST/GET /oauth/authorize`、`POST /oauth/wechat/complete`、`POST /oauth/exchange`；Redis 绑定并原子消费 ticket/state/业务码，校验 PKCE；服务商负责代换微信码。`internal/provider/client.go` 将换码子码 50201 转为 `ErrInvalidIdentity`，`weboauth.errorRedirect` 回跳 `server_error`。 |
 | JS-SDK | `internal/httpapi/jssdk.go`、`internal/jssdk/` | `POST /jssdk/sign`；按 AppID 和归属版本缓存票据，Redis 并发合并刷新，保留 URL 原文计算签名。 |
 | OA 数据 | `sqls/init.sql` | `oa_access_key` 存加密凭据和配置；`oa_wechat_identity` 按二进制 `(appid,openid)` 唯一，存历史 UnionID；主键由 `wxcp:oa:idseq:` 分配。 |
-| OA Web 桌面布局 | `src/main.tsx`、`src/style.css`、`src/Workbench.tsx`、`src/ui.tsx`、`src/Workbench.test.tsx`、`src/navigation.test.tsx` | `AccountWorkspace` 按空间和 AppID 复用，切栏目使用站内路由，恢复焦点时后台核验。`Workspace` 提供可折叠侧栏、顶栏账号切换与概览。侧栏和概览按 `can_manage_keys` 显示密钥入口，无权限深链回到概览。 |
+| OA Web 桌面布局 | `src/main.tsx`、`src/style.css`、`src/Workbench.tsx`、`src/ui.tsx`、`src/Workbench.test.tsx`、`src/navigation.test.tsx` | `AccountWorkspace` 按空间和 AppID 复用，切栏目使用站内路由，恢复焦点时后台核验。`Workspace` 顶栏显示公众号头像、切换菜单和可复制的 AppID。`UserActions` 复用 `src/WorkspaceCredits.tsx` 的点数余额和流水，`src/routes.ts` 的 `consoleUserPath` 将通知、个人设置和退出确认交给微信工作台。侧栏和概览按 `can_manage_keys` 显示密钥入口，无权限深链回到概览。 |
 | OA Web 路由与页面 | `src/Workbench.tsx`、`src/routes.ts`、`src/pages/{AccessKeys,Docs}.tsx`、`src/lib/{api,accessKeys}.ts` | 独立站 `/tenants/:tid/authorizers/:appid`，同源模式加 `/oa` 前缀；`vite.config.ts`、`docker/nginx.conf.template` 和 `docker/standalone.conf` 让两种路径共用同一镜像，子页 `/access-keys`、`/docs`；切换账号重新加载空间和账号数据。 |
 | OA H5 | `h5/oauth/callback/index.html`、`src/{callback,complete,main}.ts` | 微信回跳先清理地址栏，再同源提交并由 H5 跳转固定登记回调。 |
 
