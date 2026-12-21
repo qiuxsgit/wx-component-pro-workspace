@@ -8,29 +8,32 @@ An open-source implementation of a WeChat Open Platform third-party platform (�
 
 > Detailed docs are in Chinese. The links below point to the Chinese documents.
 
-## What it does and what it doesn't
+## Scope
 
-This project covers only the WeChat third-party platform channel:
+One provider can host multiple customer workspaces. Platform owners and administrators configure the provider, manage customers and investigate callbacks. Members use the WeChat Workbench to manage authorized accounts, develop Mini Programs and open the Official Account Workbench.
 
-- **Tickets and tokens**: receives `component_verify_ticket`, issues and refreshes `component_access_token` and `authorizer_access_token` ahead of expiry.
-- **Authorization flow**: builds authorization page links, handles the authorization redirect, and processes the authorize, update-authorization and unauthorize events.
-- **Callbacks**: verifies signatures, decrypts, de-duplicates and records every callback; forwards authorizer business messages to your downstream service and encrypts the downstream reply back to WeChat.
-- **Mini program development on behalf of authorizers**: code template library, trial version upload, audit submission, release, rollback, server domains, privacy settings.
+The provider manages administrator and workspace sessions. Downstream applications own their end users, business sessions, referrals, orders, rebates and payments. `code2session` returns WeChat identifiers and a session key. Accounts connect through third-party authorization.
 
-Downstream business services use it in two ways: call the `/inner/*` intranet API for tokens and account info, and receive authorizer messages and events forwarded to an endpoint configured per authorizer in the admin console.
+## Repository layout
 
-Out of scope (belongs to downstream business services):
+The workspace pins eight Git submodules. Each has its own history. Select a directory to open its README.
 
-- User accounts, invitations, rebates, orders, wallets, withdrawals.
-- Issuing sessions to end users. `code2session` only returns `openid`, `unionid` and `session_key`; it creates no users and issues no tokens.
-- WeChat Pay and e-commerce channel integration.
-- Multiple providers and multi-tenancy. The admin console has a single operator account.
-- Business scheduled jobs such as order pulling or mass template messages.
-- Direct mode for official accounts and mini programs (appid + secret without a third-party platform).
+| Directory | Role | Stack | Repositories |
+| --- | --- | --- | --- |
+| [`wx-component-pro-server/`](wx-component-pro-server/README.en.md) | Provider backend for workspaces, authorization, callbacks and Mini Programs | Go 1.25.7 · Gin · MySQL 8 · Redis | [Gitee](https://gitee.com/qiuxsgit/wx-component-pro-server) · [GitHub](https://github.com/qiuxsgit/wx-component-pro-server) |
+| [`wx-component-pro-admin/`](wx-component-pro-admin/README.en.md) | Platform administration, customer management and settings | React 19 · Vite 7 · Tailwind CSS 4 | [Gitee](https://gitee.com/qiuxsgit/wx-component-pro-admin) · [GitHub](https://github.com/qiuxsgit/wx-component-pro-admin) |
+| [`wx-component-pro-public/`](wx-component-pro-public/README.en.md) | Public website, API docs and live tests | Astro 6 · TypeScript · Tailwind CSS 4 | [Gitee](https://gitee.com/qiuxsgit/wx-component-pro-public) · [GitHub](https://github.com/qiuxsgit/wx-component-pro-public) |
+| [`wx-component-pro-console/`](wx-component-pro-console/README.en.md) | WeChat Workbench for members, accounts, projects and access keys | React 19 · Vite 7 · Ant Design 6 | [Gitee](https://gitee.com/qiuxsgit/wx-component-pro-console) · [GitHub](https://github.com/qiuxsgit/wx-component-pro-console) |
+| [`wx-component-pro-oa-server/`](wx-component-pro-oa-server/README.md) | Official Account operations, OAuth and JS-SDK signing | Go 1.25.7 · Gin · MySQL · Redis | [Gitee](https://gitee.com/qiuxsgit/wx-component-pro-oa-server) · [GitHub](https://github.com/qiuxsgit/wx-component-pro-oa-server) |
+| [`wx-component-pro-oa-web/`](wx-component-pro-oa-web/README.md) | Official Account Workbench for articles, menus, replies and API keys | React 19 · Vite 7 · Ant Design 6 | [Gitee](https://gitee.com/qiuxsgit/wx-component-pro-oa-web) · [GitHub](https://github.com/qiuxsgit/wx-component-pro-oa-web) |
+| [`wx-component-pro-oa-h5/`](wx-component-pro-oa-h5/README.md) | In-WeChat landing page for OAuth callbacks | TypeScript · Vite 7 | [Gitee](https://gitee.com/qiuxsgit/wx-component-pro-oa-h5) · [GitHub](https://github.com/qiuxsgit/wx-component-pro-oa-h5) |
+| [`wx-component-pro-common/`](wx-component-pro-common/README.md) | Shared request signing, credential encryption and ID generation | Go 1.25.7 | [Gitee](https://gitee.com/qiuxsgit/wx-component-pro-common) · [GitHub](https://github.com/qiuxsgit/wx-component-pro-common) |
+
+The root [docs/](docs/) directory covers integration, deployment and code navigation. [scripts/](scripts/) contains database initialization, test deployment and release scripts. Run `pnpm preview` from the root to [preview the WeChat Workbench](wx-component-pro-console/README.en.md#local-preview).
 
 ## Capabilities
 
-The full inventory and phases are in [`docs/capability-inventory.md`](docs/capability-inventory.md); each sub-repository keeps an itemized `FEATURES.md`.
+See the [capability inventory](docs/capability-inventory.md) for progress and the [code map](docs/code-map/README.md) for implementation details.
 
 **Provider foundation**
 
@@ -54,10 +57,17 @@ The full inventory and phases are in [`docs/capability-inventory.md`](docs/capab
 - Two callback endpoints: provider-wide `/wx/isv/callback` and per-authorizer `/wx/isv/app/$APPID$/callback`.
 - Two layers of de-duplication (Redis and a database unique key); every callback is recorded and can be inspected and replayed in the admin console.
 - Code audit results (`weapp_audit_success`, `weapp_audit_fail`, `weapp_audit_delay`) are handled by this service.
-- All other authorizer messages and events are forwarded synchronously to the endpoint configured for that authorizer, signed with HMAC-SHA256. A passive reply from downstream is encrypted and returned to WeChat.
+- The Official Account service can match automatic replies. The provider signs events for configured downstream endpoints and encrypts passive replies for WeChat.
 - When a handler fails, the service returns an empty body so that WeChat retries.
 
+**Official Accounts**
+
+- Operators manage media, drafts, publishing jobs, custom menus and automatic replies in the Official Account Workbench.
+- Applications use account-specific keys for OAuth, identity exchange and JS-SDK signing. The H5 page handles the redirect inside WeChat.
+
 **Mini program development**
+
+- Register a Mini Program using an Official Account’s registered entity and manage service categories and supporting documents.
 
 - Draft list; add, list and delete code templates.
 - Mini program login via `code2session`.
@@ -73,71 +83,24 @@ The full inventory and phases are in [`docs/capability-inventory.md`](docs/capab
 - Token request audit: who requested which account's token and when. Viewable on the admin "Token log" page and pruned with `POST /ops/token-audit/prune`.
 - The admin console can invalidate the provider token or an authorizer token and fetch a new one immediately.
 
-**Not implemented yet**
-
-- Operating official accounts and service accounts: menus, users, materials, drafts, template messages (inventory §1.5).
-- Web authorization (OAuth) on behalf of official accounts (inventory §1.6).
-- Authorizer option read/write, and further mini program APIs such as registration, verification and categories. See each sub-repository's `FEATURES.md`.
-
 ## Architecture
 
-```
- WeChat servers        Browser             Cron job          Downstream services
-       |                  |                   |                 |            ^
-       | HTTPS            | HTTPS             | HTTPS           | intranet   | event dispatch
-       v                  v                   v                 |            | (HTTP POST)
- +--------------------------------------------------------+     |            |
- | Nginx                                                  |     |            |
- |   /wx/*   /api/admin/v1/*   /ops/*   / (admin static)  |     |            |
- +--------------------------------------------------------+     |            |
-       |                  |                   |                 |            |
-       v                  v                   v                 v            |
- +--------------------------------------------------------------------+      |
- | wx-component-pro-server (Go)                                       |------+
- |   /wx/*        /api/admin/v1/*        /ops/*        /inner/*       |
- +--------------------------------------------------------------------+
-                  |                                  |
-                  v                                  v
-              MySQL 8.0                            Redis
-```
+| Entry point | Path | Handler |
+| --- | --- | --- |
+| Admin console | `/api/admin/v1/*` | The provider checks administrator sessions. Standard success responses use `code: 200`. |
+| Website and WeChat Workbench | `/api/public/v1/site`, `/api/v1/*` | The provider serves branding, sign-in, workspace and account operations. |
+| Official Account Workbench | `/api/oa/v1/*` | The Official Account service checks the session, workspace, AppID and permissions with the provider. |
+| In-WeChat browser | `/h5/oauth/callback` → `/oauth/wechat/complete` | H5 clears the query string and submits the result to the Official Account service for redirection. |
+| WeChat callbacks | `/wx/*` | The provider verifies and decrypts messages, then returns `success`, encrypted XML or an empty response for retry. |
+| Downstream services | `/api/v1/integration/authorizer-access-token` or intranet `/inner/*` | Sign token requests with a workspace key. The unauthenticated intranet API uses `code: 0` for success. |
+| MCP clients | `/mcp`, `/api/v1/mcp` | Platform tools and workspace project tools use separate bearer tokens. |
+| Operations | `/ops/*`, `GET /health` | The provider checks `X-Ops-Token` and disables operations routes when `OPS_TOKEN` is empty. Health probes use HTTP status codes independently. |
 
-- **WeChat servers** push tickets, authorization events and authorizer messages to `/wx/*`.
-- **Browsers** load the admin static files through Nginx; the admin SPA calls `/api/admin/v1/*` on the same origin. The session is an `HttpOnly` + `Secure` cookie.
-- **Downstream services** call `/inner/*` on the intranet and receive forwarded authorizer messages (event dispatch).
-- **Cron jobs** call `/ops/*` for data cleanup, authenticated by the `X-Ops-Token` header.
-- The server depends on **MySQL 8.0** and **Redis**. Primary keys for every table come from a Redis counter, so Redis is required.
+Both Go services use MySQL and Redis and exchange signed HTTP requests. Keep the provider’s `/api/v1/internal/oa/*` and the Official Account service’s `/internal/oa/*` private. The shared Go module requires no deployment.
 
-The four endpoint groups use different response formats:
+## Getting the code
 
-| Endpoint | Caller | Response format |
-|----------|--------|-----------------|
-| `/wx/*` | WeChat | No envelope. Plain `success`; an empty body when a handler fails so WeChat retries; encrypted XML when there is a passive reply |
-| `/inner/*` | Downstream services | `{"code":0,"msg":"","data":...}`; any non-zero `code` is a failure. No authentication, intranet only |
-| `/api/admin/v1/*` | Admin console | HTTP status is always 200. Success `{"code":200,"data":...}`, failure `{"code":4xx/5xx,"message":...,"requestId":...}` |
-| `/ops/*` | Cron jobs | Same envelope as the admin API. The whole group is not registered when `OPS_TOKEN` is empty |
-
-`GET /health` is for liveness probes and returns a real HTTP status code.
-
-## Repository layout
-
-This is the workspace repository. The eight sub-projects are git submodules, each with its own history:
-
-| Directory | Repositories | Role | Stack |
-|-----------|--------------|------|-------|
-| `wx-component-pro-server` | [GitHub](https://github.com/qiuxsgit/wx-component-pro-server) · [Gitee](https://gitee.com/qiuxsgit/wx-component-pro-server) | Server | Go 1.25.7 · Gin · `database/sql` (plain SQL) · MySQL 8.0 · Redis |
-| `wx-component-pro-admin` | [GitHub](https://github.com/qiuxsgit/wx-component-pro-admin) · [Gitee](https://gitee.com/qiuxsgit/wx-component-pro-admin) | Admin SPA | React 19 · TypeScript · Vite 7 · Tailwind CSS 4 · shadcn/ui |
-| `wx-component-pro-public` | [GitHub](https://github.com/qiuxsgit/wx-component-pro-public) · [Gitee](https://gitee.com/qiuxsgit/wx-component-pro-public) | Public website (static) | Astro 6 · TypeScript · Tailwind CSS 4 |
-| `wx-component-pro-console` | [GitHub](https://github.com/qiuxsgit/wx-component-pro-console) · [Gitee](https://gitee.com/qiuxsgit/wx-component-pro-console) | WeChat workspace | React 19 · TypeScript · Vite · Ant Design 6 |
-| `wx-component-pro-oa-server` | [GitHub](https://github.com/qiuxsgit/wx-component-pro-oa-server) · [Gitee](https://gitee.com/qiuxsgit/wx-component-pro-oa-server) | WeChat Official Account backend | Documentation only |
-| `wx-component-pro-oa-web` | [GitHub](https://github.com/qiuxsgit/wx-component-pro-oa-web) · [Gitee](https://gitee.com/qiuxsgit/wx-component-pro-oa-web) | WeChat Official Account management UI | Documentation only |
-| `wx-component-pro-oa-h5` | [GitHub](https://github.com/qiuxsgit/wx-component-pro-oa-h5) · [Gitee](https://gitee.com/qiuxsgit/wx-component-pro-oa-h5) | In-WeChat pages and user authorization for Official Accounts | Documentation only |
-| `wx-component-pro-common` | [GitHub](https://github.com/qiuxsgit/wx-component-pro-common) · [Gitee](https://gitee.com/qiuxsgit/wx-component-pro-common) | Shared Go library for the platform and Official Account services | Go 1.25.7 · Request signing, credential encryption and ID generation |
-
-Existing Official Account management features still run in the server and console. See the [migration map](docs/code-map/oa.md) and [service integration design](docs/oa-integration.md).
-
-The workspace root also holds `docker-compose.yml` (local trial environment) and `docs/`.
-
-Clone with submodules:
+Clone with submodules to check out the revisions recorded by the workspace. Daily development uses `develop`. The release baseline in [.gitmodules](.gitmodules) is `master`.
 
 ```bash
 git clone --recursive https://gitee.com/qiuxsgit/wx-component-pro-workspace.git
@@ -153,6 +116,8 @@ git submodule update --init
 Gitee hosts the primary repositories; the GitHub repositories of the same name are mirrors.
 
 ## Quick start (5 minutes)
+
+[Docker Compose](docker-compose.yml) starts MySQL, Redis, the provider backend, admin console, public website and WeChat Workbench. [Deploy the Official Account backend, Workbench and H5 separately](docs/oa-deployment.md).
 
 You need Docker (with the Compose plugin) and `openssl`. Run these commands in the workspace root.
 
@@ -188,6 +153,7 @@ Addresses after startup:
 |---------|------|
 | <http://localhost:8081> | Admin console (also proxies `/api/admin/v1/*` and `/wx/*`) |
 | <http://localhost:8082> | Public site |
+| <http://localhost:8083> | WeChat Workbench |
 | `http://127.0.0.1:8080` | Server directly, for trying `/inner/*`, e.g. `curl -s http://127.0.0.1:8080/inner/component-access-token` |
 
 Notes:
@@ -204,6 +170,9 @@ Notes:
 | [`docs/deployment.md`](docs/deployment.md) | Production deployment: database, configuration, binary and container routes, Nginx, first-run setup, operations |
 | [`docs/wechat-platform-setup.md`](docs/wechat-platform-setup.md) | Creating the third-party platform on WeChat Open Platform and filling in its development settings |
 | [`docs/integration.md`](docs/integration.md) | Downstream integration: `/inner` API, error codes, event dispatch and passive replies |
+| [Official Account integration](docs/oa-integration.md) | Service responsibilities, sessions and signed requests |
+| [Web authorization](docs/oa-web-authorization.md) | OAuth, identity exchange and JS-SDK signing |
+| [Official Account deployment](docs/oa-deployment.md) | Workbench domains, redirects and data migration |
 | [`docs/capability-inventory.md`](docs/capability-inventory.md) | Capability inventory, external contracts and phases |
 | [`docs/code-map/`](docs/code-map/) | Code map: endpoints, domains, file locations |
 

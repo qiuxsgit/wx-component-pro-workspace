@@ -6,29 +6,32 @@
 
 中文 | [English](README.en.md)
 
-## 它做什么，不做什么
+## 项目范围
 
-本项目只做微信服务商通道：
+一个服务商可以管理多个客户工作空间。平台所有者和管理员通过管理端配置服务商、查看客户和排查回调。客户登录微信工作台，按成员权限管理微信账号、开发小程序，或从账号详情进入公众号工作台。
 
-- **票据与令牌**：接收 `component_verify_ticket`，签发并提前续期 `component_access_token` 与 `authorizer_access_token`。
-- **授权链路**：生成授权页链接，处理授权回调，以及授权、更新授权、取消授权三类事件。
-- **回调接收**：验签、解密、幂等、落流水；把授权方的业务消息转发给下游，再把下游的回复加密回给微信。
-- **代小程序开发**：代码模板库、上传体验版、提审、发布、回退、服务器域名、隐私协议。
+服务商管理平台和工作台会话。授权方自己的终端用户、业务会话、邀请关系、订单、返利和支付由下游业务服务负责。`code2session` 只返回微信身份和会话密钥。接入采用第三方平台授权模式。
 
-下游业务服务通过两条路径使用本服务：调用 `/inner/*` 内网接口取令牌和账号信息；在管理端为授权方配置接收地址，接收本服务转发的消息与事件。
+## 仓库结构
 
-以下内容不在本项目范围内，归下游业务服务：
+父仓通过 Git 子模块固定八个子仓的版本。各子仓独立维护提交历史，点击目录名可查看对应 README。
 
-- 用户体系、邀请关系、返利、订单、钱包、提现等业务。
-- 给终端用户签发会话。`code2session` 只返回 `openid`、`unionid`、`session_key`，不建用户、不发 token。
-- 微信支付、电商渠道对接。
-- 多服务商与多租户。管理端只有一个运维账号。
-- 业务定时任务，例如订单拉取、模板消息群发。
-- 公众号、小程序的直连模式（直接用 appid + secret）。
+| 目录 | 职责 | 技术栈 | 仓库链接 |
+| --- | --- | --- | --- |
+| [`wx-component-pro-server/`](wx-component-pro-server/README.md) | 服务商后端，管理工作空间、微信授权、回调与小程序 | Go 1.25.7 · Gin · MySQL 8 · Redis | [Gitee](https://gitee.com/qiuxsgit/wx-component-pro-server) · [GitHub](https://github.com/qiuxsgit/wx-component-pro-server) |
+| [`wx-component-pro-admin/`](wx-component-pro-admin/README.md) | 平台管理端，查看数据、管理客户和平台配置 | React 19 · Vite 7 · Tailwind CSS 4 | [Gitee](https://gitee.com/qiuxsgit/wx-component-pro-admin) · [GitHub](https://github.com/qiuxsgit/wx-component-pro-admin) |
+| [`wx-component-pro-public/`](wx-component-pro-public/README.md) | 官网、接口文档与在线测试 | Astro 6 · TypeScript · Tailwind CSS 4 | [Gitee](https://gitee.com/qiuxsgit/wx-component-pro-public) · [GitHub](https://github.com/qiuxsgit/wx-component-pro-public) |
+| [`wx-component-pro-console/`](wx-component-pro-console/README.md) | 微信工作台，管理成员、账号、项目和访问密钥 | React 19 · Vite 7 · Ant Design 6 | [Gitee](https://gitee.com/qiuxsgit/wx-component-pro-console) · [GitHub](https://github.com/qiuxsgit/wx-component-pro-console) |
+| [`wx-component-pro-oa-server/`](wx-component-pro-oa-server/README.md) | 公众号后端，处理运营、网页授权和 JS-SDK 签名 | Go 1.25.7 · Gin · MySQL · Redis | [Gitee](https://gitee.com/qiuxsgit/wx-component-pro-oa-server) · [GitHub](https://github.com/qiuxsgit/wx-component-pro-oa-server) |
+| [`wx-component-pro-oa-web/`](wx-component-pro-oa-web/README.md) | 公众号工作台，管理图文、菜单、回复与开放接口密钥 | React 19 · Vite 7 · Ant Design 6 | [Gitee](https://gitee.com/qiuxsgit/wx-component-pro-oa-web) · [GitHub](https://github.com/qiuxsgit/wx-component-pro-oa-web) |
+| [`wx-component-pro-oa-h5/`](wx-component-pro-oa-h5/README.md) | 微信内网页，接收公众号网页授权回跳 | TypeScript · Vite 7 | [Gitee](https://gitee.com/qiuxsgit/wx-component-pro-oa-h5) · [GitHub](https://github.com/qiuxsgit/wx-component-pro-oa-h5) |
+| [`wx-component-pro-common/`](wx-component-pro-common/README.md) | 两个后端共用的签名、凭据加密和取号库 | Go 1.25.7 | [Gitee](https://gitee.com/qiuxsgit/wx-component-pro-common) · [GitHub](https://github.com/qiuxsgit/wx-component-pro-common) |
+
+根目录的 [docs/](docs/) 存放接入、部署和代码地图，[scripts/](scripts/) 包含数据库初始化、测试部署和服务端发布脚本。[package.json](package.json) 的 `pnpm preview` 启动[微信工作台本地预览](wx-component-pro-console/README.md#本地体验)。
 
 ## 能力清单
 
-完整清单与实施阶段见 [`docs/capability-inventory.md`](docs/capability-inventory.md)，各子仓的逐项记录见各自的 `FEATURES.md`。
+实施进度见[能力清单](docs/capability-inventory.md)，具体实现入口见[代码地图](docs/code-map/README.md)。
 
 **服务商基础**
 
@@ -52,10 +55,17 @@
 - 两个回调入口：服务商全局 `/wx/isv/callback`，授权方 `/wx/isv/app/$APPID$/callback`。
 - Redis 与数据库唯一键两道幂等；每条回调落流水，管理端可查看与重放。
 - 代码审核结果（`weapp_audit_success`、`weapp_audit_fail`、`weapp_audit_delay`）由本服务处理。
-- 其余授权方消息与事件同步转发给该授权方配置的接收地址，请求带 HMAC-SHA256 签名；下游的被动回复由本服务加密后回给微信。
+- 公众号服务可匹配自动回复。需要下推的事件按授权方配置签名转发，服务商将被动回复加密后返回微信。
 - 处理失败时给微信回空 body，让微信重推。
 
+**公众号与服务号**
+
+- 运营人员在公众号工作台管理素材、图文草稿、发布任务、自定义菜单和自动回复。
+- 业务服务使用公众号开放接口密钥接入网页授权、身份兑换和 JS-SDK 签名。微信用户通过 H5 落地页完成授权回跳。
+
 **代小程序开发**
+
+- 复用公众号主体注册小程序，管理服务类目和资质。
 
 - 草稿箱列表；代码模板库的添加、列表、删除。
 - 小程序登录 `code2session`。
@@ -71,71 +81,24 @@
 - 令牌申请审计：记录谁在什么时候申请了哪个账号的令牌，管理端「令牌流水」页可查，`POST /ops/token-audit/prune` 定期清理。
 - 管理端可人工作废服务商令牌或某个授权方令牌并立即重新取号。
 
-**尚未实现**
+## 架构与调用关系
 
-- 代公众号与服务号运营：自定义菜单、用户管理、素材、草稿箱、模板消息（能力清单 §1.5）。
-- 网页授权：服务商代公众号网页授权换 token（能力清单 §1.6）。
-- 授权方选项读写，以及小程序注册、认证、类目等更多接口。计划见各子仓 `FEATURES.md`。
+| 入口 | 接口 | 处理方 |
+| --- | --- | --- |
+| 平台管理端 | `/api/admin/v1/*` | 服务商校验管理员会话，普通成功响应为 `code: 200` |
+| 官网与微信工作台 | `/api/public/v1/site`、`/api/v1/*` | 服务商提供品牌信息、登录、工作空间及账号操作 |
+| 公众号工作台 | `/api/oa/v1/*` | 公众号服务向服务商核验会话、工作空间、AppID 和成员权限 |
+| 微信内网页 | `/h5/oauth/callback` → `/oauth/wechat/complete` | H5 清除地址栏参数后提交给公众号服务，由后端确定业务回跳地址 |
+| 微信回调 | `/wx/*` | 服务商验签解密，返回明文 `success`、加密 XML 或供微信重试的空响应 |
+| 下游业务服务 | `/api/v1/integration/authorizer-access-token` 或内网 `/inner/*` | 前者使用工作空间访问密钥签名，后者无鉴权，成功为 `code: 0`，仅限受信内网 |
+| MCP 客户端 | `/mcp`、`/api/v1/mcp` | 平台工具与工作空间项目工具分别使用平台令牌和个人令牌 |
+| 运维任务 | `/ops/*`、`GET /health` | 服务商用 `X-Ops-Token` 校验运维请求，未配 `OPS_TOKEN` 时关闭运维路由。探活独立返回 HTTP 状态码 |
 
-## 架构
+两个 Go 服务各自使用 MySQL 和 Redis，通过签名 HTTP 请求互通。服务商的 `/api/v1/internal/oa/*` 和公众号服务的 `/internal/oa/*` 仅供内网调用。共用库通过 Go Module 引入，无需部署。
 
-```
- WeChat servers        Browser             Cron job          Downstream services
-       |                  |                   |                 |            ^
-       | HTTPS            | HTTPS             | HTTPS           | intranet   | event dispatch
-       v                  v                   v                 |            | (HTTP POST)
- +--------------------------------------------------------+     |            |
- | Nginx                                                  |     |            |
- |   /wx/*   /api/admin/v1/*   /ops/*   / (admin static)  |     |            |
- +--------------------------------------------------------+     |            |
-       |                  |                   |                 |            |
-       v                  v                   v                 v            |
- +--------------------------------------------------------------------+      |
- | wx-component-pro-server (Go)                                       |------+
- |   /wx/*        /api/admin/v1/*        /ops/*        /inner/*       |
- +--------------------------------------------------------------------+
-                  |                                  |
-                  v                                  v
-              MySQL 8.0                            Redis
-```
+## 获取代码
 
-- **微信服务器**把 ticket、授权事件、授权方消息推到 `/wx/*`。
-- **浏览器**经 Nginx 打开管理端静态文件，管理端调用同域名下的 `/api/admin/v1/*`。前后端同源部署，会话是 `HttpOnly` + `Secure` Cookie。
-- **下游业务服务**在内网调用 `/inner/*`，并接收本服务转发的授权方消息（事件下推）。
-- **定时任务**调用 `/ops/*` 做数据清理，靠 `X-Ops-Token` 请求头鉴权。
-- 服务端依赖 **MySQL 8.0** 与 **Redis**。所有表的主键由 Redis 计数器生成，所以 Redis 是必需组件。
-
-四类端点的响应格式各不相同：
-
-| 端点 | 调用方 | 响应格式 |
-|------|--------|----------|
-| `/wx/*` | 微信 | 无信封。明文 `success`；处理器出错时回空 body 让微信重推；有被动回复时回加密 XML |
-| `/inner/*` | 下游业务服务 | `{"code":0,"msg":"","data":...}`，`code` 非 0 即失败。无鉴权，只能放在内网 |
-| `/api/admin/v1/*` | 管理端 | HTTP 恒 200。成功 `{"code":200,"data":...}`，失败 `{"code":4xx/5xx,"message":...,"requestId":...}` |
-| `/ops/*` | 定时任务 | 与管理端相同的信封。`OPS_TOKEN` 未配置时整组不注册 |
-
-另有 `GET /health` 供探活，返回真实 HTTP 状态码。
-
-## 仓库结构
-
-本仓库是工作区，八个子项目以 git submodule 引入，各有独立的提交历史：
-
-| 目录 | 仓库链接 | 角色 | 技术栈 |
-|------|----------|------|--------|
-| `wx-component-pro-server` | [GitHub](https://github.com/qiuxsgit/wx-component-pro-server) · [Gitee](https://gitee.com/qiuxsgit/wx-component-pro-server) | 服务端 | Go 1.25.7 · Gin · `database/sql`（纯 SQL）· MySQL 8.0 · Redis |
-| `wx-component-pro-admin` | [GitHub](https://github.com/qiuxsgit/wx-component-pro-admin) · [Gitee](https://gitee.com/qiuxsgit/wx-component-pro-admin) | 管理端 SPA | React 19 · TypeScript · Vite 7 · Tailwind CSS 4 · shadcn/ui |
-| `wx-component-pro-public` | [GitHub](https://github.com/qiuxsgit/wx-component-pro-public) · [Gitee](https://gitee.com/qiuxsgit/wx-component-pro-public) | 公开站（面向客户的官网，纯静态） | Astro 6 · TypeScript · Tailwind CSS 4 |
-| `wx-component-pro-console` | [GitHub](https://github.com/qiuxsgit/wx-component-pro-console) · [Gitee](https://gitee.com/qiuxsgit/wx-component-pro-console) | 微信工作台 | React 19 · TypeScript · Vite · Ant Design 6 |
-| `wx-component-pro-oa-server` | [GitHub](https://github.com/qiuxsgit/wx-component-pro-oa-server) · [Gitee](https://gitee.com/qiuxsgit/wx-component-pro-oa-server) | 公众号专属服务端 | 仅初始化文档 |
-| `wx-component-pro-oa-web` | [GitHub](https://github.com/qiuxsgit/wx-component-pro-oa-web) · [Gitee](https://gitee.com/qiuxsgit/wx-component-pro-oa-web) | 公众号管理前端 | 仅初始化文档 |
-| `wx-component-pro-oa-h5` | [GitHub](https://github.com/qiuxsgit/wx-component-pro-oa-h5) · [Gitee](https://gitee.com/qiuxsgit/wx-component-pro-oa-h5) | 公众号微信内网页与用户网页授权 | 仅初始化文档 |
-| `wx-component-pro-common` | [GitHub](https://github.com/qiuxsgit/wx-component-pro-common) · [Gitee](https://gitee.com/qiuxsgit/wx-component-pro-common) | 服务商与公众号服务的公共库 | Go 1.25.7 · 访问密钥、凭据加密、主键取号 |
-
-现有公众号运营功能仍由服务端和微信工作台提供。参见[公众号代码地图](docs/code-map/oa.md)和[服务协作约定](docs/oa-integration.md)。
-
-工作区根目录还有 `docker-compose.yml`（本地体验环境）和 `docs/`（文档）。
-
-克隆时带上子模块：
+递归克隆会检出父仓记录的子模块版本。日常开发使用 `develop`，[.gitmodules](.gitmodules) 中的 `master` 是发布基线。
 
 ```bash
 git clone --recursive https://gitee.com/qiuxsgit/wx-component-pro-workspace.git
@@ -151,6 +114,8 @@ git submodule update --init
 Gitee 是主仓库，GitHub 上的同名仓库是镜像。
 
 ## 快速上手（5 分钟）
+
+[Docker Compose](docker-compose.yml) 启动 MySQL、Redis、服务商后端、管理端、官网和微信工作台。公众号后端、公众号工作台和 H5 需[单独部署](docs/oa-deployment.md)。
 
 需要 Docker（含 Compose 插件）和 `openssl`。以下命令在工作区根目录执行。
 
@@ -186,6 +151,7 @@ Gitee 是主仓库，GitHub 上的同名仓库是镜像。
 |------|------|
 | <http://localhost:8081> | 管理端（同时反代 `/api/admin/v1/*` 与 `/wx/*`） |
 | <http://localhost:8082> | 公开站 |
+| <http://localhost:8083> | 微信工作台 |
 | `http://127.0.0.1:8080` | 服务端直连，可以试 `/inner/*`，例如 `curl -s http://127.0.0.1:8080/inner/component-access-token` |
 
 注意：
@@ -202,6 +168,9 @@ Gitee 是主仓库，GitHub 上的同名仓库是镜像。
 | [`docs/deployment.md`](docs/deployment.md) | 生产部署：建库、配置、二进制与容器两条路线、Nginx、首次初始化、运维 |
 | [`docs/wechat-platform-setup.md`](docs/wechat-platform-setup.md) | 在微信开放平台创建第三方平台，开发资料各字段怎么填 |
 | [`docs/integration.md`](docs/integration.md) | 下游业务服务接入：`/inner` 接口、错误码、事件下推与被动回复 |
+| [公众号服务协作](docs/oa-integration.md) | 服务边界、会话和双向调用 |
+| [公众号网页授权](docs/oa-web-authorization.md) | 网页授权、身份兑换和 JS-SDK 签名 |
+| [公众号部署](docs/oa-deployment.md) | 工作台域名、授权回跳和运营数据迁移 |
 | [`docs/capability-inventory.md`](docs/capability-inventory.md) | 能力全集、对外契约与实施阶段 |
 | [`docs/code-map/`](docs/code-map/) | 代码地图：接口、业务域、文件位置 |
 
