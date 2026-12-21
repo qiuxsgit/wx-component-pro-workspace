@@ -205,7 +205,6 @@ Notes:
 | [`docs/wechat-platform-setup.md`](docs/wechat-platform-setup.md) | Creating the third-party platform on WeChat Open Platform and filling in its development settings |
 | [`docs/integration.md`](docs/integration.md) | Downstream integration: `/inner` API, error codes, event dispatch and passive replies |
 | [`docs/capability-inventory.md`](docs/capability-inventory.md) | Capability inventory, external contracts and phases |
-| [`docs/superpowers/specs/`](docs/superpowers/specs/) | Design documents |
 | [`docs/code-map/`](docs/code-map/) | Code map: endpoints, domains, file locations |
 
 ## Contributing

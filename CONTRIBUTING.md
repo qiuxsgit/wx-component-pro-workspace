@@ -123,10 +123,10 @@ npm run typecheck && npm run lint && npm run build
 
 向父仓提 PR 时，如果它依赖子模块的新提交，先等子模块的 PR 合并，再更新指针。
 
-## 代码导航与设计文档
+## 代码导航与方案讨论
 
 - 改代码前先看 [`docs/code-map/`](docs/code-map/)，它列出接口、业务域与对应文件。新增、删除、重命名接口或业务域这类结构性改动，请同步更新代码地图。
-- 能力范围与实施顺序见 [`docs/capability-inventory.md`](docs/capability-inventory.md)，较大的改动先在 Issue 里讨论，再对照 [`docs/superpowers/specs/`](docs/superpowers/specs/) 里的设计文档动手。
+- 能力范围与实施顺序见 [`docs/capability-inventory.md`](docs/capability-inventory.md)。较大的改动请先在 Issue 中讨论方案和验收标准。
 
 ## 关于 `CLAUDE.md` 与 `.claude/`
 

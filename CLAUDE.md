@@ -43,8 +43,11 @@ Redis key 前缀 `wxcp:`（含主键计数器 `wxcp:idseq:<表>`）、会话 Coo
 | 文件 | 内容 |
 |------|------|
 | `docs/capability-inventory.md` | 微信服务商**能力全集与实施阶段**（要做什么、按什么顺序做） |
-| `docs/superpowers/specs/` | 各阶段设计文档（怎么做、为什么这么定） |
-| `docs/superpowers/plans/` | 实施计划（逐任务、逐步骤） |
+| `docs/code-map/README.md` | 代码导航与实现入口 |
+
+`docs/superpowers/` 是可选的独立私有仓库，父仓忽略该目录，不登记为子模块。有本地副本时，按需查阅 `specs/` 设计文档和 `plans/` 实施计划。没有副本时，以公开能力清单、代码地图和 Issue 为准，子仓提及的设计资料同样适用。
+
+设计稿放在 `designs/`，调研资料放在 `research/`，过程记录放在 `process/`，附件放在 `assets/`。从工作区根目录用 `git -C docs/superpowers` 单独管理这些文件。提交前确认该目录有自己的 `.git`，不要在父仓强制添加资料、写入私有远端地址或链接到私有文件。运行目录 `.superpowers/` 仅供本地使用。
 
 ## AI 提示词管理（强制）
 

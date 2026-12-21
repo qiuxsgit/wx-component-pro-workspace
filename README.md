@@ -203,7 +203,6 @@ Gitee 是主仓库，GitHub 上的同名仓库是镜像。
 | [`docs/wechat-platform-setup.md`](docs/wechat-platform-setup.md) | 在微信开放平台创建第三方平台，开发资料各字段怎么填 |
 | [`docs/integration.md`](docs/integration.md) | 下游业务服务接入：`/inner` 接口、错误码、事件下推与被动回复 |
 | [`docs/capability-inventory.md`](docs/capability-inventory.md) | 能力全集、对外契约与实施阶段 |
-| [`docs/superpowers/specs/`](docs/superpowers/specs/) | 各阶段设计文档 |
 | [`docs/code-map/`](docs/code-map/) | 代码地图：接口、业务域、文件位置 |
 
 ## 参与贡献

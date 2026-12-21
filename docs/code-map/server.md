@@ -10,16 +10,11 @@
 > **代小程序开发全流程（计划 C 服务端，能力清单 §1.4）完成**
 > （模板库 + commit/提审/发布/回退 + 域名与隐私 + 三个代码审核回调处理器 + 管理端写接口）。
 > **S4（授权方业务消息转发下游）已完成**（2026-08-17，新域 `internal/dispatch`）——
-> 见 [`../capability-inventory.md`](../capability-inventory.md) §1.3 与
-> [`../superpowers/specs/2026-08-17-authorizer-event-dispatch-design.md`](../superpowers/specs/2026-08-17-authorizer-event-dispatch-design.md)。
-> **令牌申请审计已完成**（2026-09-12，新域 `internal/tokenaudit` + `internal/opsapi`，新顶层组 `/ops`）——
-> 见 [`../superpowers/specs/2026-09-12-token-audit-design.md`](../superpowers/specs/2026-09-12-token-audit-design.md)。
-> **多租户 P1 基础层已完成**（错误子码、数据表、权限清单与仓储）。阶段范围见
-> [多租户 P1 计划](../superpowers/plans/2026-12-03-multi-tenant-p1-foundation.md)。
-> **多租户 P2** 接入租户侧登录、会话、自助建租户与租户列表，见
-> [多租户 P2 计划](../superpowers/plans/2026-12-03-multi-tenant-p2-auth.md)。
-> **多租户 P3–P5** 覆盖租户成员与权限、授权方归属、模板范围、平台管理和写操作审计，见
-> [多租户 P3–P5 计划](../superpowers/plans/2026-12-03-multi-tenant-p3-p5.md)。
+> 见[能力清单](../capability-inventory.md) §1.3。
+> **令牌申请审计已完成**（2026-09-12，新域 `internal/tokenaudit` + `internal/opsapi`，新顶层组 `/ops`）。
+> **多租户 P1 基础层已完成**（错误子码、数据表、权限清单与仓储）。
+> **多租户 P2** 接入租户侧登录、会话、自助建租户与租户列表。
+> **多租户 P3–P5** 覆盖租户成员与权限、授权方归属、模板范围、平台管理和写操作审计。
 
 > **[重要] 服务商四件套不来自环境变量**：`component_appid` / `app_secret` / `token` /
 > `encoding_aes_key` 存在 `system_config` 的服务商专用行（后三项 AES-256-GCM 密文），由 `/setup`
@@ -715,12 +710,12 @@ DDL 三个目录：`sqls/develop/develop.sql`（未归档增量，新 DDL 只追
 | `migrate-platform-settings [--rollback \| --from-legacy]` | 手动预置平台 KV，或按指定方向同步两项旧额度 | `cmd/admin-cli/migrate_platform_settings.go`，事务内执行。 |
 | `sync-authorizers [--dry-run]` | 拉微信侧全量 appid 与本地对账 | **[重要] 能发现"微信有本地无"，但补不回凭据**——`api_get_authorizer_list` 只返回 appid 不返回 `refresh_token`。分页三条终止条件：不足一页 / 返回 0 条 / `maxPages` 安全阀（**耗尽时返回 `nil` 报错，不返回部分结果**，否则对账结论会错得离谱却看不出来） |
 
-**[重要] 对账的"本地有没有"以凭据为判据，不是以账号信息行为判据**（设计 §8）：
+**[重要] 对账的"本地有没有"以凭据为判据，不是以账号信息行为判据**：
 判据是 `ListAppIDsWithRefreshToken`（`authorizer_token.refresh_token <> ''`），**不是** `ListAppIDs`（`authorizer` 表）。
 原因：两张表本来就可能不同步——**账号信息可再生**（拉一次微信即可），**凭据不可再生**。
 用账号信息行当判据，遇到「有凭据但缺账号信息」就会误报成"需要商户重新授权"，
 而那是本项目最不该发的指令。
-授权落库时账号信息那一步失败只记 Warn 不中断，所以 `authorizer` 表可能比凭据表少。**改这条前先读设计文档 §8。**
+授权落库时账号信息那一步失败只记 Warn 不中断，所以 `authorizer` 表可能比凭据表少。
 
 四类输出，前后两类**语义相反，文案刻意写死不可混**：
 

@@ -3,7 +3,8 @@
 # pnpm 本地依赖缓存
 /.pnpm-store/
 
-# SDD 本地草稿数据，不纳入版本控制
+# 研发资料独立管理，运行草稿仅保留在本地
+/docs/superpowers/
 .superpowers/
 
 # Claude Code 本地工作目录
