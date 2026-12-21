@@ -99,12 +99,12 @@
 | GET | /materials、/materials/detail、/materials/file | 读取永久素材及历史图文分组。文件同源读取，支持 Range |
 | POST | /materials、/article-images | `oa.content.manage`，分别上传永久素材与正文图片 |
 | DELETE | /materials | `oa.content.manage`，图片、视频、语音支持删除 |
-| GET | /drafts、/drafts/detail | 分组读取，其中详情返回组版本及各篇版本 |
-| POST / PATCH / DELETE | /drafts | `oa.content.manage`，新建或另存整组、按篇更新、删除整组 |
+| GET | /drafts、/drafts/detail | 分组读取，详情返回组版本及各篇版本。关联稿通过 `PlatformDraftLink` 返回 `platform_draft_id`，`platform_current=true` 表示当前关联，其他关联为历史稿。 |
+| POST / PATCH / DELETE | /drafts | `oa.content.manage`，新建或另存整组、按篇更新、按版本删除整组。关联微信稿也可删除，删除当前关联会清空推送状态，保留平台原稿。 |
 | GET | /platform-drafts、/platform-drafts/:id | 按空间和公众号读取平台草稿、当前版本、最后推送版本、微信状态及发布锁。 |
 | POST / PATCH | /platform-drafts、/platform-drafts/:id | `oa.content.manage`，创建或按版本保存整组平台草稿。标题、正文和封面可暂空。 |
 | POST | /platform-drafts/import-wechat、/platform-drafts/:id/copy | `oa.content.manage`，按篇导入支持的普通微信图文，或按篇复制平台稿。 |
-| POST | /platform-drafts/:id/push、/platform-drafts/:id/push/resolve | `oa.content.manage`，映射图片到微信，按版本推送。异常时核对、解除或确认另推新稿。 |
+| POST | /platform-drafts/:id/push、/platform-drafts/:id/push/resolve | `oa.content.manage`，映射图片到微信，按版本推送。重复推送复用微信稿，篇数变化或微信端改动时提示冲突。结果不明时核对或解除。 |
 | POST | /platform-drafts/:id/publish | `oa.publish`，核对平台版本及关联微信草稿后直接提交。 |
 | POST / GET | /draft-assets、/draft-assets/:id | 上传需要 `oa.content.manage`，JPEG/PNG 存入 GFS，账号成员通过同源稳定 ID 读取。 |
 | POST | /image-jobs/quote、/image-jobs | `oa.content.manage`，报价和幂等开启生图任务。 |
