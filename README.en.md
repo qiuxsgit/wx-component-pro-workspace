@@ -2,7 +2,7 @@
 
 An open-source implementation of a WeChat Open Platform third-party platform (服务商), single-provider mode, Go + React.
 
-[![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-blue.svg)](LICENSE)
+[![License: AGPL-3.0-only](https://img.shields.io/badge/license-AGPL--3.0--only-blue.svg)](LICENSE)
 
 [中文](README.md) | English
 
@@ -216,4 +216,8 @@ Report security issues privately as described in [`SECURITY.md`](SECURITY.md). D
 
 ## License
 
-[GPL-3.0](LICENSE)
+[AGPL-3.0-only](LICENSE)
+
+This workspace and its eight subprojects use the GNU Affero General Public License v3.0 only. Commercial use and self-hosting are permitted. Third-party components retain their respective licenses.
+
+If you modify the software and let users interact with it over a network, you must prominently offer those users access to the corresponding source of the running version at no charge, as specified in section 13. When distributing copies, follow sections 4–6. Earlier releases retain their original licenses.

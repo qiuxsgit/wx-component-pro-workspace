@@ -2,7 +2,7 @@
 
 微信开放平台第三方平台（服务商）的开源实现，单服务商模式，Go + React。
 
-[![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-blue.svg)](LICENSE)
+[![License: AGPL-3.0-only](https://img.shields.io/badge/license-AGPL--3.0--only-blue.svg)](LICENSE)
 
 中文 | [English](README.en.md)
 
@@ -214,4 +214,8 @@ Gitee 是主仓库，GitHub 上的同名仓库是镜像。
 
 ## 许可证
 
-[GPL-3.0](LICENSE)
+[AGPL-3.0-only](LICENSE)
+
+本工作区及八个子项目采用 GNU Affero 通用公共许可证第 3 版，允许商用和自行部署。第三方组件保留各自的许可证。
+
+如果你修改本软件并通过网络向用户提供交互服务，须按第 13 条在显著位置向这些用户提供免费获取所运行版本对应源码的方式。分发副本时请遵守第 4–6 条。此前已发布的版本仍适用各自原有的许可证。
