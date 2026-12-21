@@ -27,7 +27,7 @@
 
 控制台同源 `POST .../oa-entry` 签发 60 秒一次性短码。浏览器表单将短码和 state POST 到 OA `/api/oa/v1/handoff/complete`；OA 校验来源和临时 Cookie 后通过 HMAC `POST /api/v1/internal/oa/handoff` 兑换。服务商原子消费、核对证明、原会话和当前归属，返回仅用于 OA 的会话引用。同一原会话和 OA 来源的多标签页共享一个有效代际；使用条件原子续期，过期后再次交接生成新随机代际，不恢复之前过期的引用。OA 以 `__Host-wxcp_oa_session` 保存引用，303 到 `/tenants/:tid/authorizers/:appid` 的概览、`access-keys`、`docs`、`content`、`menu`、`auto-reply` 或 `editor`。表单可另带白名单业务查询 `query`，仅支持内容栏目、发布任务和草稿标识。不把短码放到 URL、存储或日志。回跳标记仅用于避免 Cookie 不可用时的重定向循环，不参与鉴权。
 
-服务商 `/api/v1/internal/oa/{site,origins,session,handoff,account,authorizer-token,oauth-exchange}` 沿用独立签名。`site` 读取公开品牌，OA 通过 `GET /api/oa/v1/site` 对外提供平台名称、图标和公众号关注信息。独立模式 `session` 仅接受 OA 引用，实时验证原会话、成员和账号，按确认的有效期续期。退出、修改密码或撤权后下次请求即拒绝；401 重新登录，403 说明无权访问，不自动跳转。未配置两个来源时保留同源 `wxcp_user_session` 与 `/oa/` 前缀，不注册交接接口。接入密钥和在途授权继续绑定发放时的账号归属版本。
+服务商 `/api/v1/internal/oa/{site,origins,session,handoff,account,authorizer-token,oauth-exchange}` 沿用独立签名。`site` 读取公开品牌，OA 通过 `GET /api/oa/v1/site` 对外提供平台名称、图标和公众号关注信息。`origins` 同时返回 `console_origin`、`oa_console_origin` 与 `oa_auth_origin`。网页授权按请求读取最后一项，用于生成授权链接、构建 H5 回跳和校验浏览器来源。独立模式 `session` 仅接受 OA 引用，实时验证原会话、成员和账号，按确认的有效期续期。退出、修改密码或撤权后下次请求即拒绝；401 重新登录，403 说明无权访问，不自动跳转。未配置两个来源时保留同源 `wxcp_user_session` 与 `/oa/` 前缀，不注册交接接口。接入密钥和在途授权继续绑定发放时的账号归属版本。
 
 浏览器不接触服务间密钥，公众号服务不直接读写服务商的用户表或会话存储。OA 密钥管理采用独立权限 `oa.access_key.manage`，不复用工作空间机器密钥的权限；沿用所有者授予管理员的策略。
 

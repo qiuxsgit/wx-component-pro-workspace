@@ -286,7 +286,7 @@ token 字段时，直接序列化会静默泄露。同理 `authorizers/:appid` �
 
 | | METHOD | 路径 | 文件 | 说明 |
 |--|--------|------|------|------|
-| 🌐 | GET | /api/public/v1/site | `internal/router/router.go` | 返回 `{console_url,project_mcp_origin?,platform_name,icon_url,wechat_name,wechat_guide,wechat_qrcode_url}`。配置 `USER_AUTH_PUBLIC_ORIGINS` 后，`internal/userapi/auth.go` 的 `PublicOrigin` 提供首个来源作为 `public_url`。官网与工作台共用，响应禁止缓存 |
+| 🌐 | GET | /api/public/v1/site | `internal/router/router.go` | 返回 `{console_url,project_mcp_origin?,platform_name,icon_url,wechat_name,wechat_guide,wechat_qrcode_url}`。`internal/platformsetting/site.go` 的 `Site` 返回 `user_auth_public_origins` 首项作为 `public_url`。官网与工作台共用，响应禁止缓存 |
 
 ## 租户侧接口（前缀 `/api/v1`）
 
@@ -300,7 +300,7 @@ token 字段时，直接序列化会静默泄露。同理 `authorizers/:appid` �
 | HMAC | POST | /internal/oa/{storage,audit} | `internal/userapi/oa_shared.go` | 签发 GFS 短期上传/读取凭证、按会话和绑定版本记录成员操作。 |
 | HMAC | POST | /internal/oa/images/{model,quote,begin,entry,finish,generate,submit,query,download} | `internal/userapi/oa_images.go` | 模型选择、图片计费、执行、查询及下载。模型密钥留在服务商。 |
 | HMAC | POST | /internal/oa/site | `internal/userapi/oa_integration.go`、`cmd/server/tenant_auth.go` | `oaSite` 核验签名后调用 `settings.PublicSite`，为公众号工作台读取管理端配置的公开品牌。 |
-| HMAC | POST | /internal/oa/origins | `internal/userapi/oa_integration.go` | 请求体 `{}`，返回系统设置中的 `console_origin` 和 `oa_console_origin`。 |
+| HMAC | POST | /internal/oa/origins | `internal/userapi/oa_integration.go` | 请求体 `{}`，返回系统设置中的 `console_origin`、`oa_console_origin` 和 `oa_auth_origin`。 |
 | HMAC | POST | /internal/oa/handoff | `internal/userapi/oa_handoff.go` | 服务商一次性消费短码，核验浏览器绑定、原会话、账号归属和成员，返回 OA 专用引用；`oaSession` 每次回查原会话。 |
 | HMAC | POST | /internal/oa/{session,account,authorizer-token,oauth-exchange} | `internal/userapi/oa_integration.go` | 完整前缀 `/api/v1`，只供平台内部，独立 Redis nonce 命名空间；核验会话、权限和归属版本。`session` 同时返回昵称、脱敏手机号、空间名称和可访问账号的头像。网页能力另验权限集 4。operations 用于核对运营归属、获取或刷新授权方令牌。`oaTokenError` 将微信 61004 映射为 `SubOAIPDenied`（50202），不透传原始报错。 |
 | 🔒 | POST | /integration/authorizer-access-token | `internal/userapi/access_keys.go` | `exchangeAccessKey` 使用[公共库](common.md)的 `accesskey.Parse` 和 `Signature.Verify` 校验 HMAC-SHA256 签名（方法、路径、AccessKey、时间戳、随机数、原始 JSON 正文），`Cache.SetNX` 按密钥和随机数防重放，返回 `data.access_token`。由 `cmd/server/tenant_auth.go` 注入 `KeyBox`、缓存、授权方令牌提供器与令牌审计。 |
@@ -317,7 +317,7 @@ token 字段时，直接序列化会静默泄露。同理 `authorizers/:appid` �
 | 🔒 | POST | /auth/phone/sms-code | `internal/userapi/phone.go` | 消费图形验证码。省略 `new_phone` 时给当前手机号发码，指定新号时要求当前会话的旧号验证仍有效 |
 | 🔒 | POST | /auth/phone/verify | `internal/userapi/phone.go` | 消费当前手机号短信验证码，为当前账号和会话保存五分钟换号证明 |
 | 🔒 | PUT | /auth/phone | `internal/userapi/phone.go` | 消费绑定到换号证明的新号验证码并更新手机号。成功后清 Cookie 和旧会话。`40009` 表示需要重新验证旧号，`40916` 表示新号被其他账号使用 |
-| 🔒 | GET | /auth/site-session | `internal/userapi/auth.go` | 用工作台会话返回 `{phone_masked, nickname?}`。仅 `USER_AUTH_PUBLIC_ORIGINS` 配置的官网来源可跨域读取 |
+| 🔒 | GET | /auth/site-session | `internal/userapi/auth.go` | 用工作台会话返回 `{phone_masked, nickname?}`。`requirePublicOrigin` 按请求调用 `platformsetting.Repository.PublicOrigins` 核对官网来源 |
 | 🔒 | GET | /tenants | `internal/userapi/tenants.go` | 当前账号的租户成员关系，含标识和备注 |
 | 🔒 | POST | /tenants | `internal/userapi/tenants.go` | 按额度自助建租户，接收 `{name,identifier?,remark?}`。标识留空随机生成，重复返回 `40917` |
 | 🔒 | GET | /invitations | `internal/userapi/management.go` | 查当前账号待办邀请 |
@@ -675,7 +675,7 @@ DDL 三个目录：`sqls/develop/develop.sql`（未归档增量，新 DDL 只追
 | 数据库 | `internal/database/` | `Open()` 连接池 + 5s ping；`IsDuplicateKey(err, indexName)` **必须比对索引名**（1062 不区分 PRIMARY 与业务键） |
 | 发布 SQL | `internal/sqlscript/` | `Split` 切分 SQL，`Execute` 用同一 MySQL 会话持锁并逐条执行。只跳过单次新增列或索引的对应重复错误。 |
 | 缓存 | `internal/cache/` | `Cache` 与 Local/Redis 实现，`New(ctx, cfg)` 构造并探活。`auth_local.go`、`auth_redis.go` 提供按值原子续期 `RefreshIfEqual`（OA 会话代际）、原子消费、条件更新、滑动计数、额度预留和索引会话操作 |
-| 租户账号与授权配置 | `internal/config/tenant_auth.go` | `LoadTenantAuth` 读取 `CAPTCHA_PROVIDER`、`USER_AUTH_PUBLIC_ORIGINS` 和 OA 入站凭据。扫码回调按系统设置取首个主机。 |
+| 租户账号与授权配置 | `internal/config/tenant_auth.go` | `LoadTenantAuth` 读取 `CAPTCHA_PROVIDER` 和 OA 入站凭据。扫码回调按系统设置取首个主机。 |
 | 响应助手 | `internal/httpx/envelope.go`、`subcode.go`、`inner.go` | 标准信封入口 `OK`/`Created`/`NoData`/`ErrorL`/`ErrorS`/`Fail`，操作审计用 `Result` 取实际响应码。通用错误子码为 `code*100`。`InnerOK`/`InnerFail` 写兼容信封，并设置 `InnerCodeKey`/`InnerMsgKey` 供令牌审计读取 |
 | 操作审计 | `internal/oplog/` | `Middleware` 记录已认证的写操作，`SetActor`/`SetTarget`/`SetDetail` 补充快照，`Repository.Append`/`List` 追加与查询。`adminapi.API.write` 使用当前平台账号 ID 与用户名。手机号查看通过 `Writer.Append` 同步追加记录 |
 | 上游错误 | `internal/upstreamerr/errors.go` | 共享 `MPFail`、`TokenFail`、`TokenFailStatus`，保留管理端原有子码、状态码和文案 |
@@ -740,4 +740,4 @@ DDL 三个目录：`sqls/develop/develop.sql`（未归档增量，新 DDL 只追
 
 - `internal/authorizer/tenants.go` → `OABinding`：核对账号大小写、类型、当前有效归属及撤权时间，向 OA 提供绑定版本。
 - `internal/bootstrap/providers.go` → `OAExchangeWebCode` 复用服务商令牌；`pkg/wxopen/officialoauth.go` 调微信代公众号换码与用户信息，只回身份标识。身份不完整或 OpenID 不一致时，`ErrOfficialOAuthIdentity` 由 `oaOAuthExchange` 映射为 `internal/httpx/subcode.go` 的 `SubOAInvalidIdentity`（50201）。
-- `internal/config/tenant_auth.go` / `cmd/server/tenant_auth.go`：`OA_INBOUND_ACCESS_KEY` 与 `OA_INBOUND_ACCESS_SECRET` 成对配置，出站优先使用 `OA_SERVICE_URL`，未配置时使用 K3s 注入的同命名空间 OA Service 地址，工作台地址由 `internal/platformsetting/console.go` 按请求读取，服务间签名要求 Redis。原 `/inner` 和工作空间密钥接口不变。
+- `internal/config/tenant_auth.go` / `cmd/server/tenant_auth.go`：`OA_INBOUND_ACCESS_KEY` 与 `OA_INBOUND_ACCESS_SECRET` 成对配置，出站优先使用 `OA_SERVICE_URL`，未配置时使用 K3s 注入的同命名空间 OA Service 地址，官网来源、工作台和公众号网页授权地址由 `internal/platformsetting/console.go` 按请求读取，服务间签名要求 Redis。原 `/inner` 和工作空间密钥接口不变。

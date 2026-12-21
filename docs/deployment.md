@@ -115,7 +115,7 @@ WHERE id = :attempt_id;
 
 缺少小程序授权凭据时，由小程序管理员回到原工作空间授权该已有账号。已有凭据而归属未完成时，平台在管理端核对后处理归属。
 
-官网与工作台共用会话时，使用同一主域下的 HTTPS 子域，例如 `www.example.com` 和 `console.example.com`。在管理端「平台 → 官网设置」填 `https://console.example.com`。官网在同源 `/api/public/v1/site` 读取该地址；留空时隐藏工作台和登录入口。服务端配置 `USER_AUTH_PUBLIC_ORIGINS=https://www.example.com`。多个官网访问地址以逗号分隔，每项填浏览器使用的完整来源，包含协议和必要的端口。请将承载接口文档的官网放在第一项。服务端通过官网配置接口的 `public_url` 返回首项，工作台「访问密钥」据此打开令牌接口文档。未配置时隐藏文档入口。官网通过工作台的 `/api/v1/auth/site-session` 读取脱敏登录状态。工作区 Compose 可在管理端填 `http://localhost:8083`，官网从 `http://localhost:8082` 访问。
+官网与工作台共用会话时，使用同一主域下的 HTTPS 子域，例如 `www.example.com` 和 `console.example.com`。在管理端「平台 → 官网设置」填 `https://console.example.com`。官网在同源 `/api/public/v1/site` 读取该地址；留空时隐藏工作台和登录入口。在「平台设置 → 系统设置 → 官网来源」填 `https://www.example.com`。多个官网访问地址以逗号分隔，每项填浏览器使用的完整来源，包含协议和必要的端口。请将承载接口文档的官网放在第一项。服务端通过官网配置接口的 `public_url` 返回首项，工作台「访问密钥」据此打开令牌接口文档。未配置时隐藏文档入口。官网通过工作台的 `/api/v1/auth/site-session` 读取脱敏登录状态。工作区 Compose 可在管理端填 `http://localhost:8083`，官网从 `http://localhost:8082` 访问。
 
 ### 3.2 每台机专属的值：`.env.host`
 

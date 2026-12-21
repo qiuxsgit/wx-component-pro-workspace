@@ -13,3 +13,7 @@ echo "mysql-init: 执行 $latest"
 mysql --protocol=socket -uroot -p"$MYSQL_ROOT_PASSWORD" "$MYSQL_DATABASE" < "$latest"
 echo "mysql-init: 执行 develop.sql"
 mysql --protocol=socket -uroot -p"$MYSQL_ROOT_PASSWORD" "$MYSQL_DATABASE" < /schema/develop/develop.sql
+
+# Compose 新库的官网入口。之后从管理端修改。
+mysql --protocol=socket -uroot -p"$MYSQL_ROOT_PASSWORD" "$MYSQL_DATABASE" \
+  -e "UPDATE system_config SET config_value='http://localhost:8082' WHERE config_key='user_auth_public_origins' AND config_value=''"

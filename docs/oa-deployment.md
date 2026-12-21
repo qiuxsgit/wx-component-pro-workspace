@@ -14,15 +14,17 @@
 
 | 配置键 | 迁移及用途 |
 | --- | --- |
+| `user_auth_public_origins` | 官网来源。英文逗号分隔，第一项用作工作台的官网入口。留空关闭官网登录态查询。 |
+| `oa_auth_origin` | 公众号网页授权地址。填写独立 HTTPS 根地址，不含回调路径。留空暂停发起和完成网页授权。 |
 | `console_origin` | 微信工作台地址。升级时从原官网设置的 `platform_setting.console_url` 复制一次，此后官网设置和系统设置共用这个键。 |
 | `oa_console_origin` | 独立公众号工作台 HTTPS 地址。与微信工作台同站、不同主机、均不带端口。留空沿用 `/oa/` 同源模式。 |
 | `user_auth_redirect_hosts` | 留空使用微信工作台主机。需要多主机时填完整列表，英文逗号分隔，首项用于扫码回调。 |
 | `project_mcp_origin` | 留空跟随微信工作台，独立提供个人项目 MCP 时填其根地址。 |
 
-已有独立部署应先把原域名转入上述设置，再移除两端的域名环境变量。网页授权使用的 `OA_AUTH_ORIGIN` 独立保留，H5、OAuth 和 JS-SDK 路径不变。
+升级时先执行增量 SQL，在系统设置中把原 `USER_AUTH_PUBLIC_ORIGINS` 和 `OA_AUTH_ORIGIN` 的值分别填入「官网来源」和「公众号网页授权地址」。新装时两项默认留空。先升级服务商再升级 OA 服务，确认新请求使用正确域名后移除旧环境变量。旧版服务回滚时须保留原配置。更换授权域名后，尚未完成的微信授权可能需要重新发起。
 
 1. 准备 DNS、TLS 和两个主机的 Ingress。保留现有域，先验证新域和待切换的服务版本；如需新旧并行，独立部署新配置的后端和 OA Web，勿在旧流量上先行切换单个后端。
-2. 先核对微信平台回调白名单、扫码登录和 MCP 客户端。官网的登录态查询来源仍由 `USER_AUTH_PUBLIC_ORIGINS` 单独控制。
+2. 先核对微信平台回调白名单、扫码登录和 MCP 客户端。官网登录态查询只允许系统设置中列出的完整来源。
 3. OA Web 独立站就绪探针使用 `/`。控制台 `/` 转控制台服务，保留现有 `/api/v1/`、`/api/public/v1/site`、流式及上传路径，禁止 `/api/v1/internal/oa/` 公网访问。新 OA 主机 `/api/oa/v1/` 原样转 OA Server，`/` 转 OA Web。不要把控制台 `/oa-entry` 交给 OA Web。更新 Jenkins 中的 Ingress 和探针，避免下次部署覆盖。
 4. 所有反代保留浏览器原始 Host、Origin、方法和请求体；独立 OA 运营路由核验 Host，控制台来源须允许向固定 OA 域表单 POST（CSP `form-action`，控制台用 `strict-origin` 以保留 Origin）。交接路径关闭缓存及访问日志，禁止记录正文、Cookie 和参数。Nginx 示例见 [独立站路由片段](oa-console-nginx.md)。旧域只对明确的普通页面做临时跳转，不把未知参数、登录或微信回调票据带到新域。
 5. 新域通过内部预验后统一切换外部反代，核对官网返回的 `console_url` 与新控制台一致。首次访问新域需登录一次。验证工作台入口、深链、账号切换、退出、已有旧书签、H5 路径和无权响应。旧入口别名仅过渡使用；回滚时恢复上个版本的路由、匹配模式的服务配置及前端镜像和官网链接。
@@ -32,7 +34,7 @@
 | 位置 | 配置 |
 | --- | --- |
 | 服务商 | `MC_TYPE=redis`；`OA_INBOUND_ACCESS_KEY=ak_…` 和 `OA_INBOUND_ACCESS_SECRET` 同时设置；独立生成至少 32 字符高熵密钥。留空时不挂服务间接口，工作台不显示 OA 入口。 |
-| OA Server | `PROVIDER_URL` 指向服务商内网 HTTPS 来源，`PROVIDER_ACCESS_KEY`/`PROVIDER_ACCESS_SECRET` 与服务商入站值对应；`OA_ENCRYPTION_KEY` 用独立 32 字节 hex 主密钥，不得和服务商共用；`OA_AUTH_ORIGIN` 为固定授权域 HTTPS 来源，不带结束斜线；其余见子仓 `.env.example`。 |
+| OA Server | `PROVIDER_URL` 指向服务商内网 HTTPS 来源，`PROVIDER_ACCESS_KEY`/`PROVIDER_ACCESS_SECRET` 与服务商入站值对应；`OA_ENCRYPTION_KEY` 用独立 32 字节 hex 主密钥，不得和服务商共用；其余见子仓 `.env.example`。 |
 | 同源兼容模式 | 保留工作台现有 `/api/v1/`，拦截 `/api/v1/internal/oa/`（按内网主机另设入口）；原样转发 `/oa/` 到 OA Web、`/api/oa/v1/` 到 OA Server。OA Web 和控制台必须同浏览器来源，不能通过跨域 CORS 共享会话。 |
 | 统一授权域 | `/h5/oauth/callback` 和 H5 `/assets/` 到 OA H5；`/oauth/authorize`、`/oauth/wechat/complete`、`/oauth/exchange` 与 `/jssdk/sign` 到 OA Server。勿开放运营管理接口。 |
 
