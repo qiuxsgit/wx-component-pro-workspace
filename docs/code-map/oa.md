@@ -124,9 +124,9 @@
 | `official_reply` | `internal/officialreply/repository.go` | 按 AppID 和 ownership_binding 唯一保存空间、版本、开关和规则。重新绑定后旧规则不参与匹配。DDL 在 `sqls/init.sql`。 |
 | `official_menu_workspace`、`official_menu_pending` | `internal/officialmenu/repository.go` | 前者按工作空间与 AppID 保存各套菜单草稿。后者按 AppID 唯一占用尚未确认的线上操作。DDL 在 `sqls/init.sql`。 |
 | `official_publish_job` | `internal/officialcontent/repository.go` | 按空间和账号读取发布快照。微信任务 ID 在账号内唯一，草稿在账号内只能有一个活动槽位，按递增版本更新。DDL 在 `sqls/init.sql`。 |
-| `official_platform_draft` | `internal/officialcontent/platform_draft.go` | 工作空间和公众号内的图文组、整组版本和推送版本。发布状态及原稿锁随发布任务更新。 |
+| `official_platform_draft` | `internal/officialcontent/platform_draft.go` | 工作空间和公众号内的图文组、整组版本和推送版本。`currentWechatMedia` 兼容旧稿回读未确认时的关联。发布状态及原稿锁随发布任务更新。 |
 | `official_draft_asset` · `official_draft_media` | `internal/officialcontent/{draft_asset,draft_push_repository}.go` | 资产保存 GFS 来源和文件 ID。正文 URL 按公众号、GFS 来源和文件唯一；封面写入 `official_platform_draft.cover_uploads` 的单篇回执，首次推送时可沿用历史封面记录。 |
-| `official_draft_push` · `official_draft_push_link` | `internal/officialcontent/draft_push_repository.go` | 推送尝试保留发送快照、核对基准和状态。微信媒体 ID 的历史关联阻止从旧入口发布过期稿。 |
+| `official_draft_push` · `official_draft_push_link` | `internal/officialcontent/draft_push_repository.go` | 推送尝试保留发送快照、核对基准和状态。`attachPushMedia` 在创建成功时记录微信媒体 ID。历史关联阻止从旧入口发布过期稿。 |
 | `official_image_job` | `internal/officialcontent/image_job.go` | 按空间、公众号、草稿和篇目取回图片任务。请求键幂等，保留资产与钱包关联。 |
 | `official_image_job_request`、`official_image_job_input`、`official_image_job_attempt`、`official_image_job_toapis`、`official_image_job_webhook_event` | `internal/officialcontent/{image_async_store,image_result,image_webhook}.go` | 独立保存请求和输入引用、执行租约、上游任务与结算回执、验签后的事件收件记录。 |
 
