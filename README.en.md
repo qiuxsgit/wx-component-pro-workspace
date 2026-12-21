@@ -122,16 +122,16 @@ The four endpoint groups use different response formats:
 
 This is the workspace repository. The eight sub-projects are git submodules, each with its own history:
 
-| Directory | Role | Stack |
-|-----------|------|-------|
-| [`wx-component-pro-server`](https://gitee.com/qiuxsgit/wx-component-pro-server) | Server | Go 1.25.7 · Gin · `database/sql` (plain SQL) · MySQL 8.0 · Redis |
-| [`wx-component-pro-admin`](https://gitee.com/qiuxsgit/wx-component-pro-admin) | Admin SPA | React 19 · TypeScript · Vite 7 · Tailwind CSS 4 · shadcn/ui |
-| [`wx-component-pro-public`](https://gitee.com/qiuxsgit/wx-component-pro-public) | Public website (static) | Astro 6 · TypeScript · Tailwind CSS 4 |
-| [`wx-component-pro-console`](https://gitee.com/qiuxsgit/wx-component-pro-console) | WeChat workspace | React 19 · TypeScript · Vite · Ant Design 6 |
-| [`wx-component-pro-oa-server`](https://gitee.com/qiuxsgit/wx-component-pro-oa-server) | WeChat Official Account backend | Documentation only |
-| [`wx-component-pro-oa-web`](https://gitee.com/qiuxsgit/wx-component-pro-oa-web) | WeChat Official Account management UI | Documentation only |
-| [`wx-component-pro-oa-h5`](https://gitee.com/qiuxsgit/wx-component-pro-oa-h5) | In-WeChat pages and user authorization for Official Accounts | Documentation only |
-| [`wx-component-pro-common`](https://gitee.com/qiuxsgit/wx-component-pro-common) | Shared Go library for the platform and Official Account services | Go 1.25.7 · Request signing, credential encryption and ID generation |
+| Directory | Repositories | Role | Stack |
+|-----------|--------------|------|-------|
+| `wx-component-pro-server` | [GitHub](https://github.com/qiuxsgit/wx-component-pro-server) · [Gitee](https://gitee.com/qiuxsgit/wx-component-pro-server) | Server | Go 1.25.7 · Gin · `database/sql` (plain SQL) · MySQL 8.0 · Redis |
+| `wx-component-pro-admin` | [GitHub](https://github.com/qiuxsgit/wx-component-pro-admin) · [Gitee](https://gitee.com/qiuxsgit/wx-component-pro-admin) | Admin SPA | React 19 · TypeScript · Vite 7 · Tailwind CSS 4 · shadcn/ui |
+| `wx-component-pro-public` | [GitHub](https://github.com/qiuxsgit/wx-component-pro-public) · [Gitee](https://gitee.com/qiuxsgit/wx-component-pro-public) | Public website (static) | Astro 6 · TypeScript · Tailwind CSS 4 |
+| `wx-component-pro-console` | [GitHub](https://github.com/qiuxsgit/wx-component-pro-console) · [Gitee](https://gitee.com/qiuxsgit/wx-component-pro-console) | WeChat workspace | React 19 · TypeScript · Vite · Ant Design 6 |
+| `wx-component-pro-oa-server` | [GitHub](https://github.com/qiuxsgit/wx-component-pro-oa-server) · [Gitee](https://gitee.com/qiuxsgit/wx-component-pro-oa-server) | WeChat Official Account backend | Documentation only |
+| `wx-component-pro-oa-web` | [GitHub](https://github.com/qiuxsgit/wx-component-pro-oa-web) · [Gitee](https://gitee.com/qiuxsgit/wx-component-pro-oa-web) | WeChat Official Account management UI | Documentation only |
+| `wx-component-pro-oa-h5` | [GitHub](https://github.com/qiuxsgit/wx-component-pro-oa-h5) · [Gitee](https://gitee.com/qiuxsgit/wx-component-pro-oa-h5) | In-WeChat pages and user authorization for Official Accounts | Documentation only |
+| `wx-component-pro-common` | [GitHub](https://github.com/qiuxsgit/wx-component-pro-common) · [Gitee](https://gitee.com/qiuxsgit/wx-component-pro-common) | Shared Go library for the platform and Official Account services | Go 1.25.7 · Request signing, credential encryption and ID generation |
 
 Existing Official Account management features still run in the server and console. See the [migration map](docs/code-map/oa.md) and [service integration design](docs/oa-integration.md).
 
