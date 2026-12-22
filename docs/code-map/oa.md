@@ -14,6 +14,7 @@
 | --- | --- | --- |
 | OA 数据库升级 | `cmd/execute-sql/main.go`、`Dockerfile`、`sqls/{publication,fans,analytics}.sql` | 测试 Jenkins 在集群中用本次镜像运行 `/usr/local/bin/execute-sql`。仅从该版本 Secret 引用数据库字段，增量全部成功后才滚动部署。 |
 | OA Server 装配 | `cmd/server/main.go`、`internal/httpapi/router.go` | `GET /health`；配置服务商才启用运营路由，同时配置 OA 主密钥启用密钥管理、OAuth 及 JS-SDK。网页授权地址由服务商按请求提供。 |
+| OA Redis | `internal/cache/cache.go` | `NewRedisClient` 供服务端与 `cmd/migrate-operations` 的目标库共用，读取 `REDIS_DB`，默认 0。迁移源库独立使用 `SOURCE_REDIS_DB`。 |
 | 独立站交接 | `internal/httpapi/handoff.go`、`internal/provider/client.go` | `provider.Client.ConsoleOrigins` 通过内部签名接口读取两个工作台地址及 `oa_auth_origin`，`NewOrigins` 校验来源，`RegisterConsole` 装配 `GET /api/oa/v1/handoff/start`、`POST /api/oa/v1/handoff/complete`；`Redeem` 签名兑换后写入专属主机 Cookie。`GET /api/oa/v1/handoff/console` 按当前配置返回微信工作台，支持账号详情、事件转发、通知、个人设置和退出确认。 |
 | 工作台品牌 | `internal/httpapi/handoff.go`、`internal/provider/client.go`、`src/lib/api.ts`、`src/ui.tsx` | `BrandProvider` 通过同源 `GET /api/oa/v1/site` 读取名称、图标及公众号关注信息，应用到浏览器标签和侧栏。`provider.Client.Site` 调用服务商签名接口 `/api/v1/internal/oa/site`。 |
 | 运营入口与会话 | `internal/httpapi/operator.go`、`internal/provider/client.go` | `GET /api/oa/v1/tenants/:tid/authorizers/:appid/context` 续期 OA 会话引用（同源模式复用工作台 Cookie），通过签名服务接口实时检查会话和账号范围。返回权限列表、昵称、脱敏手机号、空间名称和账号列表（含 `head_img`）。 |
