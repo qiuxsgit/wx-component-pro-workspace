@@ -226,17 +226,19 @@
 | # | 能力 | 微信接口 | 状态 |
 |---|---|---|---|
 | 1.5.1 | 默认与个性化菜单、工作空间草稿、发布核对、标签与客户端匹配 | `/cgi-bin/menu/{create,get,delete,addconditional,delconditional,trymatch}` · `/cgi-bin/get_current_selfmenu_info` · `/cgi-bin/tags/get` | 服务端、工作台已实现，真实微信联调待完成 |
-| 1.5.2 | 用户列表 / 用户信息 / 批量查询 | `/cgi-bin/user/get` · `/cgi-bin/user/info` · `/cgi-bin/user/info/batchget` | 计划 |
+| 1.5.2 | 粉丝同步、备注、双向关联标签、关注与取关 | `/cgi-bin/user/{get,info,info/batchget,info/updateremark}` · `/cgi-bin/tags/*` · `subscribe`、`unsubscribe` | 已实现，真实微信联调待完成 |
 | 1.5.3 | 永久图片、视频、语音和历史图文，正文图片上传 | `POST /cgi-bin/media/uploadimg` · `POST /cgi-bin/material/{add_material,batchget_material,get_material,del_material}` | 服务端、工作台已实现，真实微信联调待完成 |
 | 1.5.4 | 多篇草稿组、独立编辑和实时预览 | `POST /cgi-bin/draft/{add,update,delete,batchget,get}` | 服务端、工作台已实现，真实微信联调待完成 |
 | 1.5.5 | 模板消息（模板列表、发送） | `/cgi-bin/template/get_all_private_template` · `/cgi-bin/message/template/send` | 计划 |
-| 1.5.6 | 公开发布图文与发布记录 | `POST /cgi-bin/freepublish/{submit,get,batchget,getarticle}` · `PUBLISHJOBFINISH` | 服务端、工作台已实现，真实微信联调待完成 |
+| 1.5.6 | 从微信草稿公开发布、定时、删除和记录 | `POST /cgi-bin/freepublish/{submit,get,batchget,getarticle,delete}` · `PUBLISHJOBFINISH` | 服务端、工作台已实现，真实微信联调待完成 |
 | 1.5.7 | 图文 AI 编辑、初稿编排、手工微调 | 工作台 `POST .../content/ai`，外接兼容模型 | 服务端、工作台已实现，本地模拟通过，真实模型联调待完成 |
 | 1.5.8 | 平台草稿暂存、版本化推送、发布后锁定及按篇复制 | 工作台平台稿接口与微信草稿、发布接口 | 服务端、工作台已实现，模拟微信和本地数据库流程通过，真实微信联调待完成 |
 | 1.5.9 | AI 封面和正文配图、报价及取回 | 工作台图片任务接口，支持 Seedream 和 OpenAI Images 协议，资产存入 GFS | 服务端、工作台已实现，本地模拟通过，真实 GFS 和图片模型联调待完成 |
 | 1.5.10 | 在线模型成本与 AI 点数 | 按供应商和型号配置倍率与版本。文本支持时段、服务、用量档，图片支持按张或 Token | 服务端、管理端已实现，本地计费测试通过，真实用量回执待核对 |
 | 1.5.11 | 图文内小程序卡片、小卡片、图片和文字入口、公众号名片 | 复用平台稿和微信草稿接口，保存后核对微信回读 | 已完成本地编辑和模拟回读验证，真实微信保留与跳转效果待联调 |
 | 1.5.12 | AI 模型访问记录 | 管理端按运行或请求编号查文本、生图及异步查询的请求参数、回复和错误 | 服务端、管理端已实现，本地模拟上游和 MySQL 验证通过 |
+| 1.5.13 | 微信稿手机预览、全量和标签群发、认证服务号名单分批群发、定时恢复、群发设置、删除 | `/cgi-bin/message/mass/{preview,sendall,send,get,delete,speed/get,speed/set}` · `MASSSENDJOBFINISH` | 已实现，模拟微信与本地集成测试通过，真实微信联调待完成 |
+| 1.5.14 | 公众号概览、图文阅读与分享、群发批次统计 | `/datacube/{getbizsummary,getarticletotaldetail,getarticleread,getarticleshare}` 及群发回执 | 已实现，真实微信联调待完成 |
 
 **几个微信接口的坑，实现时注意**：
 

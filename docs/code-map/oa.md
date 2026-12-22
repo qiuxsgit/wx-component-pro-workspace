@@ -15,7 +15,7 @@
 | OA Server 装配 | `cmd/server/main.go`、`internal/httpapi/router.go` | `GET /health`；配置服务商才启用运营路由，同时配置 OA 主密钥启用密钥管理、OAuth 及 JS-SDK。网页授权地址由服务商按请求提供。 |
 | 独立站交接 | `internal/httpapi/handoff.go`、`internal/provider/client.go` | `provider.Client.ConsoleOrigins` 通过内部签名接口读取两个工作台地址及 `oa_auth_origin`，`NewOrigins` 校验来源，`RegisterConsole` 装配 `GET /api/oa/v1/handoff/start`、`POST /api/oa/v1/handoff/complete`；`Redeem` 签名兑换后写入专属主机 Cookie。`GET /api/oa/v1/handoff/console` 按当前配置返回微信工作台，支持账号详情、事件转发、通知、个人设置和退出确认。 |
 | 工作台品牌 | `internal/httpapi/handoff.go`、`internal/provider/client.go`、`src/lib/api.ts`、`src/ui.tsx` | `BrandProvider` 通过同源 `GET /api/oa/v1/site` 读取名称、图标及公众号关注信息，应用到浏览器标签和侧栏。`provider.Client.Site` 调用服务商签名接口 `/api/v1/internal/oa/site`。 |
-| 运营入口与会话 | `internal/httpapi/operator.go`、`internal/provider/client.go` | `GET /api/oa/v1/tenants/:tid/authorizers/:appid/context` 续期 OA 会话引用（同源模式复用工作台 Cookie），通过签名服务接口实时检查会话和账号范围。返回昵称、脱敏手机号、空间名称和账号列表（含 `head_img`）。 |
+| 运营入口与会话 | `internal/httpapi/operator.go`、`internal/provider/client.go` | `GET /api/oa/v1/tenants/:tid/authorizers/:appid/context` 续期 OA 会话引用（同源模式复用工作台 Cookie），通过签名服务接口实时检查会话和账号范围。返回权限列表、昵称、脱敏手机号、空间名称和账号列表（含 `head_img`）。 |
 | 运营接口 | `internal/httpapi/operations.go`、`internal/provider/client.go` | `RegisterOperations` 在账号下挂载 `/operations/tenants/:tid/…`。`internal/userapi/api.go` 的 New 挂载本地业务，`internal/provider/access.go` 核验归属、权限和令牌。仅工作空间读取和文本 AI 经 `Client.Operate` 调用服务商。令牌子码 50202 和微信 61004 均在内容和菜单页提示检查出口 IP 白名单。 |
 | 接入密钥 | `internal/httpapi/keys.go`、`internal/openkey/` | 运营账号路径下 `GET/POST /access-keys`、`POST /access-keys/:id/revoke`；P-256/HKDF，一次性明文由前端派生，按账号和归属版本绑定，签名的 nonce 由 Redis 去重。 |
 | 网页授权、身份交换 | `internal/httpapi/oauth.go`、`internal/weboauth/` | `POST/GET /oauth/authorize`、`POST /oauth/wechat/complete`、`POST /oauth/exchange`；`weboauth.Service.AuthOrigin` 实时读取网页授权来源，授权入口校验 Host，完成请求校验 Host 和 Origin。Redis 绑定并原子消费 ticket/state/业务码，校验 PKCE；服务商负责代换微信码。`internal/provider/client.go` 将换码子码 50201 转为 `ErrInvalidIdentity`，`weboauth.errorRedirect` 回跳 `server_error`。 |
@@ -27,13 +27,16 @@
 
 ## 公众号运营
 
-`src/pages/Operations.tsx` 根据当前账号和权限加载内容管理 `/content`、图文编辑器 `/editor`、自定义菜单 `/menu`、自动回复 `/auto-reply`。`src/routes.ts` 处理栏目和登录恢复。`src/lib/api.ts` 的 `operationURL` 生成同源运营地址。`src/lib/{projects,workspaceCredits}.ts` 读取项目和点数。
+`src/pages/Operations.tsx` 根据当前账号和权限加载内容管理 `/content`、图文编辑器 `/editor`、自定义菜单 `/menu`、自动回复 `/auto-reply`、粉丝管理 `/fans`、数据分析 `/analytics`。`src/routes.ts` 处理栏目和登录恢复。`src/lib/api.ts` 的 `operationURL` 生成同源运营地址。`src/lib/{projects,workspaceCredits}.ts` 读取项目和点数。
 
 下表路径分别相对 `wx-component-pro-oa-server` 和 `wx-component-pro-oa-web`。
 
 | 功能 | 公众号服务端 | 公众号工作台 |
 | --- | --- | --- |
 | 素材、草稿、图文与发布 | `internal/userapi/official_content.go`、`internal/officialcontent/` | `src/pages/officialContent/` |
+| 定时发布、群发与预览 | `internal/userapi/official_delivery.go`、`internal/officialcontent/{schedule,worker,delivery,mass_result,mass_settings}.go`、`pkg/wxopen/mass.go` | `src/pages/officialContent/{PublishDialog,AudiencePicker,Schedule,MassSettings,Publications,PublicationActions}.tsx`、`publishing.ts`、`publishing.css` |
+| 粉丝和关联标签 | `internal/userapi/official_fans.go`、`internal/officialcontent/{fans,fan_sync,fan_tags}.go`、`pkg/wxopen/official_fans.go` | `src/pages/{Fans,FansIdentity,FansTags}.tsx`、`src/lib/fans.ts`。有效关注为默认筛选，去群发先选微信草稿。 |
+| 图文和群发分析 | `internal/userapi/official_analytics.go`、`internal/officialcontent/{analytics,analytics_sync}.go`、`pkg/wxopen/analytics.go` | `src/pages/{Analytics,AnalyticsGraph}.tsx`、`src/lib/analytics.ts` |
 | 图文写作助手 | `internal/httpapi/writing.go`、`internal/userapi/official_images.go`、`internal/officialcontent/image*.go` | `src/pages/officialContent/AiWriting.tsx`、`src/lib/officialAi.ts` |
 | 自定义菜单 | `internal/userapi/official_menu.go`、`internal/officialmenu/` | `src/pages/officialMenu/` |
 | 自动回复 | `internal/userapi/official_reply.go`、`internal/officialreply/` | `src/pages/AutoReply.tsx` |
@@ -46,9 +49,9 @@
 
 | 功能 | 路径 | 行为 |
 | --- | --- | --- |
-| 公众号内容管理 | `src/pages/officialContent/{ContentPage,Materials,Drafts,PlatformDrafts,Publications,ArticleDetail}.tsx` | `/tenants/:tid/authorizers/:appid/content` 使用账号顶栏。平台稿、微信草稿、素材和发布记录各有列表。微信草稿、历史图文和发布详情通过 `ArticleDetail` 共用逐篇手机预览，`ArticlePreview` 读取账号头像和昵称，`content.css` 限定手机比例与正文滚动区域。 |
+| 公众号内容管理 | `src/pages/officialContent/{ContentPage,Materials,Drafts,PlatformDrafts,Publications,ArticleDetail}.tsx` | `/tenants/:tid/authorizers/:appid/content` 使用账号顶栏。平台稿、微信草稿、素材和发布记录各有列表。`?view=settings` 维护速度、转载和常用接收人。微信草稿、历史图文和发布详情通过 `ArticleDetail` 共用逐篇手机预览，`ArticlePreview` 读取账号头像和昵称，`content.css` 限定手机比例与正文滚动区域。 |
 | 公众号正文卡片 | `src/lib/articleCards.ts`、`src/pages/officialContent/{CardDialog.tsx,ArticleCardNode.ts,ArticleDetail.tsx,RichText.tsx,DraftEditor.tsx,chatEditing.ts}` | 两类草稿共用双栏弹窗，选工作空间已授权账号或手填。小程序支持卡片、小卡片、图片、文字。小卡片（`compact`）只显示头像、名称和简介。公众号名片接受标识或含 `__biz` 的文章链接。`readCard`、`cardHTML` 处理正文往返，`previewArticle` 兼容微信回读的名称标签与嵌套样式，和编辑器共用 `cardView`。`PreviewBody` 在手机预览和只读正文中处理卡片点击，仅提示在微信内跳转。改写跳过含卡片的选区。微信稿保存返回 `card_warning` 时保留输入并提示核对。 |
-| 公众号草稿编辑 | `src/pages/officialContent/{DraftEditor,RichText,PresetToolbar,CoverPicker,CoverCrop,ArticleDetail,PlatformDrafts}.tsx`、`content.css` | 文章列表、AI 助手、正文与微信阅读预览四栏排列。正文随内容增高，平台稿两行工具栏吸顶，第二行提供引言、引用、提示框、自由配色、边框、背景和恢复正文。封面、摘要、原文链接、留言及保存跟随文末。专注写作收起侧栏。`/content/editor?draft_id=…` 打开平台草稿，旧微信稿以 `media_id` 打开。保存与推送分开，已推送当前版本可提交发布。核对后锁定的原稿提供逐篇公开链接和按篇复制。 |
+| 公众号草稿编辑 | `src/pages/officialContent/{DraftEditor,RichText,PresetToolbar,CoverPicker,CoverCrop,ArticleDetail,PlatformDrafts}.tsx`、`content.css` | 文章列表、AI 助手、正文与微信阅读预览四栏排列。正文随内容增高，平台稿两行工具栏吸顶，第二行提供引言、引用、提示框、自由配色、边框、背景和恢复正文。封面、摘要、原文链接、留言及保存跟随文末。专注写作收起侧栏。`/content/editor?draft_id=…` 打开平台草稿，旧微信稿以 `media_id` 打开。保存与推送分开。发布只能从微信草稿发起，平台新版本未推送时需明确确认。核对后锁定的原稿提供逐篇公开链接和按篇复制。 |
 | 公众号 AI 编辑 | `src/pages/officialContent/{AiWriting,AiSlashMenu,AiPopup,AiResults,AiThinking}.tsx`、`useAiEditing.ts`、`aiEditor.ts`、`aiLayout.ts` | 与写作助手共用技能执行流程。改稿针对选中文本或光标所在段落，AiResults 在右侧预览区弹窗确认改动，审稿建议在对话区采纳。正文指令和助手技能均支持「快速配图」。对话发起的任务在助手中显示过程，成稿与写文案完成后一次写入。正文续写保留光标处进度和实时写入，外部操作不写入对话。手动样式与通用版式支持预览及撤销。 |
 | 资料引用和反问 | `src/QuestionCard.tsx`、`src/pages/officialContent/{ProjectReferences,AiWriting,AiChatInput}.tsx`、`src/lib/officialAi.ts` | 行内引用携带项目与节点 ID，支持多选和逐项撤销。通过对话流接收问题组、查阅进度与选图。`writingImages.ts` 中的 `insertProjectImages` 再查目录范围及版本，读取原图并通过平台或微信正文上传接口按段落插入。 |
 | 公众号写作助手 | `src/pages/officialContent/{AiWriting.tsx,AiChatInput.tsx,AiChatInput.css,aiChat.ts,chatEditing.ts,imagePlan.ts,useAiEditing.ts}` | Tiptap 行内技能节点支持句中输入 / 及退格删除。手选技能按当前对话能力执行。平台稿无附件时，`isDirectImageRequest` 识别明确的单张配图指令，直接调用快速配图。其余请求由 `runChat` 发送本篇文章上下文，按整轮裁剪历史。结算完成后按发送时的编辑目标调用技能，`editCommand` 组装编辑请求。对话和技能消耗分别计入本轮。 |
@@ -105,14 +108,21 @@
 | POST / PATCH | /platform-drafts、/platform-drafts/:id | `oa.content.manage`，创建或按版本保存整组平台草稿。标题、正文和封面可暂空。 |
 | POST | /platform-drafts/import-wechat、/platform-drafts/:id/copy | `oa.content.manage`，按篇导入支持的普通微信图文，或按篇复制平台稿。 |
 | POST | /platform-drafts/:id/push、/platform-drafts/:id/push/resolve | `oa.content.manage`，映射图片到微信，按版本推送。重复推送复用微信稿，篇数变化或微信端改动时提示冲突。结果不明时核对或解除。 |
-| POST | /platform-drafts/:id/publish | `oa.publish`，核对平台版本及关联微信草稿后直接提交。 |
 | POST / GET | /draft-assets、/draft-assets/:id | 上传需要 `oa.content.manage`，JPEG/PNG 存入 GFS，账号成员通过同源稳定 ID 读取。 |
 | POST | /image-jobs/quote、/image-jobs | `oa.content.manage`，报价和幂等开启生图任务。 |
 | GET | /image-jobs、/image-jobs/:id | 读取本空间公众号对应草稿和篇目的任务、图片及结算状态。 |
-| POST | /publish-jobs | `oa.publish`，按非托管微信草稿版本提交发布 |
+| POST | /publish-jobs | `StartPublication` 按微信稿版本及关联状态创建任务。仅发布用 `oa.publish`，群发用 `oa.mass.send`，OpenID 名单另需 `oa.fans.view`。 |
+| POST | /publish-audience | `oa.mass.send`，核验标签及账号能力，预估人数和批数 |
+| POST | /publish-jobs/:job_id/action | 按任务权限和版本改期、取消、立即执行、继续或终止 |
+| POST | /publish-jobs/:job_id/delete、/published/delete | `oa.publish.delete`，按索引删除一篇或整组，保留快照 |
+| GET / POST | /mass-settings | 群发速度与转载规则用 `oa.mass.send`，常用接收人用 `oa.content.manage`，写名单校验版本 |
+| POST | /mass-preview | `oa.content.manage`，核对稿件版本后按 OpenID 或微信号预览 |
+| POST | /fans/list、/fans/sync、/fans/change | `oa.fans.view` 查粉丝，`oa.fans.manage` 同步和管理标签，具体粉丝修改还需查看权 |
+| GET | /fans/tags、/fans/logs | 粉丝标签与同步记录，仅群发权限时只返回可用微信标签 |
+| GET / POST | GET /analytics/report、POST /analytics/sync | `oa.analytics.view`，账号概览、单篇趋势、群发统计与异步刷新 |
 | GET | /publish-jobs、/publish-jobs/:job_id | 查看本空间任务和提交快照 |
-| POST | /publish-jobs/:job_id/refresh | 已通过账号范围检查的成员，主动查询微信任务 |
-| POST | /publish-jobs/:job_id/resolve、/publish-block/resolve | `oa.publish`，人工核对后解除待核对任务的草稿限制。平台任务也可携带 `article_id` 核对已公开的微信图文 |
+| POST | /publish-jobs/:job_id/refresh | 按任务权限主动查询微信结果 |
+| POST | /publish-jobs/:job_id/resolve、/publish-block/resolve | 按任务权限核对，公开发布可关联 `article_id`，群发可关联 `msg_id`。按媒体 ID 解除仅适用于当前空间的公开发布 |
 | GET | /published、/published/detail | 按微信 `article_id` 分组读取已公开发布的文章 |
 
 ## 运营数据表
@@ -123,6 +133,9 @@
 | --- | --- | --- |
 | `official_reply` | `internal/officialreply/repository.go` | 按 AppID 和 ownership_binding 唯一保存空间、版本、开关和规则。重新绑定后旧规则不参与匹配。DDL 在 `sqls/init.sql`。 |
 | `official_menu_workspace`、`official_menu_pending` | `internal/officialmenu/repository.go` | 前者按工作空间与 AppID 保存各套菜单草稿。后者按 AppID 唯一占用尚未确认的线上操作。DDL 在 `sqls/init.sql`。 |
+| `official_mass_batch`、`official_mass_settings` | `internal/officialcontent/{mass_result,mass_settings}.go` | 群发回执按 AppID 和消息号归并。账号设置按归属版本隔离。升级脚本 `sqls/publication.sql`。 |
+| `official_fan`、`official_fan_tag`、`official_fan_log` | `internal/officialcontent/{fans,fan_tags,fan_sync}.go` | 有效粉丝、标签及差异、匿名取关事件和同步日志。升级脚本 `sqls/fans.sql`。 |
+| `official_analytics_day` | `internal/officialcontent/analytics_sync.go` | 按账号归属和统计日缓存，升级脚本 `sqls/analytics.sql`。 |
 | `official_publish_job` | `internal/officialcontent/repository.go` | 按空间和账号读取发布快照。微信任务 ID 在账号内唯一，草稿在账号内只能有一个活动槽位，按递增版本更新。DDL 在 `sqls/init.sql`。 |
 | `official_platform_draft` | `internal/officialcontent/platform_draft.go` | 工作空间和公众号内的图文组、整组版本和推送版本。`currentWechatMedia` 兼容旧稿回读未确认时的关联。发布状态及原稿锁随发布任务更新。 |
 | `official_draft_asset` · `official_draft_media` | `internal/officialcontent/{draft_asset,draft_push_repository}.go` | 资产保存 GFS 来源和文件 ID。正文 URL 按公众号、GFS 来源和文件唯一；封面写入 `official_platform_draft.cover_uploads` 的单篇回执，首次推送时可沿用历史封面记录。 |
@@ -130,13 +143,18 @@
 | `official_image_job` | `internal/officialcontent/image_job.go` | 按空间、公众号、草稿和篇目取回图片任务。请求键幂等，保留资产与钱包关联。 |
 | `official_image_job_request`、`official_image_job_input`、`official_image_job_attempt`、`official_image_job_toapis`、`official_image_job_webhook_event` | `internal/officialcontent/{image_async_store,image_result,image_webhook}.go` | 独立保存请求和输入引用、执行租约、上游任务与结算回执、验签后的事件收件记录。 |
 
+### 调度入口
+
+`cmd/server/main.go` 启动 `Service.RunPublishing`。每 10 秒扫描到期任务，重启后补发。由 `internal/provider/access.go` 的 `TaskAccess` 按原创建人和绑定复核权限，提交前写入状态及本批名单。每 10 分钟通过 `SyncAccounts` 扫描已授权账号，`AccountAccess` 只用于后台账号级操作。按北京时间每日同步粉丝，08:00 后更新统计。新表同时包含于 `sqls/init.sql`，计数器由 `internal/migration/sequences.go` 初始化。
+
 ## 服务商发来的事件
 
-`internal/httpapi/internal.go` 的 RegisterInternal 在 `/internal/oa` 下面挂载五个签名 POST。Redis 校验 nonce，禁止公网代理。服务商调用入口在 `internal/oaclient/client.go`。
+`internal/httpapi/internal.go` 的 RegisterInternal 在 `/internal/oa` 下面挂载六个签名 POST。Redis 校验 nonce，禁止公网代理。服务商调用入口在 `internal/oaclient/client.go`。
 
 | 路径 | 处理 |
 | --- | --- |
 | `/reply` | `officialreply.Handler.HandleWithReply` 按实时归属版本读取规则，返回明文回复或空结果 |
-| `/publish` | `officialcontent.Service.Handle` 按微信任务号回写发布状态 |
+| `/publish` | `officialcontent.Service.Handle` 按 AppID 与任务号处理公开发布与群发结果 |
+| `/fans` | 按服务商授权归属处理关注与取关，独立于自动回复 |
 | `/image-provider`、`/image-receipt` | 根据任务定位供应商，持久化服务商验签后的回执 |
 | `/reconcile` | `ImageJobs.Reconcile` 补查结果并恢复资产及结算 |

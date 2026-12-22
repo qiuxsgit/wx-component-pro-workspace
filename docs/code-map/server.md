@@ -53,7 +53,7 @@
 | | METHOD | 路径 | Handler | 说明 |
 |--|--------|------|---------|------|
 |📡| POST | /wx/isv/callback | `callback.NewGinHandler(Registry.Pipeline, SourceComponent, log)` | 服务商全局：ticket 推送、授权事件 |
-|📡| POST | /wx/isv/app/:appid/callback | `callback.NewGinHandler(Registry.Pipeline, SourceAuthorizer, log)` | 授权方消息与事件。**代码审核结果**（`weapp_audit_success`/`fail`/`delay`）和**公众号发布结果**（`PUBLISHJOBFINISH`）在此处理，之后也转发下游；可回复消息由 `internal/oaclient.Delivery` 请求 OA 匹配，未命中走 `internal/dispatch`|
+|📡| POST | /wx/isv/app/:appid/callback | `callback.NewGinHandler(Registry.Pipeline, SourceAuthorizer, log)` | 授权方消息与事件。**代码审核结果**（`weapp_audit_success`/`fail`/`delay`）和**公众号发布及群发结果**（`PUBLISHJOBFINISH`、`MASSSENDJOBFINISH`）在此处理，之后也转发下游；可回复消息由 `internal/oaclient.Delivery` 请求 OA 匹配，未命中走 `internal/dispatch`|
 
 **首参是「取管线的函数」而非管线本身**：路由无条件注册，管线在**请求时**才解析——
 进程可能在未初始化状态下就已经监听端口了，那时管线还不存在。
@@ -302,7 +302,8 @@ token 字段时，直接序列化会静默泄露。同理 `authorizers/:appid` �
 | HMAC | POST | /internal/oa/site | `internal/userapi/oa_integration.go`、`cmd/server/tenant_auth.go` | `oaSite` 核验签名后调用 `settings.PublicSite`，为公众号工作台读取管理端配置的公开品牌。 |
 | HMAC | POST | /internal/oa/origins | `internal/userapi/oa_integration.go` | 请求体 `{}`，返回系统设置中的 `console_origin`、`oa_console_origin` 和 `oa_auth_origin`。 |
 | HMAC | POST | /internal/oa/handoff | `internal/userapi/oa_handoff.go` | 服务商一次性消费短码，核验浏览器绑定、原会话、账号归属和成员，返回 OA 专用引用；`oaSession` 每次回查原会话。 |
-| HMAC | POST | /internal/oa/{session,account,authorizer-token,oauth-exchange} | `internal/userapi/oa_integration.go` | 完整前缀 `/api/v1`，只供平台内部，独立 Redis nonce 命名空间；核验会话、权限和归属版本。`session` 同时返回昵称、脱敏手机号、空间名称和可访问账号的头像。网页能力另验权限集 4。operations 用于核对运营归属、获取或刷新授权方令牌。`oaTokenError` 将微信 61004 映射为 `SubOAIPDenied`（50202），不透传原始报错。 |
+| HMAC | POST | /internal/oa/task-access、/internal/oa/sync-accounts | `internal/userapi/oa_integration.go`、`internal/authorizer/tenants.go` | `oaTaskAccess` 不依赖浏览器会话，重新核验创建人、角色、账号分配和绑定。 `SyncAccounts` 按 AppID 游标读取已授权账号的当前归属，供 OA 定时同步。 |
+| HMAC | POST | /internal/oa/{session,account,authorizer-token,oauth-exchange} | `internal/userapi/oa_integration.go` | 完整前缀 `/api/v1`，只供平台内部，独立 Redis nonce 命名空间；核验会话、权限和归属版本。`session` 同时返回昵称、脱敏手机号、空间名称和可访问账号的头像。网页能力另验权限集 4。operations 用于核对运营归属、获取或刷新授权方令牌。会话、任务核验与运营账号查询返回权限集、服务号及认证标识。`oaTokenError` 将微信 61004 映射为 `SubOAIPDenied`（50202），不透传原始报错。 |
 | 🔒 | POST | /integration/authorizer-access-token | `internal/userapi/access_keys.go` | `exchangeAccessKey` 使用[公共库](common.md)的 `accesskey.Parse` 和 `Signature.Verify` 校验 HMAC-SHA256 签名（方法、路径、AccessKey、时间戳、随机数、原始 JSON 正文），`Cache.SetNX` 按密钥和随机数防重放，返回 `data.access_token`。由 `cmd/server/tenant_auth.go` 注入 `KeyBox`、缓存、授权方令牌提供器与令牌审计。 |
 | 🌐 | GET | /auth/captcha | `internal/userapi/auth.go` | 图形验证码挑战，按 IP 限频 |
 | 🌐 | POST | /auth/sms-code | `internal/userapi/auth.go` | 消费挑战，发送注册或登录验证码，或统一受理重置验证码。登录、重置验证码绑定当时的账号和会话版本。三种场景互不通用 |
@@ -336,7 +337,7 @@ token 字段时，直接序列化会静默泄露。同理 `authorizers/:appid` �
 | GET / POST | /invitations | `internal/userapi/management.go` | `member.manage` 查邀请、创建邀请，邀请 admin 需 owner |
 | DELETE | /invitations/:id | `internal/userapi/management.go` | `member.manage` 撤回，撤回 admin 邀请需 owner |
 | GET / PUT | /members/:account_id/authorizers | `internal/userapi/management.go` | `member.assign` 查询或覆盖 user 的授权方分配 |
-| GET | /permission-catalog | `internal/userapi/management.go` | 18 项权限点，来自 `internal/tenantperm/perm.go` 的 `Catalog` |
+| GET | /permission-catalog | `internal/userapi/management.go` | 28 项权限点，来自 `internal/tenantperm/perm.go` 的 `Catalog` |
 | GET / PUT | /roles/:role/permissions | `internal/userapi/management.go` | 成员查看，owner 整组覆盖 |
 | GET / POST | /projects | `internal/userapi/projects.go` | `project.read` 列表和 `project.create` 创建。创建者自动分配 |
 | PUT | /projects/:pid、/projects/:pid/members | `internal/userapi/projects.go` | `project.edit` 更新资料，`project.assign` 分配成员。按项目 version 校验 |
@@ -446,7 +447,7 @@ token 字段时，直接序列化会静默泄露。同理 `authorizers/:appid` �
 | 租户邀请 | `internal/tenant/invitations.go` | 查待办邀请、发出或撤回邀请、按手机号加入租户。个人邀请列表和接受操作仅适用于启用的租户 | `ListInvitations`/`ListPendingInvitations`、`Invite`/`RevokeInvitation`/`RespondInvitation` |
 | 工作空间访问密钥 | `internal/tenant/access_keys.go` | `AccessKey`、`AccessKeyConfig`，读写密钥与账号范围，取令牌前后检查有效性 | `ListAccessKeys`、`SaveAccessKey`、`RevokeAccessKey`、`CheckAccessKey` |
 | 授权方分配 | `internal/tenant/assignments.go` | 查询 user 的授权方分配并整组替换 | `ListMemberAuthorizers`/`ReplaceMemberAuthorizers`/`HasMemberAuthorizer` |
-| 公众号服务调用 | `internal/oaclient/client.go`、`internal/bootstrap/assemble.go` | `Client.Handle` 交付发布结果，`Delivery.HandleWithReply` 为有效公众号请求规则匹配。消息加密回包和下游分发仍由服务商执行 | `OA_SERVICE_URL`、`Client.Reconcile`、`cmd/server/toapis.go` |
+| 公众号服务调用 | `internal/oaclient/client.go`、`internal/bootstrap/assemble.go` | `Client.Handle` 交付公开发布与群发结果，`Delivery.HandleWithReply` 向 OA `/fans` 交付关注和取关事件，并为有效公众号请求规则匹配。消息加密回包和下游分发仍由服务商执行 | `OA_SERVICE_URL`、`Client.Reconcile`、`cmd/server/toapis.go` |
 | 公众号 AI 编辑 | `internal/oaedit/{model,client,agent,prompts,agent_repository,compose}.go`、`internal/userapi/official_ai.go` | 写文案、排版、续写、审稿各按角色取一个运行快照，包含 Agent、正文、连接和计费配置。`ModelDelta` 单独传递提供商正文和 `reasoning_content`，支持思考的 SSE 客户端在正文开始前接收思考事件。写文案和续写按正文增量推送，旧客户端使用 NDJSON。AI 成稿组合写文案、排版并提供独立建议字段。审计记录 Agent、提供商和模型。 | `RoleForOperation`、`AgentRepository.Resolve` / `Available`、`Agent.Run` / `RunText`。旧 `draft` 在开流前返回不可用。 |
 | 工作空间项目资料 | `internal/project/{project,files,icon,profile}.go`、`internal/userapi/projects.go` | 租户角色与成员分配取交集，GFS 存原图，目录版本随子项更新。 | `Store.List` / `Save` / `ReadProfile` / `UpdateProfile` / `ReadIcon` / `Assign` / `Nodes` / `Read` / `SaveNode` / `DeleteNode` |
 | 个人 MCP | `internal/project/tokens.go`、`internal/projectmcp/server.go`、`internal/oplog/repository.go` | 令牌限定成员和项目，操作记在用户本人名下。资料写入和成功审计同事务。`read_project_profile` 和 `update_project_profile` 与工作台共享项目版本。 | `Store.Authenticate` / `Token.Allows` / `projectmcp.New` / `AppendTx` |
@@ -461,7 +462,7 @@ token 字段时，直接序列化会静默泄露。同理 `authorizers/:appid` �
 | AI 消耗与分析 | `internal/aicredit/{usage_repository,usage_report}.go`、`internal/adminapi/official_ai_usage.go` | 按次采集文本与生图用量，独立于计费开关。保留 Agent 与提供商归属、分类 Token、价格和原始模型成本。支持成本分析与点数流水关联。 | `Repository.ListUsage` / `UsageDetail` / `AnalyzeUsage` / `UsageOptions`；`Service.StartImageUsage` |
 | 工作台点数查询 | `internal/userapi/workspace_credits.go`、`internal/aicredit/ledger.go` | 本空间成员读取余额和已入账或免扣点的记录，流水仅返回事项所需字段。 | `Repository.Balance` / `ListLedger` |
 | 管理端 Agent 与八类配置 | `internal/adminapi/ai_agents.go`、`internal/oaedit/{agent_repository,agent_assets}.go` | 启停与共享资源写入持同一锁，角色只有一个启用指针。保存配置后，后续任务读取当前正文。 | `AgentRepository.List` / `Save` / `SetActive` / `Delete` / `ListAssets` / `SaveAsset` / `DeleteAsset` |
-| 租户权限清单 | `internal/tenantperm/perm.go` | owner、admin、user 角色与 22 个可配置权限点，校验角色授予上限 | `Role`、`Key`、`ParseRole`、`Catalog`/`Lookup`/`Grantable`/`Defaults`/`Normalize` |
+| 租户权限清单 | `internal/tenantperm/perm.go` | owner、admin、user 角色与 28 个可配置权限点，校验角色授予上限 | `Role`、`Key`、`ParseRole`、`Catalog`/`Lookup`/`Grantable`/`Defaults`/`Normalize` |
 | 模板项目与入库 | `internal/mpdev/visibility.go`、`template_imports.go` | 读写项目和租户分配、管理模板归属和入库记录。未归项目的模板对租户不可见 | `TemplateProjectRepository`、`TemplatePolicy.VisibleTo`、`TemplateImport.Candidates` |
 | 平台设置 | `internal/platformsetting/` | 额度读写、可编辑 KV、GFS 凭据加密及官网配置 | `Get`/`Update`、`ListSettings`/`UpdateSetting`、`GFSConfig`、`PublicSite`/`Site`/`UpdateSite`、`PlatformBaseURL`/`ConsoleURL`/`ToAPIsCallback` |
 | GFS 直传与品牌 | `internal/gfs/client.go`、`internal/adminapi/public_site.go` | GFS 上传及读取签名。绑定前核对用途、目录和图片元信息，图标仅 PNG，公众号二维码支持 PNG、JPEG | `UploadPolicy`、`ReadURL`、`ValidateIcon`、`ValidateWechatQRCode`、`publicSiteUploadToken` |
