@@ -37,26 +37,18 @@
 | `sqls/release/v<版本>.sql` | 该版本相对上一版的增量，**升级**用。已冻结，不再修改 |
 | `sqls/develop/develop.sql` | 上次归档之后新增、还没归档的 DDL |
 
-新装时先建库。按 tag 发布时，部署脚本在启动新版服务前用 `admin-cli` 执行本版增量。
+测试与生产环境的数据库初始化、升级、迁移和回滚统一走流水线。禁止从本机直连环境库进行查询或写入，禁止手动执行 SQL。以下数据库操作描述流水线的执行顺序，结果以对应构建日志为准。
 
 ### 2.1 新装
 
-```bash
-cd wx-component-pro-server
-DB_HOST=127.0.0.1 DB_USER=root DB_NAME=wxcp
+初始化流水线创建目标库，字符集 `utf8mb4`、排序规则 `utf8mb4_unicode_ci`。按版本号选出 `sqls/full/` 中最新的全量脚本，导入空库，再执行 `sqls/develop/develop.sql`。数据库连接信息由流水线从目标环境的配置中读取。
 
-mysql -h "$DB_HOST" -u "$DB_USER" -p -e "CREATE DATABASE $DB_NAME DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci"
-ls sqls/full/ | sort -V | tail -n 1    # 找版本号最大的一份，下面以 v0.0.10 为例（直接按文件名排序会把 v0.0.9 排在 v0.0.10 后面，要用 sort -V）
-mysql -h "$DB_HOST" -u "$DB_USER" -p "$DB_NAME" < sqls/full/v0.0.10.sql
-mysql -h "$DB_HOST" -u "$DB_USER" -p "$DB_NAME" < sqls/develop/develop.sql
-```
-
-执行完后记下两件事：用的是哪个 `full/` 版本，以及当时 `develop.sql` 对应的提交（`git log -1 --format=%h -- sqls/develop/develop.sql`）。升级时要靠它们判断库里已经有什么。
+在构建记录中保留两项信息：用的是哪个 `full/` 版本，以及当时 `develop.sql` 对应的提交（`git log -1 --format=%h -- sqls/develop/develop.sql`）。升级时要靠它们判断库里已经有什么。
 
 ### 2.2 升级
 
 1. 确认目标库现在的状态。库里没有记录 schema 版本的表，以你自己的记录为准。用 `deploy.sh` 部署过的机器上，`$APP_DIR/.deployed-rev` 记着上次部署的完整提交号，可以用 `git diff <该提交> HEAD -- sqls/` 看这之后 SQL 变了什么。
-2. 按版本号从小到大，执行 `sqls/release/` 中比当前库新的文件。
+2. 由发布流水线按版本号从小到大执行 `sqls/release/` 中比当前库新的文件。
 3. 执行 `sqls/develop/develop.sql` 中还没执行过的语句。
 4. 先执行 DDL，再部署新版本的服务端。DDL 只做向后兼容的改动（加表、加带默认值的列），旧代码在新 schema 上照常运行。
 
@@ -237,7 +229,7 @@ bash scripts/deploy.sh
 |------|------|
 | `wxc_server_host` | **必填**。ssh 目标，逗号分隔，如 `root@web1,root@web2` |
 | `wxc_deploy_path` | **必填**。目标机上的部署目录绝对路径 |
-| `wxc_tag` | 已检出的 `vX.Y.Z-YYYYMMDD` 注解 tag。若 tag 含对应版本的增量文件，在首台目标机执行一次再进行滚动部署。手工执行且省略 tag 时，按 2.2 节处理 DDL |
+| `wxc_tag` | 已检出的 `vX.Y.Z-YYYYMMDD` 注解 tag。若 tag 含对应版本的增量文件，在首台目标机执行一次再进行滚动部署。首次补齐历史增量时按 2.2 节配置流水线 |
 | `wxc_env_file` | 可选。构建机上一份准备好的 `.env`，重启前同步到每台的 `$APP_DIR/.env`（权限 0600）。不给则沿用目标机现有的 `.env` |
 | `wxc_config_dir` | 可选，与 `wxc_env_file` 二选一。构建机上的一个配置目录（如 `.env` 加 `.lb.conf`），重启前把顶层文件逐个同步到每台的 `$APP_DIR/`（权限 0600），**不删**目标机上目录里没有的文件。目录必须含 `.env`（且有 `CONFIG_ENCRYPTION_KEY`），只收普通文件，拒绝子目录、符号链接，以及 `bin` `scripts` `logs` `run` `data` `.env.host` `.deployed-*` 这些部署自己管的名字。构建前就校验 |
 | `wxc_config_version` | 可选。配置的版本标识（任意字符串，如 `v3`），下发成功后写进 `.deployed-config-version`，只作记录 |
@@ -305,7 +297,7 @@ docker run -d --name wxcp-server \
 
 根目录的 `docker-compose.yml` 可以作为编排参考，但它是本地体验环境，用于生产时要改：
 
-- MySQL 与 Redis 换成生产实例，按第 2 节手工建库。compose 里的建表脚本只在数据卷首次创建时执行，不处理升级。
+- MySQL 与 Redis 换成生产实例，按第 2 节通过初始化流水线建库。compose 里的建表脚本只在数据卷首次创建时执行，不处理升级。
 - 在管理端容器前加一层 HTTPS 终结（外层 Nginx、负载均衡或网关）。管理端容器本身只提供 HTTP。这层外部终结必须用覆盖写法设置 `X-Forwarded-For: $remote_addr`，不能用追加写法——管理端容器自己也会往这个头上追加一段，原因见第 6 节末尾关于 `X-Forwarded-For` 的说明。
 - 管理端容器不转发 `/inner/` 与 `/ops/`。下游业务服务与定时任务要在内网直接访问服务端容器的 8080 端口，或由外层代理按第 6 节的规则转发。
 - 服务端的 8080 端口不能对公网开放，原因见第 6 节。
@@ -524,9 +516,9 @@ bash scripts/deploy.sh
 
 #### 平台设置数据迁移
 
-新装完成建表后，使用本版 `admin-cli` 手动执行 `admin-cli migrate-platform-settings`，再启动服务。已有部署先暂停旧版额度写入，对目标库执行本版 DDL，再手动运行此命令。确认成功后触发服务端滚动部署，待实例全部切换后发布管理端并恢复写入。命令可重跑，保留已配置的值与备注。
+新装完成建表后，由流水线执行 `admin-cli migrate-platform-settings`，再启动服务。已有部署先暂停旧版额度写入，由流水线执行本版 DDL 和迁移命令。确认成功后触发服务端滚动部署，待实例全部切换后发布管理端并恢复写入。命令可重跑，保留已配置的值与备注。
 
-回滚前暂停额度写入，手动运行 `admin-cli migrate-platform-settings --rollback`，再切换到旧版服务。若旧版运行期间修改过额度，重新升级前先暂停写入并运行 `admin-cli migrate-platform-settings --from-legacy`，同步两个值并保留备注。
+回滚前暂停额度写入，由回滚流水线运行 `admin-cli migrate-platform-settings --rollback`，再切换到旧版服务。若旧版运行期间修改过额度，重新升级前先暂停写入并运行 `admin-cli migrate-platform-settings --from-legacy`，同步两个值并保留备注。
 
 #### GFS 官网图标
 
@@ -618,7 +610,7 @@ WHERE process_status = 0 AND received_at < NOW() - INTERVAL 5 MINUTE;
 
 1. 在父仓执行 `bash scripts/server-release.sh` 查看计划。首发显式传 `--version X.Y.Z`，本仓 `v0.0.10` 已作为历史基线，例如可从 `--version 0.0.20` 开始。
 2. 加 `--execute` 后，命令归档本次待发布 SQL，创建并推送注解 tag，再同步父仓指针。纯代码版也打 tag。
-3. 在 Jenkins 构建参数中填写输出的 `RELEASE_TAG`。流水线使用本版 `admin-cli` 执行对应增量，再部署服务。`ONLY_ADMIN` 从指定 tag 只部署 CLI。手工部署或首次补历史增量见 2.2 节。
+3. 在 Jenkins 构建参数中填写输出的 `RELEASE_TAG`。流水线使用本版 `admin-cli` 执行对应增量，再部署服务。`ONLY_ADMIN` 从指定 tag 只部署 CLI。首次补历史增量见 2.2 节。
 4. 每台执行 `server.sh status`，确认健康且「已初始化」，再发布管理端与公开站的静态文件。
 
 ### 8.7 部署测试环境
