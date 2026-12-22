@@ -1,0 +1,3 @@
+interface:
+  display_name: "开发复盘与规则维护"
+  short_description: "自动总结上下文缺口、可复用规则和需要避免重犯的错误，按用户要求更新项目文档"

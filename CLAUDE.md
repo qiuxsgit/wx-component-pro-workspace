@@ -88,6 +88,10 @@ Redis key 前缀 `wxcp:`（含主键计数器 `wxcp:idseq:<表>`）、会话 Coo
 **[收尾必做]** 代码任务结束前检查本次是否有**结构性改动**（例如接口、业务域、包、核心类型、数据表或目录结构变化）。
 若有，读取 [`code-map-update` 技能](.claude/skills/code-map-update/SKILL.md)，自动执行地图更新并核对结果，再结束任务。地图随本次任务的 Git 策略处理。
 
+## 开发复盘
+
+开发中收到用户纠正、发现上下文缺口或可复用规则时，以及每次开发任务收尾时，主动读取并执行 [`harness-update` 技能](.agents/skills/harness-update/SKILL.md)。用户明确要求记住或避免重犯的内容直接写入对应文档，其他发现只列建议。没有新内容时无需输出复盘。
+
 ## Submodule Setup
 
 `.gitmodules` 的远端跟踪分支用于正式发布基线：
