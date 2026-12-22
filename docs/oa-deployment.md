@@ -6,7 +6,7 @@
 
 1. 确认公共库 `c90caee` 对应的伪版本 `v0.0.0-20261218080437-c90caeeb6139` 已在远端可下载，再构建服务商与 OA Server。维护者授权发布前不得推送。若仅本地联编，在仓外新建临时目录，在其中运行 `go work init /路径/wx-component-pro-common /路径/wx-component-pro-server /路径/wx-component-pro-oa-server`；进入相应子目录时以 `GOWORK=/临时目录/go.work` 指定它，不改 `go.mod`。
 2. 分别在 OA Web、OA H5 子仓运行 `pnpm install --frozen-lockfile && pnpm build`，或使用各自 `Dockerfile`。OA Web 静态资源统一使用 `/oa/assets/`，页面兼容独立站 `/` 和同源 `/oa/`，H5 固定页面为 `/h5/oauth/callback`。
-3. 在独立 MySQL 8 数据库实例或库空间运行 `wx-component-pro-oa-server/sqls/init.sql`，为 OA 建立只可访问 `wxcp_oa` 的应用用户。配置启用持久化的 Redis；避免逐出计数器 `wxcp:oa:idseq:*`；不要用共享实例的 `FLUSHDB` 清 OA 临时状态。
+3. 新库由初始化流水线在独立 MySQL 8 实例或库空间执行 `wx-component-pro-oa-server/sqls/init.sql`。OA 数据库账号仅访问 `wxcp_oa`，具备业务读写和流水线所需的 DDL 权限。配置启用持久化的 Redis；避免逐出计数器 `wxcp:oa:idseq:*`；不要用共享实例的 `FLUSHDB` 清 OA 临时状态。
 
 ## 独立工作台域名
 
@@ -59,8 +59,8 @@ location / { return 404; }
 ## 运营数据切换
 
 1. 先备份两库并记录两端当前镜像。服务商优先使用 `OA_SERVICE_URL`，填写 OA 服务的内部来源，不带路径或末尾斜线。生产用 HTTPS。book 测试集群可留空，Pod 从 K3s 注入的 `WX_COMPONENT_PRO_OA_SERVER_SERVICE_HOST` 和 `WX_COMPONENT_PRO_OA_SERVER_SERVICE_PORT` 读取同命名空间的 HTTP Service 地址。双方复用已配的服务间密钥对，签名包含方向不同的路径，防重放分开存储。外部 Ingress 不暴露 `/internal/oa/`。OA 直接调用微信，切换前核对出口 IP 白名单。
-2. 在 OA 库用建表账号执行 [init.sql](../wx-component-pro-oa-server/sqls/init.sql)。运行账号继续只用业务读写权限。确认新旧后端已构建、切换期间暂停公众号运营写入、账号归属变更、图片回执与定时补偿。暂停发布与回复回调消费时保留可重试响应，排空在途请求。
-3. 在旧服务商库执行 [prepare-source.sql](../wx-component-pro-oa-server/sqls/prepare-source.sql) 保护已冻结的异步任务。按[迁移命令](../wx-component-pro-oa-server/cmd/migrate-operations/README.md)预览、执行、再次预览 15 张表，确认每表 `new=0`、无差异并核对取号。图片文件保留在原 GFS，以来源指纹和 ID 读取。
+2. 由 OA 初始化流水线执行 [init.sql](../wx-component-pro-oa-server/sqls/init.sql)。存量库升级由部署流水线执行本版增量脚本，使用 OA 库已获相应 DDL 权限的账号。禁止本机直连或手动执行。确认新旧后端已构建、切换期间暂停公众号运营写入、账号归属变更、图片回执与定时补偿。暂停发布与回复回调消费时保留可重试响应，排空在途请求。
+3. 由迁移流水线在旧服务商库执行 [prepare-source.sql](../wx-component-pro-oa-server/sqls/prepare-source.sql) 保护已冻结的异步任务。按[迁移命令](../wx-component-pro-oa-server/cmd/migrate-operations/README.md)预览、执行、再次预览 15 张表，确认每表 `new=0`、无差异并核对取号。图片文件保留在原 GFS，以来源指纹和 ID 读取。
 4. 保持暂停期间先切 OA 服务，再切服务商，确认两端旧副本退出。核对草稿、菜单、回复、在途发布和图片任务。验证授权身份、跨空间拒绝、操作日志、未命中下推和回执幂等，再恢复入口和补偿。
 5. 新库接受写入前可回滚两端镜像及配置。接受写入后，先停两端写入，对账回补新增数据、任务、发布锁与取号。禁止重放已经交给微信或模型的写请求。迁移工具不会清理任何源表。
 

@@ -111,7 +111,9 @@ Codex 和 Claude 共用的项目技能只在 `.agents/skills/<技能名>/` 维�
 | `wx-component-pro-oa-h5` | `master` |
 | `wx-component-pro-common` | `master` |
 
-**日常开发使用 `develop`。** 同步开发代码时，在目标子项目的 `develop` 上操作。Jenkins「华翠网络-测试」现有四个任务构建 server、admin、public 和 console 的远端 `develop`，通过各仓 Dockerfile 部署到 book K3s。公众号三个子仓尚未接入部署。
+**日常开发使用 `develop`。** 同步开发代码时，在目标子项目的 `develop` 上操作。Jenkins「华翠网络-测试」构建 server、admin、public、console、oa-server、oa-web 和 oa-h5 的远端 `develop`，通过各仓 Dockerfile 部署到 book K3s。
+
+**数据库变更**：禁止从本机直连测试或生产数据库，包括只读核对。建表、升级和数据迁移脚本一律由对应环境的部署流水线执行，不手动执行。OA 流水线使用目标环境已授权所需 DDL 的 OA 数据库账号。先执行增量脚本，成功后再滚动部署，失败时保留旧版本。通过流水线日志和部署结果核验权限及执行情况。
 
 公共库 `wx-component-pro-common` 通过 Go Module 引用，无需单独部署。修改前先读[公共库开发规范](wx-component-pro-common/CLAUDE.md)。
 

@@ -627,8 +627,10 @@ WHERE process_status = 0 AND received_at < NOW() - INTERVAL 5 MINUTE;
 
 测试服务端的配置由 AEC 管理。先在应用的 `test` 环境编辑并发布 `.env`，再运行 `bash scripts/deploy.sh server`。仅保存草稿或发布配置都不会自动重启服务。Jenkins 用只读凭据运行 `aec-config-pull`，每次构建只解析一次 `latest`，把文件写入按版本命名的不可变 Kubernetes Secret。下载或校验失败时停止部署。
 
-服务端测试流水线在滚动部署前用本次镜像创建一次性 SQL Job。Job 和服务端都将同一版配置只读挂载到 `/app/.env`。Job 由 `admin-cli execute-sql` 执行 `sqls/develop/develop.sql`。执行失败时流水线停止，现有 Deployment 继续运行。测试库须已建好基础表并补齐历史增量。涉及本版平台设置迁移时，先按 8.1 节在目标库手动完成 DDL 和数据迁移，再触发滚动部署。
+服务端测试流水线在滚动部署前用本次镜像创建一次性 SQL Job。Job 和服务端都将同一版配置只读挂载到 `/app/.env`。Job 由 `admin-cli execute-sql` 执行 `sqls/develop/develop.sql`。执行失败时流水线停止，现有 Deployment 继续运行。测试库须已建好基础表并补齐历史增量。涉及平台设置迁移时，将 8.1 节所需的 DDL 和数据迁移编入流水线。测试、生产库均不得从本机直连或手动执行 SQL。
 
-服务滚动更新后，流水线将生图补偿 CronJob 切到同一版本，只注入 `OPS_TOKEN`。任务每分钟从集群内调用一次补偿接口，每次最多处理 10 项。排查时同时核对 Jenkins 记录的 AEC 版本、服务挂载的 Secret 和 CronJob 引用的 Secret。
+公众号服务端测试任务 `wx-component-pro-oa-server-test` 同样检出远端 `develop`。镜像推送后，「执行 OA 增量 SQL」阶段在 book K3s 的 apps 命名空间创建一次性 Job，只注入本次 AEC Secret 中的四个数据库连接字段。Job 运行镜像内的 `/usr/local/bin/execute-sql`，执行 `publication.sql`、`fans.sql`、`analytics.sql`。本次 OA 数据库账号需要目标库 CREATE 权限。任一脚本失败或超时均不更新 Deployment，按 Jenkins 日志中的脚本名和错误码排查后重跑流水线。公众号前端和 H5 对应 `wx-component-pro-oa-web-test`、`wx-component-pro-oa-h5-test`。
+
+服务商服务滚动更新后，流水线将生图补偿 CronJob 切到同一版本，只注入 `OPS_TOKEN`。任务每分钟从集群内调用一次补偿接口，每次最多处理 10 项。排查时同时核对 Jenkins 记录的 AEC 版本、服务挂载的 Secret 和 CronJob 引用的 Secret。
 
 脚本读取 `~/.zshenv` 中的 `JENKINS_URL`、`JENKINS_USER`、`JENKINS_TOKEN`，以及 `JENKINS_JOB_SERVER`、`JENKINS_JOB_ADMIN`、`JENKINS_JOB_PUBLIC`、`JENKINS_JOB_CONSOLE`。Jenkins 凭据保存在本机配置中。
