@@ -474,7 +474,7 @@ bash scripts/deploy.sh
 2. **走 `/setup` 向导。** 浏览器打开 `https://wxcp.example.com/`，未初始化时会自动进入 `/setup`。必须经 HTTPS 访问。三步：
    1. 解锁：粘贴初始 token。解锁后的会话有效 15 分钟。
    2. 创建管理员：用户名与密码。密码 6–72 **字节**，一个汉字算 3 字节。
-   3. 填服务商凭据：AppID、AppSecret、消息校验 Token、EncodingAESKey，来自微信开放平台第三方平台的详情页。这一页还会显示两个回调地址，下一步要用。
+   3. 填服务商凭据：AppID、AppSecret、消息校验 Token、EncodingAESKey，来自微信开放平台第三方平台的详情页。核对「微信回调根地址」与对外提供 `/wx/` 的 HTTPS 站点一致，再复制两项接收 URL。已初始化的环境通过升级流水线补齐 `wechat_callback_origin` 空设置后，在「平台设置 → 系统设置」填写实际根地址，无需重新初始化。
 
    完成后向导接口关闭（再打开 `/setup` 会跳到登录页），初始 token 文件被删除，`/inner/*` 从 `1005` 变成 `1001`（等待 ticket）。
 

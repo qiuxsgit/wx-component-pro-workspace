@@ -133,7 +133,7 @@ ticket 每 10 分钟一推可自然补齐，**授权事件不会**。**窗口不
 |--|--------|------|------|------|
 |🌐| GET | /setup/status | 无 | `{initialized}`。**已初始化后仍要能回话**——前端靠它决定跳 `/setup` 还是跳登录页 |
 |🌐| POST | /setup/unlock | 无（凭初始 token） | body `{token}`。校验通过下发 setup 会话 Cookie（15 分钟） |
-|🌐| POST | /setup/complete | setup 会话 Cookie | body `{username,password,component_appid,app_secret,token,encoding_aes_key}`。校验凭据后，同一事务插入配置并创建所有者。恢复时只接受现任所有者用户名。提交后就地装配。密码 **6–72 字节**，越界回 400 |
+|🌐| POST | /setup/complete | setup 会话 Cookie | body `{username,password,component_appid,app_secret,token,encoding_aes_key,wechat_callback_origin?}`。校验凭据后，同一事务插入配置并创建所有者。非空微信回调根地址由 `platformsetting.NormalizeWeChatCallbackOrigin` 校验，在 `setup.Repository.Initialize` 内一并保存。恢复时只接受现任所有者用户名。提交后就地装配。密码 **6–72 字节**，越界回 400 |
 |🌐| POST | /auth/login | 无 | body `{username,password}`，成功下发管理员会话 Cookie（7 天，滑动续期），返回 `{username,role}` |
 |🔒| POST | /auth/logout | 管理员会话 | 服务端销毁会话 + 清 Cookie |
 |🔒| GET | /auth/me | 管理员会话 | `{username,role}`，角色由当前数据库账号读取 |
@@ -631,7 +631,7 @@ AppId 校验用**解密后**返回的 appid，而非外层未签名信封里的 
 | `authorizer_endpoint` | `internal/dispatch/repository.go` | 授权方事件下推配置，`authorizer_appid` 唯一。`secret_enc` 是 AES-256-GCM 密文（主密钥同 `system_config`），但语义相反——它由**本服务生成并签发给下游**，不是微信凭据，所以允许在生成的那一次响应里出明文。**严格逐授权方配，没有全局默认**：没配 = 不转发（流水标 `3 skipped`）。保留 `enabled` 让下游维护窗口能临时停推而不丢密钥。`public_only` 随地址保存。租户写入 `1`，平台普通编辑沿用现值，显式 `allow_private: true` 时可置 `0`。下推配置独立存储，更新微信账号信息时沿用原配置，归属迁走时由归属事务清理 |
 | `authorizer_token` | `internal/authorizer/repository.go` | 授权方令牌。**写入只有三个窄方法**：`SaveRefreshToken`（只动 refresh 列）、`SaveAccessToken` 与 `ClearAccessToken`（都只动 access 列）——全覆盖的 `UpsertToken` 已删除，因为"漏带字段静默清空"的形态曾两次发作 |
 | `authorizer` | `internal/authorizer/repository.go` | 授权方账号信息与授权状态。`SaveProfile` 更新账号资料，`SetAuthStatus` 更新授权状态和对应时间，`ownership.go` 更新 `tenant_id` 和 `tenant_bound_at`。`raw_info` 保存微信 `authorizer_info` 子对象的解析前快照 |
-| `system_config` | `internal/systemconfig/repository.go`、`internal/platformsetting/kv.go` | `singleton='X'` 唯一保留给服务商凭据和初始化。运营配置使用 `singleton=NULL`，按 `config_key` 唯一，记录值和备注。GFS 两项密钥加密并绑定服务地址。额度等基础 KV 由 CLI 迁移。工作台域名四项见 `internal/platformsetting/console.go` 的 `ConsoleOrigins`、`RedirectHosts` 和 `ProjectMCPOrigin`，由 `sqls/develop/develop.sql` 预置 |
+| `system_config` | `internal/systemconfig/repository.go`、`internal/platformsetting/kv.go` | `singleton='X'` 唯一保留给服务商凭据和初始化。运营配置使用 `singleton=NULL`，按 `config_key` 唯一，记录值和备注。`wechat_callback_origin` 保存微信回调的 HTTPS 根地址，供向导和系统设置生成接收 URL。GFS 两项密钥加密并绑定服务地址。额度等基础 KV 由 CLI 迁移。工作台域名四项见 `internal/platformsetting/console.go` 的 `ConsoleOrigins`、`RedirectHosts` 和 `ProjectMCPOrigin`，由 `sqls/develop/develop.sql` 预置 |
 | `oa_ai_provider` · `oa_ai_agent` · `oa_ai_role` | `internal/oaedit/{provider_repository,agent_repository}.go` | 提供商连接与加密密钥、Agent 模型和配置引用、五个预置角色的启用指针。对话角色 ID 为 -5，默认停用。 |
 | `workspace_project` · `project_member` · `project_authorizer` | `internal/project/project.go` | 项目基础资料、工作空间成员行及微信账号关联。档案在 `workspace_project.profile` 可空 JSON 列。项目图标由 `icon_file_id`、`icon_origin` 标识，原 `icon` 保留旧文字。 |
 | `project_node` | `internal/project/files.go` | 目录父子关系、名称、版本、文本或 GFS 来源和文件 ID。可空 sort_order 记录同级顺序，SaveNode 在项目事务内调用 orderSiblings，未排序项按名称排列。 |

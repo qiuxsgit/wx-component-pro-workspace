@@ -21,7 +21,7 @@ Markdown 是开发期基线，YAML 保存名称组装关系；服务端运行时
 
 ## 共享片段
 
-`fragments/` 和 `tools/` 下每个 Markdown 对应一个固定操作标识，文件名与 `oa_prompt.name` 一致。新增环境和升级环境通过 `sqls/develop/develop.sql` 的 Shared Agent fragments 段补齐缺项。重复执行保留管理员改过的正文。更新基线时同步该段 SQL。
+`fragments/` 和 `tools/` 下每个 Markdown 对应一个固定操作标识，文件名与 `oa_prompt.name` 一致。Shared Agent fragments 初始种子已归档到 `sqls/release/v0.0.30.sql`，测试基线使用这份归档。后续变更追加到 `sqls/develop/develop.sql` 并同步更新测试基线，保留管理员改过的正文，不修改已归档 SQL。
 
 | 管理端入口 | 类型 | 使用范围 |
 | --- | --- | --- |

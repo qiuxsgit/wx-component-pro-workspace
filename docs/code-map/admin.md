@@ -13,7 +13,7 @@
 
 | | 路径 | 门 | 页面 | 数据来源 |
 |--|------|----|------|---------|
-|🌐| `/setup` | `RequireUninitialized`（已初始化 → 跳 `/login`） | `features/setup/SetupWizard` | `/setup/status`、`/setup/unlock`、`/setup/complete` |
+|🌐| `/setup` | `RequireUninitialized`（已初始化 → 跳 `/login`） | `features/setup/SetupWizard`、`StepCredentials` | `/setup/status`、`/setup/unlock`、`/setup/complete`。微信回调根地址默认将 HTTPS 主机的首段 `admin.` 替换为 `wx.`，可修改。与系统设置共用 `src/components/WeChatCallbackURLs.tsx` 展示和复制两个 URL。 |
 |🌐| `/login` | `RequireAnonymous`（未初始化 → 跳 `/setup`；已登录 → 跳来源页） | `features/auth/LoginPage`（同目录 `login-page.css`、`login-illustration.webp`，复用 `AppRoutes` 的平台品牌和主题） | `/auth/login` |
 |🔒| `/`（index） | `RequireSession` + `AppShell` | `features/platform/DashboardPage` | `GET /platform/dashboard?days=7/30`，默认 30 天 |
 |🔒| `/platform/status`、`/platform/authorize`（旧入口） | 同上 | 重定向 `/` | — |
@@ -97,7 +97,7 @@
 | 装配 | `src/app/Providers.tsx` | `QueryClient`（`retry:false`、`staleTime` 30s）+ `BrowserRouter` | `Providers` |
 | 客户管理数据 | `src/lib/queries.ts`、`src/lib/types.ts` | 客户账号、租户及默认额度查询与编辑。手机号查看走独立 POST | `useCustomerAccounts`、`usePlatformTenants`、`usePlatformTenant`、`usePlatformSettings`、`requestAccountPhone` |
 | 模板项目 | `src/lib/queries.ts`、`src/lib/types.ts` | `CodeTemplate.project` 是范围来源，未归项目为 null。模板库分别读取普通、标准，平台上传保留原查询方式 | `TemplateProject`、`TemplateImport`、`useTemplateProjects`、`useSaveTemplateProject`、`useAssignTemplateProject`、`useResolveTemplateImport` |
-| 系统设置与官网品牌 | `src/lib/queries.ts`、`src/lib/api.ts` | `src/features/platform/SystemSettingsPage.tsx` 和 `settingsSchema.ts` 管理官网来源、公众号网页授权地址、两个工作台地址、授权回跳主机和个人 MCP 来源。逐项保存后刷新相关查询。品牌读公开配置。GFS 跨域请求使用独立直传处理，文件 ID 按字符串传递 | `useSystemSettings`、`useSaveSystemSetting`、`usePublicSite`、`useUploadPublicSiteImage`、`apiGetPublicSite`、`uploadToGFS` |
+| 系统设置与官网品牌 | `src/lib/queries.ts`、`src/lib/api.ts` | `src/features/platform/SystemSettingsPage.tsx` 和 `settingsSchema.ts` 管理微信回调根地址（`wechat_callback_origin`）、官网来源、公众号网页授权地址、两个工作台地址、授权回跳主机和个人 MCP 来源。逐项保存后刷新相关查询。品牌读公开配置。GFS 跨域请求使用独立直传处理，文件 ID 按字符串传递 | `useSystemSettings`、`useSaveSystemSetting`、`usePublicSite`、`useUploadPublicSiteImage`、`apiGetPublicSite`、`uploadToGFS` |
 | AI 提供商 | `src/lib/queries.ts`、`src/lib/types.ts`、`features/platform/AIModelPicker` | 按提供商 ID 调用服务端模型目录，切换清空旧模型。列表和下拉显示上游模型名。 | `useAIProviders`、`useAIProviderModels`、`useSaveAIProvider` |
 | 公众号 AI 模型定价 | `src/lib/queries.ts`、`src/lib/types.ts` | 在线文本支持时段、日期、服务和用量档，图片支持按张或 Token。成本使用人民币十进制字符串。 | `useAIModelBilling`、`useSaveAIModelBilling`、`useAIModelPrices`、`useSaveAIModelPrice`、`useDeleteAIModelPrice`、`useAIImageModel`、`useSaveAIImageModel` |
 | 工作空间 AI 额度 | `src/lib/queries.ts`、`src/lib/types.ts` | 查询余额与记录、发放调减、核对待结算用量、保存平台计费开关与点值。余额和数据库 ID 用字符串。 | `useAICredits`、`useAdjustAICredits`、`useReconcileAICredits`、`useAICreditSettings` |
