@@ -28,7 +28,7 @@
 |🔒| `/platform/ai-usage` | 同上 | `features/platform/AIUsageRecordsPage` | `/platform/ai-usage` 与 `/:id`，查询逐轮调用和分类用量。`/options` 提供筛选项 |
 |🔒| `/platform/ai-cost-analysis` | 同上 | `features/platform/AICostAnalysisPage`、`AIUsageTrend` | `/platform/ai-usage/analysis`，查看日成本曲线和 Agent、工作空间、用户分组 |
 |🔒| `/platform/ai-agent` | `RequireSession` + `AppShell` | `features/platform/AIAgentPage` | `/platform/ai-agents`，对话、写文案、排版、续写、审稿五种角色与状态筛选、同角色启用替换、停用后删除，列表只显示提供商和上游模型名称 |
-|🔒| `/platform/public-site` | 同上 | `features/platform/PublicSitePage` | `GET/PUT /platform/public-site`、`POST /platform/public-site/upload-token`，修改名称、图标、工作台入口及微信公众号名称、引导语和二维码。工作台地址与系统设置共用，个人 MCP 来源留空时跟随该地址。 |
+|🔒| `/platform/public-site` | 同上 | `features/platform/PublicSitePage`、`SiteCases`、`CaseGallery`、`SiteFiling` | `GET/PUT /platform/public-site`、`POST /platform/public-site/upload-token`。基础设置管理品牌、工作台及公众号。客户案例支持上下架、案例和截图排序、图集及扫码预览。网站备案维护两个编号、查询链接与公安图标，实时预览页脚。工作台地址与系统设置共用，个人 MCP 来源留空时跟随该地址。 |
 |🔒| `/platform/admin-users` | `RequireSession` + 所有者角色 | `features/platform/PlatformAdminUsersPage` | `GET/POST /admin-users`、`PATCH /admin-users/:id`，管理员直接访问显示无权限。 |
 |🔒| `/platform/mcp-tokens` | `RequireSession` | `features/platform/MCPTokenPage` | `useMCPTokens`、`useCreateMCPToken`、`useRevokeMCPToken`；「平台设置 → MCP 令牌」签发、吊销及一次性显示平台 MCP 令牌。当前工具范围为 Agent 配置、提示词和模型及提供商查询。 |
 |🔒| `/customers/accounts` | 同上 | `features/customers/CustomerAccountsPage` | `/accounts`、`/accounts/:id`、`/platform/settings`，按手机号前缀查询，管理账号状态和自助建租户额度 |
@@ -82,6 +82,8 @@
 三态由 `src/app/boot.test.tsx` 钉住（未初始化 / 未登录 / 403 回退 / 已登录 / 服务不可达）。
 
 ## 模块
+
+官网设置的 `src/features/platform/siteImages.ts` 处理本地图片和上传凭证，`settingsSchema.ts` 提供表单校验与默认链接。`src/lib/types.ts` 定义 `PublicSiteSettings`、`SiteCase`、`SiteUpload`。`src/lib/queries.ts` 的 `useSavePublicSiteSettings`、`useUploadPublicSiteImage` 复用官网配置及 GFS 直传，`useSiteCases`、`useSaveSiteCase`、`usePublishSiteCase`、`useOrderSiteCases` 调用 `/platform/public-site/cases` 下的列表、新增、编辑、上下架及排序接口。
 
 | 模块 | 文件 | 职责 | 关键出口 |
 |------|------|------|---------|
@@ -141,6 +143,8 @@ Tailwind 4 的 `@theme inline` 把它们映射成工具类：
 深色是默认；明色是 `:root[data-theme="light"]` 下同名变量换值，不写第二套类名。
 
 ## 测试
+
+官网设置回归见 `src/features/platform/{PublicSitePage.test.tsx,SiteSections.test.tsx,settingsSchema.test.ts}`，覆盖原基础设置、备案与客户案例。
 
 | 文件 | 覆盖 |
 |------|------|
