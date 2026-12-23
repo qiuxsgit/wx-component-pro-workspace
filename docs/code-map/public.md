@@ -51,7 +51,7 @@
 |------|------|
 | CI 部署流水线 | 纯手动、无参数。使用 `.nvmrc` 指定的 Node 24.22.1。目标机与静态目录由 `wxc_public_host` / `wxc_public_path` 指定。流水线本身不进这个仓库，由各自的部署环境维护 |
 | `scripts/deploy.sh` | 自检 Node ≥ 24 → 校验目标路径 → `npm ci` + `npm run build`（含 `astro check`）→ `npm run test:dist` → 写 `dist/version.json` → 两趟 rsync（先传后删，`--delete`）→ 目标机校验 `index.html` 引用的 `/_astro/*` 齐全 |
-| `Dockerfile` / `docker/nginx.conf` | `node:24` 构建 → `nginx:alpine` 托管 `dist/`，未知路径回 `404.html`。`/api/public/v1/site` 和 `/api/v1/integration/authorizer-access-token` 精确代理到 `API_UPSTREAM`。 |
+| `Dockerfile` / `docker/nginx.conf` | `node:24` 构建后为 `dist/` 补齐文件读取和目录遍历权限，供 `nginx:alpine` 的非特权工作进程读取。未知路径回 `404.html`。`/api/public/v1/site` 和 `/api/v1/integration/authorizer-access-token` 精确代理到 `API_UPSTREAM`。 |
 | `scripts/build.mjs`、`scripts/filing.mjs` | 素材清单 `src/config/site-assets.json`。严格构建必须设置 `SITE_PUBLIC_URL`，由 `loadFiling` 读取目标站点备案快照，检查编号和查询链接 |
 | `scripts/check-dist.mjs`、`scripts/filing.test.mjs`、`src/scripts/{site,cases,gallery}.test.ts` | 构建后执行 `npm run test:dist` 检查 15 个页面及站内深链。`npm run test` 覆盖备案预检、会话、图片失效和轮播 |
 
