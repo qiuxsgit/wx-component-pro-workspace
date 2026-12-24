@@ -56,6 +56,10 @@ location ~ ^/(oauth/(authorize|wechat/complete|exchange)|jssdk/sign)$ {
 location / { return 404; }
 ```
 
+## 二进制滚动部署
+
+生产 Jenkins 从 OA 的 AEC 发布版领取 `.env` 和 `.lb.conf`，校验后在首台执行增量 SQL。两台 OA 的 8099 均需有备用上游，`FIREWALL_SCRIPT` 应支持 nat 和 unat，备选地址应固定返回 502。流水线在目标目录通过标准输入执行本版 server.sh 的 stop，先核验进程并摘流，确认旧进程退出后才 rsync。启动后本机 /health 通过才回流，状态复核成功才更新部署记录。单台失败会阻止下一台发布，排查时核对摘流状态和 PID，不要对不明进程发送信号。
+
 ## 统一生图升级
 
 按[公众号生图部署说明](deployment.md#公众号生图)协调服务商与 OA 的升级。由 OA 流水线创建 `official_image_link`。下方旧运营表迁移仅用于历史切换，不用于接管旧版在途生图任务。

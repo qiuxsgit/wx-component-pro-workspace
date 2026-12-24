@@ -223,7 +223,7 @@ wxc_deploy_path=/web/deploy/wx-component-pro-server \
 bash scripts/deploy.sh
 ```
 
-对每台目标机，它依次：创建 `bin` `scripts` `logs` `run` `data` 目录 → rsync `server` 与 `admin-cli` → rsync `server.sh` → 按需下发 `.env` 或整个配置目录 → `server.sh restart` → 写 `.deployed-rev`。一台失败不影响其余各台，结束时报告失败台数并以非零退出。
+每台目标机先核对主密钥，再调用原有 `server.sh stop` 摘流并停止进程。确认停止后用 rsync 同步程序、控制脚本和配置，运行 `server.sh start`，健康检查通过后恢复流量。最后用 `server.sh status` 复核并记录版本。首次安装没有控制脚本和 PID 文件时跳过停服。任一步失败即中止，保留后续实例。
 
 | 变量 | 说明 |
 |------|------|

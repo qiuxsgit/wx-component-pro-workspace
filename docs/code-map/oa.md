@@ -144,6 +144,10 @@
 | `official_draft_push` · `official_draft_push_link` | `internal/officialcontent/draft_push_repository.go` | 推送尝试保留发送快照、核对基准和状态。`attachPushMedia` 在创建成功时记录微信媒体 ID。历史关联阻止从旧入口发布过期稿。 |
 | `official_image_link` | `internal/officialcontent/{image_job,image_async_store,image_result,image_reconcile}.go`、`sqls/image-link.sql` | 按账号归属版本关联文章、请求、服务商任务和资产，查询完成后在事务中复用或创建草稿资产。旧任务不迁移。 |
 
+### 生产滚动部署
+
+`scripts/deploy-hosts.sh` 由生产 Jenkins 在增量 SQL 成功后加载。逐台通过标准输入运行当前发布的 `scripts/server.sh stop`，按 AEC 的 `.lb.conf` 对 8099 摘流。停止后 rsync，再由 start 通过健康检查并回流。status 成功才写版本并处理下一台。K3s 测试环境沿用容器滚动部署。
+
 ### 调度入口
 
 `cmd/server/main.go` 启动 `Service.RunPublishing`。每 10 秒扫描到期任务，重启后补发。由 `internal/provider/access.go` 的 `TaskAccess` 按原创建人和绑定复核权限，提交前写入状态及本批名单。每 10 分钟通过 `SyncAccounts` 扫描已授权账号，`AccountAccess` 只用于后台账号级操作。按北京时间每日同步粉丝，08:00 后更新统计。新表同时包含于 `sqls/init.sql`，计数器由 `internal/migration/sequences.go` 初始化。
