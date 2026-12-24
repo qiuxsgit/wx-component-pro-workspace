@@ -9,6 +9,7 @@
 ```nginx
 location ^~ /api/v1/internal/oa/ { return 404; }
 location ^~ /api/oa/ { return 404; }
+location ^~ /oa/ { return 404; }
 location = /oa-entry {
     access_log off;
     error_log /dev/null crit;
@@ -50,33 +51,8 @@ location / { proxy_pass https://cluster_entry; }
 
 素材文件直接交 OA Server 处理。OA Server 到服务商的内部文本模型调用需保留流式响应。不要在公网开放 `/api/v1/internal/oa/` 或 `/internal/oa/`。
 
-## 旧域过渡
+## 切换验证
 
-仅替换旧站确认属于普通页面的路由，保留原授权回调、内部接口拦截和客户端 API 路径，不做全站 301。旧的 OA 资源和 API 不得被页面重定向命中。由控制台在新主机登录后重新检查权限；不复制、扩大 Cookie 域。若存在 `^~ /oa/`，需先调整其优先级。普通页丢弃查询串，带参数的回调必须单独保留。
-
-```nginx
-location = / { return 302 https://console.example.com/; }
-location = /login { return 302 https://console.example.com/login; }
-location = /oa/ { return 302 https://oa.example.com/; }
-location ~ "^/oa(/tenants/[1-9][0-9]{0,18}/authorizers/[A-Za-z0-9_-]{1,32}(?:/docs|/access-keys)?)/?$" {
-    return 302 https://oa.example.com$1;
-}
-location ~ "^/tenants(?:/[1-9][0-9]{0,18}(?:/authorizers/[A-Za-z0-9_-]{1,32})?)?/?$" {
-    return 302 https://console.example.com$uri;
-}
-```
-
-旧 `/oa-entry` 有结构化参数时应仅重建 `tid`、`appid`、`page`，不能原样转发任意 `$args`。可在旧控制台 `server` 增加：
-
-```nginx
-location = /oa-entry {
-    access_log off;
-    error_log /dev/null crit;
-    if ($arg_tid !~ "^[1-9][0-9]{0,18}$") { return 400; }
-    if ($arg_appid !~ "^[A-Za-z0-9_-]{1,32}$") { return 400; }
-    if ($arg_page !~ "^(overview|docs|access-keys)$") { return 400; }
-    return 302 https://console.example.com/oa-entry?tid=$arg_tid&appid=$arg_appid&page=$arg_page;
-}
-```
+控制台只通过当前主机的 `/oa-entry` 发起登录交接。旧 OA 路径和旧主机的交接参数不转发。保留其他业务的授权回调和内部接口拦截。
 
 发布前校验实际合并后的配置而非仅校验上述片段。确认配置中心的发布差异仅包含本次变更。部署后核对实际加载版本和新旧路由，分别验收页面和 API。

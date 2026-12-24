@@ -23,17 +23,17 @@
 4. 登录成功后，按本次登录身份重新核验访问权限。校验通过后自动回到公众号工作台的原页面，无需重新选择工作空间或公众号。只恢复页面，不自动重提交登录前的写操作。若已无权访问，留在微信工作台说明原因，避免循环登录。
 5. 公众号服务按服务商确认的身份执行业务并记录操作人。工作台退出登录、账号停用、成员移除或权限撤销后，后续操作以服务商的最新判定为准。无法核验时拒绝受保护操作。
 
-独立域名模式：控制台和 OA 位于同站不同 HTTPS 主机，不共享父域 Cookie。在管理端「平台设置 → 系统设置」维护微信工作台地址和公众号工作台地址。OA 服务按请求通过签名接口读取，读取失败时拒绝交接。控制台 `GET .../oa-entry` 校验入口并返回 `oa_origin`；`/oa-entry` 或 OA 深链发起 `GET /api/oa/v1/handoff/start`。OA 生成每次随机的 state 和浏览器证明，将证明与目标放入独立的 `__Host-` HttpOnly 临时 Cookie（10 分钟），只把挑战摘要、state、工作空间 ID、AppID 与栏目带回固定控制台。登录后保留该结构化目标，不接收外部回跳 URL。
+控制台和 OA 必须位于同站不同 HTTPS 主机，不共享父域 Cookie。在管理端「平台设置 → 系统设置」维护微信工作台地址和公众号工作台地址。OA 服务按请求通过签名接口读取，读取失败时拒绝交接。控制台 `GET .../oa-entry` 校验入口并返回 `oa_origin`；`/oa-entry` 或 OA 深链发起 `GET /api/oa/v1/handoff/start`。OA 生成每次随机的 state 和浏览器证明，将证明与目标放入独立的 `__Host-` HttpOnly 临时 Cookie（10 分钟），只把挑战摘要、state、工作空间 ID、AppID 与栏目带回固定控制台。登录后保留该结构化目标，不接收外部回跳 URL。
 
-控制台同源 `POST .../oa-entry` 签发 60 秒一次性短码。浏览器表单将短码和 state POST 到 OA `/api/oa/v1/handoff/complete`；OA 校验来源和临时 Cookie 后通过 HMAC `POST /api/v1/internal/oa/handoff` 兑换。服务商原子消费、核对证明、原会话和当前归属，返回仅用于 OA 的会话引用。同一原会话和 OA 来源的多标签页共享一个有效代际；使用条件原子续期，过期后再次交接生成新随机代际，不恢复之前过期的引用。OA 以 `__Host-wxcp_oa_session` 保存引用，303 到 `/tenants/:tid/authorizers/:appid` 的概览、`access-keys`、`docs`、`content`、`menu`、`auto-reply` 或 `editor`。表单可另带白名单业务查询 `query`，仅支持内容栏目、发布任务和草稿标识。不把短码放到 URL、存储或日志。回跳标记仅用于避免 Cookie 不可用时的重定向循环，不参与鉴权。
+控制台同源 `POST .../oa-entry` 签发 60 秒一次性短码。浏览器表单将短码和 state POST 到 OA `/api/oa/v1/handoff/complete`；OA 校验来源和临时 Cookie 后通过 HMAC `POST /api/v1/internal/oa/handoff` 兑换。服务商原子消费、核对证明、原会话和当前归属，返回仅用于 OA 的会话引用。同一原会话和 OA 来源的多标签页共享一个有效代际；使用条件原子续期，过期后再次交接生成新随机代际，不恢复之前过期的引用。OA 以 `__Host-wxcp_oa_session` 保存引用，303 到 `/tenants/:tid/authorizers/:appid` 的概览、`access-keys`、`docs`、`fans`、`analytics`、`menu`、`auto-reply`、`editor` 或具体内容子页。交接的 `page` 使用完整标识 `content/drafts`、`content/wechat-drafts`、`content/materials`、`content/records` 或 `content/settings`。表单可另带白名单业务查询 `query`，发布记录仅允许 `job`，编辑器仅允许 `draft_id` 或 `media_id` 之一。旧 `page=content` 和 `view` 无效。不把短码放到 URL、存储或日志。回跳标记仅用于避免 Cookie 不可用时的重定向循环，不参与鉴权。
 
-服务商 `/api/v1/internal/oa/{site,origins,session,handoff,account,authorizer-token,oauth-exchange}` 沿用独立签名。`site` 读取公开品牌，OA 通过 `GET /api/oa/v1/site` 对外提供平台名称、图标和公众号关注信息。`origins` 同时返回 `console_origin`、`oa_console_origin` 与 `oa_auth_origin`。网页授权按请求读取最后一项，用于生成授权链接、构建 H5 回跳和校验浏览器来源。独立模式 `session` 仅接受 OA 引用，实时验证原会话、成员和账号，按确认的有效期续期。退出、修改密码或撤权后下次请求即拒绝；401 重新登录，403 说明无权访问，不自动跳转。未配置两个来源时保留同源 `wxcp_user_session` 与 `/oa/` 前缀，不注册交接接口。接入密钥和在途授权继续绑定发放时的账号归属版本。
+服务商 `/api/v1/internal/oa/{site,origins,session,handoff,account,authorizer-token,oauth-exchange}` 沿用独立签名。`site` 读取公开品牌，OA 通过 `GET /api/oa/v1/site` 对外提供平台名称、图标和公众号关注信息。`origins` 同时返回 `console_origin`、`oa_console_origin` 与 `oa_auth_origin`。网页授权按请求读取最后一项，用于生成授权链接、构建 H5 回跳和校验浏览器来源。`session` 仅接受 OA 引用，实时验证原会话、成员和账号，按确认的有效期续期。退出、修改密码或撤权后下次请求即拒绝；401 重新登录，403 说明无权访问，不自动跳转。缺少任一工作台地址时停用入口，OA 不接受控制台的 `wxcp_user_session`。接入密钥和在途授权继续绑定发放时的账号归属版本。
 
 浏览器不接触服务间密钥，公众号服务不直接读写服务商的用户表或会话存储。OA 密钥管理采用独立权限 `oa.access_key.manage`，不复用工作空间机器密钥的权限；沿用所有者授予管理员的策略。
 
 ## 运营请求
 
-页面地址和请求前缀保持兼容。公众号工作台向同源 `/api/oa/v1/tenants/:tid/authorizers/:appid/operations` 追加工作空间路径。写请求带 `X-Workspace-Request: 1`。OA 读取服务商校验后的成员、账号、权限集和绑定版本，在本地执行业务。素材、菜单、回复、草稿与发布使用 OA 库和微信客户端。OA 按文章保留请求和资产关联。服务商统一持有图片任务、执行租约、结算与补偿。
+运营 API 的请求前缀保持不变。公众号工作台向同源 `/api/oa/v1/tenants/:tid/authorizers/:appid/operations` 追加工作空间路径。写请求带 `X-Workspace-Request: 1`。OA 读取服务商校验后的成员、账号、权限集和绑定版本，在本地执行业务。素材、菜单、回复、草稿与发布使用 OA 库和微信客户端。OA 按文章保留请求和资产关联。服务商统一持有图片任务、执行租约、结算与补偿。
 
 服务商的 `/api/v1/internal/oa/operations` 只提供工作空间、已分配账号、转发设置、点数、项目只读数据和文本 Agent 调用。签名接口 `/storage` 按 `prepare`、`confirm` 签发直传表单并确认上传，按统一文件 ID 签发限时地址，`/audit` 记录成员操作。生图按 `/images/quote`、`/images/jobs`、`/images/jobs/query` 三个签名 POST 报价、创建和查询。提交时带回报价标识和确认点数，跨服务响应丢失时使用同一请求 ID 找回。成功结果只传文件引用和元数据。OA 使用登录会话对应的账号绑定版本隔离文章关联。申请草稿上传或读取凭证时携带 `tenant_id`、`appid`、`binding`。服务商复核当前归属并限定工作空间草稿目录。普通预览用 `preview`，需要前端读取图片内容时用 `fetch` 取得最终公网 OSS 签名地址，上传微信用 `wechat` 请求服务端地址。GFS 使用内网，OSS 按内网开关选择。运行时读取管理端模型和提示词配置。服务商不查询 OA 数据表。
 

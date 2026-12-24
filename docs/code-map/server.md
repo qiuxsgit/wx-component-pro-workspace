@@ -300,8 +300,8 @@ token 字段时，直接序列化会静默泄露。同理 `authorizers/:appid` �
 
 | | METHOD | 路径 | 文件 | 说明 |
 |--|--------|------|------|------|
-| 🔒 | GET | /tenants/:tid/authorizers/:appid/oa-entry | `internal/userapi/oa_integration.go` | 供工作台中转。检查成员、归属和 OA 是否启用，按当前系统设置返回 `oa_origin`。 |
-| 🔒 | POST | /tenants/:tid/authorizers/:appid/oa-entry | `internal/userapi/oa_handoff.go` | 独立站模式下，登录控制台同源 POST 签发一次性短码；原 GET 返回 `oa_origin`。 |
+| 🔒 | GET | /tenants/:tid/authorizers/:appid/oa-entry | `internal/userapi/oa_integration.go` | 供工作台中转。检查成员、归属和 OA 是否启用，`internal/platformsetting/console.go` 的 `ConsoleOrigins.ValidForOA` 校验两个工作台地址。配置有效时返回 `oa_origin`，缺少独立域时返回 `enabled: false`。 |
+| 🔒 | POST | /tenants/:tid/authorizers/:appid/oa-entry | `internal/userapi/oa_handoff.go` | `validOAPage` 校验完整子页标识。登录控制台同源 POST 签发绑定该目标的一次性短码。 |
 | HMAC | POST | /internal/oa/operations | `internal/userapi/{oa_operations,oa_integration,scope}.go` | `oaOperationRoute` 仅挂载工作空间、账号、点数、项目只读依赖。`registerTextAI` 在内部路由表单独提供文本 Agent 流及追问取消。 |
 | HMAC | POST | /internal/oa/{storage,audit} | `internal/userapi/oa_shared.go` | 按账号绑定和工作空间核验上传操作人、草稿目录。上传使用 `prepare` 和 `confirm`，统一文件 ID 按 `preview`（展示）、`fetch`（公网 OSS 直读）或 `wechat`（服务端读取）换取限时地址。审计按会话与绑定版本记录。 |
 | HMAC | POST | /internal/oa/images/{quote,jobs,jobs/query} | `internal/userapi/oa_images.go` | 报价、按请求键创建任务、按任务或请求 ID 查询。交付文件引用，密钥留在服务商。 |
