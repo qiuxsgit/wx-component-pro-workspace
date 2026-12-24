@@ -2,12 +2,36 @@
 
 业务服务可使用工作空间访问密钥获取指定微信账号的令牌。受信任的内网服务还可以通过 `/inner/*` 获取授权链接和账号信息、代小程序登录等。事件下推的配置和验签见下文。
 
-## 个人项目 MCP
+## 工作空间个人 MCP
 
-1. 在工作台打开「项目」，创建项目。成员需要对应的角色权限和项目分配。微信账号关联仅用于标记项目与账号的关系。
-2. 进入「个人设置 → MCP 令牌」，选择指定项目或全部可访问项目，选择只读或读写。读写包含删除。保存签发时唯一一次展示的明文，遗失时吊销并重新签发。
-3. 在支持 Streamable HTTP 的客户端使用工作台显示的地址，例如 `https://console.example.com/api/v1/mcp`，用 `Authorization: Bearer <个人令牌>` 认证。将凭据放入客户端的秘密存储。平台配置令牌、工作空间访问密钥和登录 Cookie 均不能替代。
-4. 用 `list_projects` 获取项目 ID。用 `list_files` 读取节点，传 `query` 可以搜索文件名和正文。用 `read_file` 读取文本或 Base64 原图。所有 ID 为字符串，根目录为 `"0"`。
+1. 在微信工作台进入目标工作空间的「个人设置 → MCP 令牌」，也可从公众号工作台的个人菜单进入。按需选择授权操作。仅运营公众号时无需创建项目。项目可以指定或覆盖全部可访问项目，微信账号须明确选择。关联项目不会授予账号权限。
+2. 签发明文仅展示一次，遗失时吊销并重新签发。将个人令牌保存在客户端的秘密存储，使用 Streamable HTTP 连接工作台展示的地址，例如 `https://console.example.com/api/v1/mcp`，认证头为 `Authorization: Bearer <个人令牌>`。平台令牌、访问密钥和登录 Cookie 均不能替代。
+3. 用 `tools/list` 查看本次实际授权。每次请求只注册当前令牌和本人都有权使用的工具。涉及账号的工具在 `appid` 参数中列出可用目标。空授权返回空列表。更改授权后刷新客户端工具列表。
+4. 需要使用项目资料时，用 `list_projects` 获取项目 ID，`list_files` 搜索文件名和正文，`read_file` 读取文本或 Base64 原图。ID 均用字符串，根目录为 `"0"`。编辑和删除分别授权，已有旧版读写令牌保留原项目删除权限。
+
+### 项目和功能授权
+
+一枚个人令牌可以选择多个项目与多个微信账号。所有选中的账号共用同一组功能权限。比如勾选 `oa.read`、`oa.edit` 并选择两个公众号，两者都可读写平台稿，仍需分别满足当前成员权限和账号归属。若要给两个账号配置不同权限，分别签发令牌。选中「全部可访问项目」不包含未来新增的微信账号。
+
+个人令牌接口使用 `grants`、`project_ids`、`appids` 字符串数组和 `all` 布尔值。平台令牌接口使用 `permissions` 字符串数组，取值来自 `permission_options[].key`，前置权限见 `requires`。空数组表示无权限。授权编辑通过版本校验后，只增删发生变化的授权行。
+
+### 公众号写作与改稿
+
+选择目标公众号和「读取平台草稿」。可按需加开新建、向已有稿增篇、修改单篇和确认后推送。写入还需要该账号的成员内容管理权限。查询微信草稿箱和推送至微信分别授权。以下为参数示例，实际使用时将编号、版本和 AppID 换成当前工具返回值。
+
+用 `create_platform_draft` 新建首篇，支持 `markdown` 或富文本 `content`，可先保存未完成的稿件。
+
+```json
+{"appid":"wx_example","article":{"title":"使用教程","markdown":"## 第一步\n\n打开工作台。"}}
+```
+
+用 `list_platform_drafts` 按标题查询，`get_platform_draft` 读取最新内容和篇目 ID。用 `update_platform_article` 修改指定篇，省略的字段保持原样。局部替换需在一个文本节点内唯一命中，不改图片和卡片。若返回版本冲突，重新读取并核对后再提交。
+
+```json
+{"appid":"wx_example","draft_id":"12","article_id":"abc","article_revision":"刚读取的篇目版本","article":{"quote":"打开工作台。","replacement":"进入微信工作台。"}}
+```
+
+`add_platform_article` 新增一篇需提交组版本 `revision`。整组最多 8 篇。保存与推送相互独立。先用 `check_platform_draft` 检查整组，再向 `push_platform_draft` 传入 `appid`、`draft_id`、`revision`。收到 `confirmation_required` 表示等待用户打开 `confirm_url`，由本人在 10 分钟内登录 OA 核对全部篇目并确认。版本变化后需重新申请。通过 `get_draft_push_status` 核对结果，待核对时不要重复推送。此流程不会公开发布或群发。
 
 ### 项目档案
 
@@ -45,6 +69,35 @@
 令牌只归签发用户管理。每次调用按用户当前成员身份、权限、分配及令牌范围校验。操作日志记录本人及令牌标识，档案更新仅记录字段名，不记录正文。成员退出再加入，需要重新分配并签发新令牌。
 
 在公众号写作助手输入 `@` 选择项目，用 `/` 进入目录或选择文件。一条消息可以引用多个项目的资料。选择整个项目会附带非空档案项，并允许查阅资料库。只选目录或文件时，助手只能查阅授权范围内的内容，无法读取项目档案。权限申请需明确选择，取消或拒绝不会扩权。授权在当前对话内有效，可逐项撤销。插入正文的图片由草稿独立保存。
+
+### 工作台操作确认
+
+个人令牌可单独授予创建项目权限，无需同时开放已有项目。令牌编辑页按模块预览工具。以实际 `tools/list` 和各工具 `appid` 可选值为准，既有令牌不会自动获得新动作。
+
+| 管理任务 | 可用工具 | 确认方式 |
+| --- | --- | --- |
+| 项目维护 | `create_project`、`update_project`、`set_project_authorizers`、`assign_project_members` | 关联账号和分配成员由本人确认。仅替换授权范围内的关联，成员名单为完整替换 |
+| 账号与团队 | `refresh_authorizer_profile`、`update_dispatch_config`、`invite_member` | 工作台确认。首次下推密钥只在登录者弹窗显示一次 |
+| 小程序 | `get_mp_trial_qrcode`、`commit_mp_code`、`submit_mp_audit`、`set_mp_auto_release`、`release_mp_version`、`revert_mp_version` | 二维码可直接读取，其他操作分别确认。提审同时开启自动发布需独立授权 |
+| 配图 | `prepare_draft_asset`、`confirm_draft_asset`、`set_draft_cover`、`insert_article_image` | 客户端向返回的存储表单直传，确认上传后按资产 ID 和单篇版本写入 |
+| AI | `quote_image_generation`、`create_image_job`、`get_image_job`、`run_writing_assistant` | 生图按报价确认，写作按工作空间用量计费。写作结果需另行保存 |
+| 粉丝与配置 | `get_fan_summary`、`list_fan_tags`、`get_fan_sync_status`、`save_menu_draft`、`publish_menu`、`update_auto_reply` | 本地菜单草稿可直接保存。发布菜单、修改生效的自动回复需确认 |
+| 发布与群发 | `publish_article`、`estimate_mass_audience`、`mass_send`、`manage_publish_job`、`manage_mass_job` | 预估不触达用户。正式操作需确认，定时执行前再核验。指定名单或按筛选条件群发需额外粉丝权限 |
+
+收到 `state=confirmation_required` 时，把原始 `confirm_url` 交给本人。本人登录工作台后核对请求，10 分钟内批准或取消。确认只消费一次。提交决定不能改写任何业务参数。对于带确认请求号的操作，向 `get_mcp_operation_result` 传入返回的 `request_id`，仅原令牌可查，执行后保留 10 分钟。请求号与 AI 业务去重 UUID 分开。确认通过仅代表已提交给对应业务，发布和群发的最终状态需用 `get_publish_job` 核实。遇到超时先查结果，避免重复发送或扣费。
+
+## 平台管理 MCP
+
+管理员在「平台设置 → MCP 令牌」选择平台状态、客户、授权方、回调、微信令牌、AI 配置、费用、系统配置或审计等权限。使用平台对外访问地址加 `/mcp` 连接。旧平台读取、写入和删除权限只覆盖原有配置工具。排障令牌可独立授权只读工具，例如 `diagnose_platform`、`get_authorizer_health`、`list_callback_events` 和 `list_token_audits`。平台管理连接不能用于编辑工作空间稿件。
+
+以下平台维护动作按工具分别授权，每次须填写 `reason`。用返回的 `admin_path` 进入管理端或在 MCP 令牌页输入 `confirmation_id`。签发人在 5 分钟内核对目标状态和变更内容。目标或费用发生变化需重新核对，令牌撤权后不可执行。
+
+| 领域 | 维护工具 |
+| --- | --- |
+| 授权与运维 | `refresh_component_token`、`refresh_authorizer_token`、`replay_callback_event`、`change_authorizer_ownership` |
+| 客户 | `create_tenant`、`update_tenant`、`set_tenant_status`。代建使用已有客户账号 ID，编辑空间修改名称 |
+| 官网与设置 | `update_public_site`、`update_system_setting`、`test_file_storage`。存储测试由管理员在浏览器选择测试图片直传 |
+| AI 及费用 | `restore_ai_prompt_version`、`test_ai_agent`、`adjust_tenant_credits`、`reconcile_ai_usage`。测试由管理员输入原话，输出上限 256 Token，费用由平台承担 |
 
 ## 工作空间访问密钥
 

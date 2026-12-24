@@ -45,8 +45,8 @@
 | `/api/v1` | 标准信封 `code:200` | 租户侧账号与租户入口 |
 | `/inner` 🔑 | **`{code:0,msg,data}` 兼容契约** | 已实现，见下 |
 | `/ops` | 标准信封 `code:200` | 运维接口，靠 `X-Ops-Token` 共享密钥头鉴权，见下 |
-| `/api/v1/mcp` | Streamable HTTP / JSON-RPC | 个人令牌，`cmd/server/main.go` 注入 `settings.ProjectMCPOrigin`，`internal/projectmcp/server.go` 通过 `mcp.CheckOrigin` 逐请求按个人 MCP 来源校验 Host 和 Origin，留空跟随工作台地址，再校验 Bearer 与成员身份。按令牌范围提供项目、项目档案及资料文件工具。 |
-| `/mcp` | Streamable HTTP / JSON-RPC | 平台 Agent MCP，逐请求校验独立 Bearer 令牌；`cmd/server/main.go` 注入 `settings.PlatformBaseURL`，`internal/mcp/server.go` 的 `CheckOrigin` 按系统设置中的平台对外访问地址校验 Host 与 Origin；按 `1/2/4` 位下发并授权读取、写入、删除工具。 |
+| `/api/v1/mcp` | Streamable HTTP / JSON-RPC | 工作空间个人令牌，`cmd/server/main.go` 注入 `settings.ProjectMCPOrigin` 和 `projectmcp.Services`。来源留空跟随工作台。按令牌动作、本人权限、项目分配及微信账号授权交集注册工具，包含项目、工作空间、小程序和公众号。 |
+| `/mcp` | Streamable HTTP / JSON-RPC | 独立平台令牌，按 `settings.PlatformBaseURL` 校验 Host 和 Origin。`internal/mcp/{server,permissions}.go` 逐请求仅注册有效权限的工具，覆盖 AI 配置、只读诊断和需确认的维护操作。功能按字符串权限键匹配，旧令牌迁移后保留原工具集合。 |
 
 ## 微信回调（前缀 `/wx`）
 
@@ -154,7 +154,9 @@ ticket 每 10 分钟一推可自然补齐，**授权事件不会**。**窗口不
 |🔒| GET / POST | /platform/ai-agents | 同上 | 列出预设角色和 Agent，新增默认停用。保存提供商、模型及四类配置引用。 |
 |🔒| PUT / DELETE | /platform/ai-agents/:id · PUT /platform/ai-agents/:id/status | 同上 | 更新、删除停用 Agent；启停提交 `expected_active_id`，同角色原子替换。 |
 |🔒| GET / POST / PUT / DELETE | /platform/ai-assets/:kind · /platform/ai-assets/:kind/:id | 同上 | 维护人设、工作内容、规则、技能及公共指令、输出约定、工具说明、场景补充。后四类固定名称，仅可编辑正文。 |
-|🔒| GET / POST | /platform/mcp-tokens | 平台所有者或管理员 | `internal/adminapi/mcp_tokens.go`：列出和签发平台 MCP 令牌。只在签发成功时返回一次明文，响应禁止缓存。 |
+|🔒| GET / POST | /platform/mcp-tokens | 平台所有者或管理员 | `internal/adminapi/mcp_tokens.go` 列出令牌和 `permission_options`。选项含 `key` 和 `requires`，签发传 `permissions` 字符串数组，明文只返回一次。 |
+|🔒| PUT | /platform/mcp-tokens/:id | 同上 | `updateMCPToken` 提交 `ver` 和 `permissions` 字符串数组修改有效令牌授权，冲突回 `40921`。 |
+|🔒| GET / POST | /platform/mcp-tokens/confirmations/:confirmation | 当前有效的令牌签发人 | `internal/adminapi/mcp_approval.go` 的 `mcpApproval` 展示目标和影响，确认时重读令牌和目标快照，校验版本并一次性消费。 |
 |🔒| POST | /platform/mcp-tokens/:id/revoke | 同上 | 提交 `ver` 吊销令牌，版本不匹配回 `40921`；不返回明文。 |
 |🔒| GET / PUT | /platform/ai-model-prices/billing | 同上 | 按提供商和上游型号更新加价倍率，保持数字计费 ID。 |
 |🔒| GET / POST | /platform/ai-model-prices | 平台所有者或管理员 | 查询或新增定价版本。以模型配置 ID 归属，支持旧默认档和时段档、在线文本和两种图片计价模式。|
@@ -308,6 +310,7 @@ token 字段时，直接序列化会静默泄露。同理 `authorizers/:appid` �
 | HMAC | POST | /internal/oa/site | `internal/userapi/oa_integration.go`、`cmd/server/tenant_auth.go` | `oaSite` 核验签名后调用 `settings.PublicSite`，为公众号工作台读取管理端配置的公开品牌。 |
 | HMAC | POST | /internal/oa/origins | `internal/userapi/oa_integration.go` | 请求体 `{}`，返回系统设置中的 `console_origin`、`oa_console_origin` 和 `oa_auth_origin`。 |
 | HMAC | POST | /internal/oa/handoff | `internal/userapi/oa_handoff.go` | 服务商一次性消费短码，核验浏览器绑定、原会话、账号归属和成员，返回 OA 专用引用；`oaSession` 每次回查原会话。 |
+| HMAC | POST | /internal/oa/mcp-access、/internal/oa/mcp-confirm | `internal/userapi/oa_mcp.go` | 按操作人、令牌版本、工具与账号归属核验权限。整组推送由 OA 登录会话核验用户并消费一次性确认请求。 |
 | HMAC | POST | /internal/oa/task-access、/internal/oa/sync-accounts | `internal/userapi/oa_integration.go`、`internal/authorizer/tenants.go` | `oaTaskAccess` 不依赖浏览器会话，重新核验创建人、角色、账号分配和绑定。 `SyncAccounts` 按 AppID 游标读取已授权账号的当前归属，供 OA 定时同步。 |
 | HMAC | POST | /internal/oa/{session,account,authorizer-token,oauth-exchange} | `internal/userapi/oa_integration.go` | 完整前缀 `/api/v1`，只供平台内部，独立 Redis nonce 命名空间；核验会话、权限和归属版本。`session` 同时返回昵称、脱敏手机号、空间名称和可访问账号的头像。网页能力另验权限集 4。operations 用于核对运营归属、获取或刷新授权方令牌。会话、任务核验与运营账号查询返回权限集、服务号及认证标识。`oaTokenError` 将微信 61004 映射为 `SubOAIPDenied`（50202），不透传原始报错。 |
 | 🔒 | POST | /integration/authorizer-access-token | `internal/userapi/access_keys.go` | `exchangeAccessKey` 使用[公共库](common.md)的 `accesskey.Parse` 和 `Signature.Verify` 校验 HMAC-SHA256 签名（方法、路径、AccessKey、时间戳、随机数、原始 JSON 正文），`Cache.SetNX` 按密钥和随机数防重放，返回 `data.access_token`。由 `cmd/server/tenant_auth.go` 注入 `KeyBox`、缓存、授权方令牌提供器与令牌审计。 |
@@ -352,7 +355,8 @@ token 字段时，直接序列化会静默泄露。同理 `authorizers/:appid` �
 | GET | /projects/:pid/icon | `internal/userapi/projects.go`、`internal/project/icon.go` | 按成员和项目鉴权后 302 直读。保存项目带 `icon_storage_id` 和 `icon_ticket`，省略保留，字符串 0 移除。 |
 | GET / POST | /projects/:pid/nodes | `internal/userapi/projects.go` | 目录树，按 q 检索名称与正文，新增目录、文本和图片 |
 | GET / PUT / DELETE | /projects/:pid/nodes/:nid | `internal/userapi/projects.go` | 图片详情同时返回展示用 `image_url` 和公网直读 `fetch_url`。读取、更新、移动和删除，更新用正文 version，删除用查询参数 version。PUT 可携带 position（相邻节点字符串 id、version、side 为 before 或 after）指定同级顺序 |
-| GET / POST | /mcp-tokens | `internal/userapi/project_tokens.go` | 成员列出和签发本人的令牌。明文仅返回一次 |
+| GET / POST | /mcp-tokens | `internal/userapi/project_tokens.go` | 成员列出个人令牌及动作工具表 `actions`。签发或更新提交 `grants`、`appids` 和项目范围，明文只在签发时返回。 |
+| GET / POST | /mcp-confirmations/:ticket | `internal/userapi/{project_tokens,mcp_confirm}.go` | 当前空间的令牌本人预览或提交 `decision=approve/cancel`。经工作台会话复核身份、权限、账号绑定与版本。 |
 | PUT / POST | /mcp-tokens/:id、/mcp-tokens/:id/revoke | `internal/userapi/project_tokens.go` | 本人更新授权、吊销 |
 | GET / POST | /access-keys | `internal/userapi/access_keys.go` | `access_key.manage` 列表与创建。所有者可授予管理员，创建时由公共库 `accesskey.Issue` 与浏览器交换临时公钥（`client_public_key`、`server_public_key`），各自派生 AccessSecret |
 | PUT | /access-keys/:id | `internal/userapi/access_keys.go` | 同权限，按 version 替换名称、到期时间与 AppID 集合 |
@@ -457,13 +461,16 @@ token 字段时，直接序列化会静默泄露。同理 `authorizers/:appid` �
 | 公众号服务调用 | `internal/oaclient/client.go`、`internal/bootstrap/assemble.go` | `Client.Handle` 交付公开发布与群发结果，`Delivery.HandleWithReply` 向 OA `/fans` 交付关注和取关事件，并为有效公众号请求规则匹配。消息加密回包和下游分发仍由服务商执行 | `OA_SERVICE_URL` |
 | 公众号 AI 编辑 | `internal/oaedit/{model,client,agent,prompts,agent_repository,compose}.go`、`internal/userapi/official_ai.go` | 写文案、排版、续写、审稿各按角色取一个运行快照，包含 Agent、正文、连接和计费配置。`ModelDelta` 单独传递提供商正文和 `reasoning_content`，支持思考的 SSE 客户端在正文开始前接收思考事件。写文案和续写按正文增量推送，旧客户端使用 NDJSON。AI 成稿组合写文案、排版并提供独立建议字段。审计记录 Agent、提供商和模型。 | `RoleForOperation`、`AgentRepository.Resolve` / `Available`、`Agent.Run` / `RunText`。旧 `draft` 在开流前返回不可用。 |
 | 工作空间项目资料 | `internal/project/{project,files,icon,profile}.go`、`internal/userapi/projects.go` | 租户角色与成员分配取交集，浏览器直传直读，MCP 保留二进制契约，目录版本随子项更新。 | `Store.List` / `Save` / `ReadProfile` / `UpdateProfile` / `IconURL` / `Preview` / `Assign` / `Nodes` / `Read` / `SaveNode` / `DeleteNode` |
-| 个人 MCP | `internal/project/tokens.go`、`internal/projectmcp/server.go`、`internal/oplog/repository.go` | 令牌限定成员和项目，操作记在用户本人名下。资料写入和成功审计同事务。`read_project_profile` 和 `update_project_profile` 与工作台共享项目版本。 | `Store.Authenticate` / `Token.Allows` / `projectmcp.New` / `AppendTx` |
+| 个人 MCP | `internal/project/tokens.go`、`internal/projectmcp/{server,permissions,contracts,query,operations}.go`、`internal/oaclient/client.go` | 工作空间和项目读写、公众号签名调用、推送确认，按本人记录工作空间审计。 | `Store.Authenticate`、`loadAccess`、`access.visible`、`CheckOA`、`ConfirmPush`、`Client.MCP` |
+| 个人 MCP 管理 | `internal/projectmcp/{approval,preview,project_changes}.go`、`internal/userapi/{mcp_workspace,mcp_writing}.go` | 直接创建或编辑项目，成员和关联变更、小程序上线、OA 线上操作与付费调用需在工作台确认。缓存键 `wxcp:mcp:pending:`、`wxcp:mcp:result:` 分别保存 10 分钟。 | `Pending`、`ExecuteConfirmed`、`executeMCPWorkspace`、`runMCPWriting`、`get_mcp_operation_result` |
+| 平台 MCP 维护 | `internal/mcp/{approval,approval_snapshot}.go`、`internal/adminapi/mcp_approval.go`、`internal/oaedit/agent_probe.go` | 令牌刷新、客户与授权、存储和官网、提示词恢复、Agent 测试、回调重放、点数及设置。独立功能权限键，确认缓存 `wxcp:mcp:approval:` 有效 5 分钟。 | `ReadApproval`、`Approval.Snapshot`、`Approval.Consume`、`PrepareProbe` |
+| 平台 MCP 诊断 | `internal/mcp/{permissions,diagnostics,cost_diagnostics,prompt_diagnostics}.go`、`internal/oaedit/agent_repository.go` | 按模块授权，提供平台状态、授权与回调、客户、成本、提示词、配置与 MCP 审计查询。 | `PlatformPermissions`、`platformTools`、`PreviewAgentPrompt` |
 | 结构化反问与查阅 | `internal/oaedit/assistant.go`、`internal/userapi/{assistant,assistant_files}.go` | 整项目引用由 `references` 注入非空 `Material.Profile`，反问恢复重读，局部引用不带档案。SSE 多轮查阅、真实图片与授权校验，按 `wxcp:assistant:<tid>:<uid>:<appid>:<task>` 缓存问答任务 30 分钟，恢复沿用提示词快照。 | `Agent.assistantChat` / `prepareAssistant` / `Browse` / `Recheck` / `CheckImages` |
 | 公众号写作助手 | `internal/oaedit/{chat,model,agent,prompts}.go`、`internal/userapi/official_ai.go` | `chat` 角色读取当前指令、正文、选区、光标和近期问答。仅对话支持 `kind: image` 块。`ChatDeleteText.valid` 仅在 `can_delete_text` 开启时允许 `delete_text`，按块 ID 核对唯一原文或完整选区。`ChatImageEdit.valid` 按块 ID 校验配图互换、前移或后移到指定块旁的操作，原位替换须有 `can_replace_image`。`ChatSettings` 提供当前摘要、原文链接、留言权限和封面状态。`chatSettings` 校验单次多项变更，原文链接限用户消息里的完整网址，封面提示词仅供允许生图的平台稿使用。对话未启用时仍可手选技能。 | `validateChat`、`Agent.chat`、`ChatTurn`、`ChatSettings`、`providedSourceURL` |
 | 公众号智能排版 | `internal/oaedit/{prompts,model,agent,compose}.go`、[OA 端图文渲染](oa.md) | 独立排版和成稿共享排版要求。`layout.changes` 按块携带 `TextStyle` 和原文定位的 `Highlight`。平台稿支持引言、引用、提示框及 `accent` 主色。草稿保留预设标记和内联样式，推送时转为微信正文装饰。 | `Agent.format`、`validChange`、`platformStyle`、`renderWechatPresets` |
 | 对话成稿与可选识图 | `internal/oaedit/{model,guided,agent,client,compose}.go` | `Request.Guided` 仅限 compose。ask 可返回独立 question 事件并跳过排版，write 直接成稿。成稿事件带可选 image_positions。`image_previews` 支持带 guided 的成稿、写文案、改稿、续写及允许删除正文的对话。项目识图由工具在确认范围内生成缩略图。validateGuided 核验最多 4 张 JPEG 缩略图，userMessage 将缩略图交给对应的写作或对话模型。 | `validateGuided`、`guidedPrompt`、`userMessage`、`Agent.compose` |
 | 管理端 AI 提供商 | `internal/adminapi/ai_agents.go`、`internal/oaedit/{provider_repository,model_endpoint}.go` | 连接集中配置，密钥加密。按同一出站规则调用目录和模型，目录请求禁止重定向。 | `ModelRepository.Providers` / `SaveProvider` / `DeleteProvider` / `ProviderModels` |
-| 平台 MCP 定价 | `internal/mcp/{pricing,ai_config_tools,calls}.go`、`internal/oaedit/{agent_billing,price_repository,image_model}.go` | 读取位 1 查询倍率、价格版本、当前生图模型和不可选原因。写入位 2 使用 `SaveModelBillingAudited`、`SavePriceAudited`、`SaveImageModelAudited`，成功记录与配置同事务提交。 | `list_model_billing`、`upsert_model_billing`、`list_model_prices`、`upsert_model_price`、`get_image_model`、`set_image_model` |
+| 平台 MCP 定价 | `internal/mcp/{pricing,ai_config_tools,calls}.go`、`internal/oaedit/{agent_billing,price_repository,image_model}.go` | 定价和生图模型分别授权，读取倍率、价格版本、当前生图模型和不可选原因。写入使用 `SaveModelBillingAudited`、`SavePriceAudited`、`SaveImageModelAudited`，成功记录与配置同事务提交。 | `list_model_billing`、`upsert_model_billing`、`list_model_prices`、`upsert_model_price`、`get_image_model`、`set_image_model` |
 | 管理端 AI 模型定价 | `internal/adminapi/official_ai_prices.go`、`internal/oaedit/{agent_billing,online_pricing,price_repository,image_model}.go` | 按供应商和型号维护倍率和价格版本。支持北京时间的时段和日期覆盖、服务档、用量区间、图片按张或 Token 计费。 | `ModelRepository.ListModelBilling` / `SaveModelBilling` / `ListPrices` / `SavePrice` / `ImageModel` |
 | 统一生图 | `internal/imagejob/{service,worker,storage}.go`、`internal/oaedit/{image_adapter,image_client,toapis_image,image_model,image_connection}.go`、`cmd/server/{main,image_storage}.go` | 服务商读取提示词并冻结点数，按模型适配器执行。每 5 秒轮询已受理任务，外部 CronJob 单独补偿，启动不扫描异常任务。 | `Service.Quote` / `Start` / `Query` / `Poll` / `Reconcile`、`oaedit.Generate` / `Query`、`Storage.Save` |
 | 工作空间 AI 扣点 | `internal/aicredit/{service,cost,repository,model,text_hold,image,settings}.go`、`internal/adminapi/official_ai_credits.go` | 工作空间共享钱包。文本运行按累计用量冻结，点数不足时停止上游并结算可支付点数。每轮优先用供应商报告，缺失时按输出估算。整次运行结算一次。无法匹配定价的用量可进入待核对。生图按原任务报价和交付状态结算。 | `Service.Prepare` / `QuoteImage` / `BeginImageWith` / `TrackImage` / `FinishImage`、`Run.Stream` / `Finish`、`Repository.SaveConfig` / `Adjust` / `Reconcile` |
@@ -647,9 +654,11 @@ AppId 校验用**解密后**返回的 appid，而非外层未签名信封里的 
 | `oa_ai_provider` · `oa_ai_agent` · `oa_ai_role` | `internal/oaedit/{provider_repository,agent_repository}.go` | 提供商连接与加密密钥、Agent 模型和配置引用、五个预置角色的启用指针。对话角色 ID 为 -5，默认停用。 |
 | `workspace_project` · `project_member` · `project_authorizer` | `internal/project/project.go` | 项目基础资料、工作空间成员行及微信账号关联。档案在 `workspace_project.profile` 可空 JSON 列。项目图标由 `icon_storage_id` 标识，原 `icon` 保留旧文字。 |
 | `project_node` | `internal/project/files.go` | 目录父子关系、名称、版本、文本或统一 `file_id`。可空 sort_order 记录同级顺序，SaveNode 在项目事务内调用 orderSiblings，未排序项按名称排列。 |
-| `project_mcp_token` | `internal/project/tokens.go` | 令牌摘要、指纹、所属成员、项目范围、读写权限、版本和吊销时间。 |
-| `mcp_tokens` | `internal/mcp/{token,token_service,token_repository}.go` | 平台 MCP 令牌摘要、指纹、签发人、独立读写删除权限位、到期及吊销状态。 |
-| `mcp_call_logs` | `internal/mcp/{server,calls}.go` | 记录工具、令牌 ID、结果码、耗时，不保存参数或凭据。成功写入和 `internal/oaedit/configaudit.go` 的审计回调在同一事务提交。 |
+| `project_mcp_token` | `internal/project/tokens.go` | 个人令牌摘要、指纹、成员、版本与吊销时间。`loadTokenGrants` 在同一快照批量读取功能及资源。 |
+| `mcp_tokens` | `internal/mcp/{token,token_service,token_repository,permissions}.go` | 平台令牌摘要、指纹、签发人、版本、到期及吊销状态。签发与编辑在令牌事务内按差量维护功能授权。 |
+| `mcp_project_grant` | `internal/mcpgrant/repository.go`、`internal/project/tokens.go` | 个人令牌按 `token_id, resource_type, resource_key` 唯一。`project` 对应项目 ID 或 `*`，`authorizer` 对应 AppID。`Resources` 批量读取，`SaveResources` 按差量修改。 |
+| `mcp_function_grant` | `internal/mcpgrant/repository.go`、`internal/mcp/{token_repository,approval}.go`、`internal/project/tokens.go` | 两端共用，按 `token_kind, token_id, permission_key` 唯一。来源 `personal` 和 `platform` 分开，所有授权账号共用该令牌的功能集合。`Features` / `SaveFeatures`。 |
+| `mcp_call_logs` | `internal/mcp/{server,calls}.go` | 记录工具、令牌 ID、目标引用 `target_ref`、结果码、耗时，不保存参数或凭据。成功写入和 `internal/oaedit/configaudit.go` 的审计回调在同一事务提交。 |
 | `oa_model` · `oa_model_selection` | `internal/oaedit/{agent_billing,model_repository}.go` | `oa_model` 按提供商和型号保存倍率和计费 ID，旧用量上限列供历史数据兼容。`oa_model_selection` 供旧绑定迁移。 |
 | `oa_model_price` | `internal/oaedit/price_repository.go` | 按模型配置保存生效时间、旧版 Token 档及在线规则 `online_config`，在线规则覆盖文本及图片计价。旧模型成本一次迁入负 ID 基准版本 |
 | `oa_credit_config` · `oa_credit_wallet` · `oa_credit_entry` | `internal/aicredit/repository.go` | 平台计费启用状态及点值。按工作空间维护可用、冻结和消耗，记录调整与逐次模型结算。旧模型上限字段供历史迁移使用。 |
@@ -708,7 +717,7 @@ DDL 三个目录：`sqls/develop/develop.sql`（未归档增量，新 DDL 只追
 | 二进制 | 目录 | 说明 |
 |--------|------|------|
 | `server` | `cmd/server/` | HTTP 服务。装配顺序：config → logger → DB → cache → idgen → secretbox → systemconfig → **tokenaudit（`newTokenAuditRecorder`）** → `bootstrap.New` → `setup.Prepare` → innerapi → adminapi → userapi（`newUserAPI`）→ **opsapi（`newOpsAPI`，未配 `OPS_TOKEN` 返 nil）** → router。**凭据相关的组件不在 main 里构造**，全部收在 `bootstrap.build`。含 SIGINT/SIGTERM 优雅关闭；**审计 recorder 的 `Close` 排在 `srv.Shutdown` 返回之后**并复用同一个 10 秒预算——那时才没有请求还在往队列里写，drain 才收得干净 |
-| `admin-cli` | `cmd/admin-cli/` | 运维 CLI。`sync-authorizers` 需要完成 `/setup`。`execute-sql` 和 `migrate-platform-settings` 只装配数据库配置。 |
+| `admin-cli` | `cmd/admin-cli/` | 运维 CLI。`sync-authorizers` 需要完成 `/setup`。`migrate-platform-settings` 只装配数据库配置。`execute-sql` 在需要迁移存量 MCP 授权时额外装配 Redis 取号。 |
 
 **[重要] `setup.Prepare` 只在「已初始化但装配失败」时让进程启动失败**（典型原因：`CONFIG_ENCRYPTION_KEY`
 被换过，`system_config` 里的密文解不开）。**不能静默降级成未初始化**——那会诱使运维重走 `/setup`，
@@ -721,7 +730,7 @@ DDL 三个目录：`sqls/develop/develop.sql`（未归档增量，新 DDL 只追
 | 子命令 | 作用 | 关键限制 |
 |--------|------|---------|
 | `import-official-ai` | 导入旧环境变量配置。仅在升级 SQL 后、首次切换前运行。 | `AgentRepository.ImportLegacy`，加密保存提供商并幂等预置四个启用 Agent。 |
-| `execute-sql --file PATH [--count]` | 执行指定的发布 SQL，记录操作、行号和 MySQL 错误码 | 复用服务的数据库配置。`--count` 仅统计语句数。含共享提示词标记的升级脚本执行后调用 `oaedit.ValidateStoredPrompts`。 |
+| `execute-sql --file PATH [--count]` | 执行指定的发布 SQL，记录操作、行号和 MySQL 错误码 | 复用服务的数据库配置。`--count` 仅统计语句数。含共享提示词标记的升级脚本执行后调用 `oaedit.ValidateStoredPrompts`。含 `-- MCP relational grants.` 标记时由 `cmd/admin-cli/{execute_sql,mcp_grants}.go` 的 `migrateMCPGrants` 分令牌迁移历史范围和权限。 |
 | `migrate-platform-settings [--rollback \| --from-legacy]` | 手动预置平台 KV，或按指定方向同步两项旧额度 | `cmd/admin-cli/migrate_platform_settings.go`，事务内执行。 |
 | `migrate-file-storage [--execute \| --verify] [--server-only]` | 预检、迁移或核验历史文件配置和业务引用 | `cmd/admin-cli/{migrate_file_storage,verify_file_storage}.go`，OA 迁移连接仅由流水线通过 `OA_MYSQL_DSN` 提供。不搬运文件 |
 | `sync-authorizers [--dry-run]` | 拉微信侧全量 appid 与本地对账 | **[重要] 能发现"微信有本地无"，但补不回凭据**——`api_get_authorizer_list` 只返回 appid 不返回 `refresh_token`。分页三条终止条件：不足一页 / 返回 0 条 / `maxPages` 安全阀（**耗尽时返回 `nil` 报错，不返回部分结果**，否则对账结论会错得离谱却看不出来） |

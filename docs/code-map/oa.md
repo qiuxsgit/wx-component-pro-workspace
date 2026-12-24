@@ -12,8 +12,10 @@
 
 | 能力 | 位置 | 接口与约定 |
 | --- | --- | --- |
-| OA 数据库升级 | `cmd/execute-sql/main.go`、`Dockerfile`、`sqls/{publication,fans,analytics,image-link,file-storage}.sql` | 生产 Jenkins 在首台执行本版增量 SQL，全部成功后才滚动部署。 |
+| OA 数据库升级 | `cmd/execute-sql/main.go`、`Dockerfile`、`sqls/{publication,fans,analytics,image-link,file-storage,draft-push}.sql` | 生产 Jenkins 在首台执行本版增量 SQL，全部成功后才滚动部署。 |
 | OA Server 装配 | `cmd/server/main.go`、`internal/httpapi/router.go` | `GET /health`；配置服务商才启用运营路由，同时配置 OA 主密钥启用密钥管理、OAuth 及 JS-SDK。网页授权地址由服务商按请求提供。 |
+| MCP 运营写入 | `internal/httpapi/mcp_actions.go`、`internal/officialcontent/{text_edit,fans,delivery,schedule,worker}.go`、`internal/officialreply/service.go` | `mcpAction` 提供直传、单篇封面及插图、生图、粉丝汇总、菜单、回复、发布、群发及任务管理。高影响操作只接受服务商签名信封中的 `approved`。队列在执行前使用 `provider.MCPGrant.Check` 复核签发人权限。 |
+| MCP 运营工具 | `internal/httpapi/{internal,mcp,mcp_operations}.go`、`internal/provider/access.go` | 服务商签名 POST `/internal/oa/mcp`。核验归属、成员和令牌权限，复用单篇服务和 `internal/officialcontent/text_edit.go`，提供运营查询、Markdown 编写和原文定位改稿。推送只生成确认预览，页面提交 `mcp_push` 时 `ConfirmMCPPush` 向服务商复核。 |
 | OA Redis | `internal/cache/cache.go` | `NewRedisClient` 供服务端与 `cmd/migrate-operations` 的目标库共用，读取 `REDIS_DB`，默认 0。迁移源库独立使用 `SOURCE_REDIS_DB`。 |
 | 独立站交接 | `internal/httpapi/handoff.go`、`internal/provider/client.go` | `provider.Client.ConsoleOrigins` 通过内部签名接口读取两个工作台地址及 `oa_auth_origin`，`NewOrigins` 校验两个必填的独立站来源，`validTarget` 和 `operationQuery` 限定完整子页标识及业务参数，`RegisterConsole` 装配 `GET /api/oa/v1/handoff/start`、`POST /api/oa/v1/handoff/complete`；`Redeem` 签名兑换后写入专属主机 Cookie。`GET /api/oa/v1/handoff/console` 按当前配置返回微信工作台，支持账号详情、事件转发、通知、个人设置和退出确认。 |
 | 工作台品牌 | `internal/httpapi/handoff.go`、`internal/provider/client.go`、`src/lib/api.ts`、`src/ui.tsx` | `BrandProvider` 通过同源 `GET /api/oa/v1/site` 读取名称、图标及公众号关注信息，应用到浏览器标签和侧栏。`provider.Client.Site` 调用服务商签名接口 `/api/v1/internal/oa/site`。 |
@@ -53,6 +55,7 @@
 | --- | --- | --- |
 | 公众号内容管理 | `src/pages/officialContent/{ContentPage,Materials,Drafts,PlatformDrafts,Publications,ArticleDetail}.tsx` | `ContentLayout` 共享页签及能力请求，`CapabilityLayout` 处理依赖微信能力的页面。账号下 `/content/drafts`、`/content/wechat-drafts`、`/content/materials`、`/content/records`、`/content/settings` 分别进入平台草稿、微信草稿、素材库、发布记录及群发设置。仅发布记录通过 `job` 定位任务。微信草稿、历史图文和发布详情通过 `ArticleDetail` 共用逐篇手机预览，`ArticlePreview` 读取账号头像和昵称，`content.css` 限定手机比例与正文滚动区域。 |
 | 公众号正文卡片 | `src/lib/articleCards.ts`、`src/pages/officialContent/{CardDialog.tsx,ArticleCardNode.ts,ArticleDetail.tsx,RichText.tsx,DraftEditor.tsx,chatEditing.ts}` | 两类草稿共用双栏弹窗，选工作空间已授权账号或手填。小程序支持卡片、小卡片、图片、文字。小卡片（`compact`）只显示头像、名称和简介。公众号名片接受标识或含 `__biz` 的文章链接。`readCard`、`cardHTML` 处理正文往返，`previewArticle` 兼容微信回读的名称标签与嵌套样式，和编辑器共用 `cardView`。`PreviewBody` 在手机预览和只读正文中处理卡片点击，仅提示在微信内跳转。改写跳过含卡片的选区。微信稿保存返回 `card_warning` 时保留输入并提示核对。 |
+| 单篇保存与推送确认 | `src/pages/officialContent/{DraftEditor.tsx,draftEditing.ts,DraftPushDialog.tsx}`、`src/lib/officialContent.ts`、`src/{routes.ts,Workbench.tsx}` | `savePlatformArticle` 按篇保存及回填，保留其他篇编辑状态。整组推送前重读版本及差异，`mcpPushRequest` 解析确认参数。令牌设置经 `page=tokens` 回工作台。 |
 | 公众号草稿编辑 | `src/pages/officialContent/{DraftEditor,DraftLeaveGuard,RichText,PresetToolbar,CoverPicker,CoverCrop,ArticleDetail,PlatformDrafts}.tsx`、`content.css` | 文章列表、AI 助手、正文与微信阅读预览四栏排列。正文随内容增高，平台稿两行工具栏吸顶，第二行提供引言、引用、提示框、自由配色、边框、背景和恢复正文。封面、摘要、原文链接、留言及保存跟随文末。专注写作收起侧栏。`/editor?draft_id=…` 打开平台草稿，微信稿以 `media_id` 打开。`DraftLeaveGuard` 在有未保存修改时拦截站内导航、后退和关闭页面。保存与推送分开。发布只能从微信草稿发起，平台新版本未推送时需明确确认。核对后锁定的原稿提供逐篇公开链接和按篇复制。 |
 | 公众号 AI 编辑 | `src/pages/officialContent/{AiWriting,AiSlashMenu,AiPopup,AiResults,AiThinking}.tsx`、`useAiEditing.ts`、`aiEditor.ts`、`aiLayout.ts` | 与写作助手共用技能执行流程。改稿针对选中文本或光标所在段落，AiResults 在右侧预览区弹窗确认改动，审稿建议在对话区采纳。正文指令和助手技能均支持「快速配图」。对话发起的任务在助手中显示过程，成稿与写文案完成后一次写入。正文续写保留光标处进度和实时写入，外部操作不写入对话。手动样式与通用版式支持预览及撤销。 |
 | 资料引用和反问 | `src/QuestionCard.tsx`、`src/pages/officialContent/{ProjectReferences,AiWriting,AiChatInput}.tsx`、`src/lib/officialAi.ts` | 行内引用携带项目与节点 ID，支持多选和逐项撤销。通过对话流接收问题组、查阅进度与选图。`writingImages.ts` 中的 `insertProjectImages` 再查目录范围及版本，读取原图并通过平台或微信正文上传接口按段落插入。 |
@@ -107,7 +110,9 @@
 | GET | /drafts、/drafts/detail | 分组读取，详情返回组版本及各篇版本。关联稿通过 `PlatformDraftLink` 返回 `platform_draft_id`，`platform_current=true` 表示当前关联，其他关联为历史稿。 |
 | POST / PATCH / DELETE | /drafts | `oa.content.manage`，新建或另存整组、按篇更新、按版本删除整组。关联微信稿也可删除，删除当前关联会清空推送状态，保留平台原稿。 |
 | GET | /platform-drafts、/platform-drafts/:id | 按空间和公众号读取平台草稿、当前版本、最后推送版本、微信状态及发布锁。单份草稿响应额外提供 `cover_fetch_urls`，按封面资产 ID 取公网 OSS 地址。 |
-| POST / PATCH | /platform-drafts、/platform-drafts/:id | `oa.content.manage`，创建或按版本保存整组平台草稿。标题、正文和封面可暂空。 |
+| POST | /platform-drafts、/platform-drafts/:id/articles | `internal/userapi/platform_drafts.go`、`internal/officialcontent/platform_article.go`。需要 `oa.content.manage`，首篇和新增篇均只传 `article`，新增还需组版本，可传 `before_id`。 |
+| PATCH / DELETE | /platform-drafts/:id/articles/:article_id | 按稳定 ID 修改本篇，PATCH 传 `article_revision` 和变化字段 `article`，DELETE 按组 `revision` 单独移除。旧整组更新不可用。 |
+| GET | /platform-drafts/:id/changes | `internal/officialcontent/platform_changes.go` 的 `PlatformDraftChanges` 按组版本对比最近一次成功推送的原稿，列出全部篇目和改动。 |
 | POST | /platform-drafts/import-wechat、/platform-drafts/:id/copy | `oa.content.manage`，按篇导入支持的普通微信图文，或按篇复制平台稿。 |
 | POST | /platform-drafts/:id/push、/platform-drafts/:id/push/resolve | `oa.content.manage`，映射图片到微信，按版本推送。重复推送复用微信稿，篇数变化或微信端改动时提示冲突。结果不明时核对或解除。 |
 | POST / GET | /draft-assets/prepare、/draft-assets、/draft-assets/:id | 上传需 `oa.content.manage`，申请表单后由浏览器直传，提交票据和回执生成草稿资产。预览按稳定资产 ID 鉴权后 302 直读。原图地址失效时 GET 带 `?use=fetch`，重新鉴权后返回 JSON 中的 `url`。推送微信由 `internal/filestorage/{client,object}.go` 使用 wechat 用途读取。 |
@@ -138,10 +143,10 @@
 | `official_mass_batch`、`official_mass_settings` | `internal/officialcontent/{mass_result,mass_settings}.go` | 群发回执按 AppID 和消息号归并。账号设置按归属版本隔离。升级脚本 `sqls/publication.sql`。 |
 | `official_fan`、`official_fan_tag`、`official_fan_log` | `internal/officialcontent/{fans,fan_tags,fan_sync}.go` | 有效粉丝、标签及差异、匿名取关事件和同步日志。升级脚本 `sqls/fans.sql`。 |
 | `official_analytics_day` | `internal/officialcontent/analytics_sync.go` | 按账号归属和统计日缓存，升级脚本 `sqls/analytics.sql`。 |
-| `official_publish_job` | `internal/officialcontent/repository.go` | 按空间和账号读取发布快照。微信任务 ID 在账号内唯一，草稿在账号内只能有一个活动槽位，按递增版本更新。DDL 在 `sqls/init.sql`。 |
+| `official_publish_job` | `internal/officialcontent/repository.go` | 按空间和账号读取发布快照。MCP 发起的任务在私有任务 JSON 保留令牌 ID、版本、工具和归属范围，供发出前复核。微信任务 ID 在账号内唯一，草稿在账号内只能有一个活动槽位，按递增版本更新。DDL 在 `sqls/init.sql`。 |
 | `official_platform_draft` | `internal/officialcontent/platform_draft.go` | 工作空间和公众号内的图文组、整组版本和推送版本。`currentWechatMedia` 兼容旧稿回读未确认时的关联。发布状态及原稿锁随发布任务更新。 |
 | `official_draft_asset` · `official_draft_media` | `internal/officialcontent/{draft_asset,draft_push_repository}.go`、`sqls/file-storage.sql` | 资产关联平台 `file_id`，素材按账号、统一文件 ID 和文章标识复用。单篇封面回执存入 `official_platform_draft.storage_cover_uploads`。 |
-| `official_draft_push` · `official_draft_push_link` | `internal/officialcontent/draft_push_repository.go` | 推送尝试保留发送快照、核对基准和状态。`attachPushMedia` 在创建成功时记录微信媒体 ID。历史关联阻止从旧入口发布过期稿。 |
+| `official_draft_push` · `official_draft_push_link` | `internal/officialcontent/draft_push_repository.go` | `sqls/draft-push.sql` 增加 `platform_articles` 原稿快照，按成功版本比对。推送尝试保留发送快照、核对基准和状态。`attachPushMedia` 在创建成功时记录微信媒体 ID。历史关联阻止从旧入口发布过期稿。 |
 | `official_image_link` | `internal/officialcontent/{image_job,image_async_store,image_result,image_reconcile}.go`、`sqls/image-link.sql` | 按账号归属版本关联文章、请求、服务商任务和资产，查询完成后在事务中复用或创建草稿资产。旧任务不迁移。 |
 
 ### 生产滚动部署
