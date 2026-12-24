@@ -53,22 +53,22 @@
 | | METHOD | 路径 | Handler | 说明 |
 |--|--------|------|---------|------|
 |📡| POST | /wx/isv/callback | `callback.NewGinHandler(Registry.Pipeline, SourceComponent, log)` | 服务商全局：ticket 推送、授权事件 |
-|📡| POST | /wx/isv/app/:appid/callback | `callback.NewGinHandler(Registry.Pipeline, SourceAuthorizer, log)` | 授权方消息与事件。**代码审核结果**（`weapp_audit_success`/`fail`/`delay`）和**公众号发布及群发结果**（`PUBLISHJOBFINISH`、`MASSSENDJOBFINISH`）在此处理，之后也转发下游；可回复消息由 `internal/oaclient.Delivery` 请求 OA 匹配，未命中走 `internal/dispatch`|
+|📡| POST | /wx/isv/app/:appid/callback | `callback.NewGinHandler(Registry.Pipeline, SourceAuthorizer, log)` | 授权方消息与事件。全网发布专用号优先由 `internal/callback/releasecheck.go` 处理。**代码审核结果**（`weapp_audit_success`/`fail`/`delay`）和**公众号发布及群发结果**（`PUBLISHJOBFINISH`、`MASSSENDJOBFINISH`）在此处理，之后也转发下游；可回复消息由 `internal/oaclient.Delivery` 请求 OA 匹配，未命中走 `internal/dispatch`|
 
 **首参是「取管线的函数」而非管线本身**：路由无条件注册，管线在**请求时**才解析——
 进程可能在未初始化状态下就已经监听端口了，那时管线还不存在。
 取到 nil 时记一条 Error 并丢弃该次回调，**仍返明文 `success`**：返别的只会让微信持续重推，
 而没有 `EncodingAESKey` 时重推多少次都解不开。
 
-**[重要] `/wx` 有三条出口，不是「恒返 success」**（2026-08-17 起，由 `Pipeline.Process`
-返回的 `callback.Result` 决定，gin handler 不做任何判断）：
+**`/wx` 应答**由 `Pipeline.Process` 返回的 `callback.Result` 决定。
 
 | 情形 | 给微信 | 流水状态 |
 |------|--------|---------|
 | 报文已解密、已识别、路由到了处理器，**处理器返回错误**（含下推转发失败） | **空 body** → 微信 5 秒后重推（最多 3 次） | `2 failed` + 错误原文 |
 | 落库本身失败（DB 抖动） | **空 body** | 无行 |
-| 下游给了被动回复 | 加密 XML 回包（`Encrypt`/`MsgSignature`/`TimeStamp`/`Nonce`，用请求里的 timestamp/nonce，密文里的 appid 是**服务商 appid**） | `1 succeeded` |
-| 缺 `msg_signature` / 未初始化 / 验签/解密/解析失败 / AppId 不符 / 幂等命中 | 明文 `success` | 不落库 |
+| 专用号客服消息检测 | 公众号正常空响应（`EmptyAck`），小程序回 `success`，重复投递沿用相同应答 | 首次投递在应答后异步发送，完成后由 `0 received` 更新为成功或失败 |
+| 本地或下游给了被动回复 | 加密 XML 回包（`Encrypt`/`MsgSignature`/`TimeStamp`/`Nonce`，用请求里的 timestamp/nonce，密文里的 appid 是**服务商 appid**） | `1 succeeded` |
+| 缺 `msg_signature` / 未初始化 / 验签/解密/解析失败 / AppId 不符 / 普通消息幂等命中 | 明文 `success` | 不落库 |
 | 无处理器 / 未配下推地址 / 下推已停用 | 明文 `success` | `3 skipped` + **决策理由** |
 
 最后两行的共同点是**重推多少次结果都一样**。「未配置下推地址」归入不重推那一组是刻意的：
@@ -185,7 +185,7 @@ ticket 每 10 分钟一推可自然补齐，**授权事件不会**。**窗口不
 |🔒| GET | /platform/status | 管理员会话 | 顶栏轮询的服务商健康信号。鉴权时不延长会话。 |
 |🔒| GET | /platform/callback-events | 管理员会话 | 回调流水分页，`info_type`/`authorizer_appid`/`status`(**0/1/2/3**) 过滤，`limit` 默认 50 上限 200 |
 |🔒| GET | /platform/callback-events/:id | 管理员会话 | 单条流水，**含 `payload`** |
-|🔒| POST | /platform/callback-events/:id/replay | 管理员会话 | 从密文重放一条流水。使用该行的 `authorizer_appid`、`source` 和去重用的 `id`。重放操作按当前授权方归属记审计 |
+|🔒| POST | /platform/callback-events/:id/replay | 管理员会话 | 从密文重放一条流水。使用该行的 `authorizer_appid`、`source` 和去重用的 `id`。重放操作按当前授权方归属记审计。专用测试号返回 `callback.ErrReleaseCheckReplay`，`internal/adminapi/platform.go` 保留原流水结果 |
 |🔒| POST | /platform/component-token/refresh | 管理员会话 | **人工作废服务商令牌并立即重新取号**，只回 `{expires_at}`。见下 |
 |🔒| GET | /token-audit | 管理员会话 | 令牌申请审计流水分页。`caller`/`target_appid`/`token_kind`/`action`/`result`(**只收 `ok`/`failed`**)/`start`/`end` 过滤。**`start`/`end` 有默认值（最近 24 小时），不传不等于查全表**——与 `/platform/callback-events` 刻意不一致，那张表量级小两三个数量级，本表无时间下界的 offset 深翻页就是全表扫。响应回显生效的 `start`/`end` |
 |🔒| POST | /platform/reconcile | 管理员会话 | 授权方对账**并补齐账号信息**。三组结论分开出参，标签文案与 `admin-cli sync-authorizers` 同源（`internal/reconcile`）；另出 `backfill`（已刷新/失败逐条带原因/跳过）。**本端点会写库**——两侧都有的账号逐个拉 `api_get_authorizer_info` 覆盖成最新（含权限集与原文快照）。CLI 那条仍是只读，两条入口刻意不同 |
@@ -423,7 +423,8 @@ token 字段时，直接序列化会静默泄露。同理 `authorizers/:appid` �
 
 | 域 | 目录 | 职责 | 关键出口 |
 |----|------|------|---------|
-| 回调管线 | `internal/callback/` | 验签→解密→AppId 校验→两道幂等→落库→按 InfoType 路由（未命中且来源是授权方则落兜底槽位）；以及流水查询与重放 | `NewPipeline(PipelineDeps)`、`(*Pipeline).Register/RegisterEvent/`**`RegisterEventAndForward`**`/`**`SetAuthorizerFallback`**`/Process/Replay/`**`Emit`**（`emit.go`：自生成的授权方事件落流水并经兜底转发器下推，可回放）、`NewGinHandler(resolve func() *Pipeline, ...)`、`Handler`/**`ReplyingHandler`**/`EventStore` 接口、`NewRepository`、**`InsertOrReclaim`**`/MarkProcessed`/`List`/`CountByFilter`/`GetByID`、`ListFilter`、**`Result{Reply,Retriable}`**、**`Delivery`**/**`Attempt`**（`AttemptInitial`/`Retry`/`Replay`）、**`InsertMode`**（`ModeFresh`/`ModeReclaimed`/`ModeSkip`）、**`SkipError`**/**`Skip()`**、`StatusReceived`/`StatusSucceeded`/`StatusFailed`/**`StatusSkipped`**、`ErrEventNotFound`/`ErrNoHandler`、`EventWxcAuditSubmit`/`EventWxcAuditWithdraw`。**`Insert` 已被 `InsertOrReclaim` 取代**（撞键回查而非跳过），`Process` 返回 `(Result, error)` 而非裸 `error`，`Replay` 多收 `source int8, eventID int64` |
+| 全网发布检测 | `internal/releasecheck/accounts.go`、`internal/callback/releasecheck.go` | `Lookup` 与 `IsTestUser` 按 AppID 和原始 ID 识别五组专用号，`detectReleaseCheck` 识别授权事件和消息，`handleReleaseCheck` 在常规路由前处理，`ReplayEvent` 拒绝重放，`Event.canReclaim` 阻止重复投递覆盖专用号发送结果。对账在 `internal/reconcile/reconcile.go` 排除专用号 | `internal/bootstrap/assemble.go` 将 `internal/authflow/releasecheck.go` 的 `Service.ReplyReleaseCheck` 注入 `PipelineDeps.ReplyReleaseCheck`。HTTP 应答后执行 `Result.afterResponse`，通过 `wxopen.Client.QueryAuth` 和 `pkg/wxopen/custom.go` 的 `SendCustomText` 完成临时兑换和发送 |
+| 回调管线 | `internal/callback/` | 验签→解密→AppId 校验→两道幂等→落库→按 InfoType 路由（未命中且来源是授权方则落兜底槽位）；以及流水查询与重放 | `NewPipeline(PipelineDeps)`、`(*Pipeline).Register/RegisterEvent/`**`RegisterEventAndForward`**`/`**`SetAuthorizerFallback`**`/Process/Replay/`**`Emit`**（`emit.go`：自生成的授权方事件落流水并经兜底转发器下推，可回放）、`NewGinHandler(resolve func() *Pipeline, ...)`、`Handler`/**`ReplyingHandler`**/`EventStore` 接口、`NewRepository`、**`InsertOrReclaim`**`/MarkProcessed`/`List`/`CountByFilter`/`GetByID`、`ListFilter`、**`Result{Reply,Retriable,EmptyAck}`**、**`Delivery`**/**`Attempt`**（`AttemptInitial`/`Retry`/`Replay`）、**`InsertMode`**（`ModeFresh`/`ModeReclaimed`/`ModeSkip`）、**`SkipError`**/**`Skip()`**、`StatusReceived`/`StatusSucceeded`/`StatusFailed`/**`StatusSkipped`**、`ErrEventNotFound`/`ErrNoHandler`、`EventWxcAuditSubmit`/`EventWxcAuditWithdraw`。**`Insert` 已被 `InsertOrReclaim` 取代**（撞键回查而非跳过），`Process` 返回 `(Result, error)` 而非裸 `error`，`Replay` 多收 `source int8, eventID int64` |
 | 服务商 | `internal/component/` | 服务商级**运行时**凭据存取（ticket / access_token）、ticket 处理器、**令牌签发** | `NewRepository`、`Get/Upsert`/**`ClearAccessToken`**、`KindVerifyTicket`/`KindAccessToken`、`NewTicketHandler`、`NewTokenService`(**末参 `RefreshHook func(expiresAt, err)`，可为 nil**)、**`RefreshHook`**、`(*TokenService).Token`/`Invalidate`/**`ForceRefresh`**、`ErrTicketNotReady`/`ErrNotFound`。**`ClearAccessToken` 的方法名钉死 kind**，不做成 `ClearValue(kind)` 通用形态：`verify_ticket` 那行的 `updated_at` 是 ticket 停推的唯一健康信号，传错 kind 会把它刷成"刚刚收到" |
 | 授权方 | `internal/authorizer/` | 授权方令牌与账号信息存取 | `NewRepository`、`GetToken`、**五个窄写入方法**`SaveRefreshToken`/`SaveAccessToken`/**`ClearAccessToken`**/`SaveProfile`/`SetAuthStatus`、`GetProfile`/`ListProfiles`（管理端列表）、**`ListAppIDsWithRefreshToken`（凭据判据）**/`ListAppIDs`（账号信息）、`NewTokenService`(**末参 `RefreshHook func(appID, expiresAt, err)`，比 component 那个多一个 appID——本服务一个授权方一台状态机**)、**`RefreshHook`**、`(*TokenService).Token`/`Invalidate`/**`ForceRefresh`**、`ErrNeedReauth`/`ErrNotFound`。`ClearAccessToken` 同样是窄方法：**SQL 层面碰不到 `refresh_token`** —— 后者不可再生，误清就要商户重新授权 |
 | 授权方租户范围 | `internal/authorizer/tenants.go` | 读取归属，查询本租户并按 user 分配过滤，平台可按租户筛选全局摘要 | `TenantOf`、`ListProfilesForTenant`、`ListPlatformSummaries`、`Summary`、`PlatformSummary` |

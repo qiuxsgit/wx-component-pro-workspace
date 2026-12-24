@@ -147,7 +147,9 @@
 **服务商全局回调按 `InfoType` 路由，处理四种**：`component_verify_ticket`、`authorized`、`updateauthorized`、`unauthorized`。
 `authorized` 与 `updateauthorized` 共用同一处理器——不处理后者的话，授权方在微信侧变更权限集时本服务是感知不到的。
 
-授权方消息处理链：
+**全网发布检测**已在服务商侧实现。五组专用号的授权事件保留流水，跳过正式授权和对账。按 AppID 和原始 ID 匹配后，直接处理公众号加密被动回复以及两类账号的客服消息。详见[全网发布接入说明](wechat-platform-setup.md#6-全网发布)。
+
+普通授权方消息处理链：
 
 ```
 验签 → 解密 → AppId 校验 → 两道幂等（Redis SetNX + DB 唯一键）→ 落流水
@@ -331,7 +333,8 @@ Content-Type: text/xml; charset=utf-8
 - 用服务商 token 验签（`msg_signature`）、EncodingAESKey 解密、落库
 - **校验解出的 `AppId` 与自身配置的服务商 appid 一致，不一致直接忽略**（防串数据；
   用的是解密后的 appid，外层信封里的 `AppId` 未经签名，不可信）
-- **给微信回什么有三条出口，不是「无论处理结果如何都返回 `success`」**：
+- 专用公众号的 `QUERY_AUTH_CODE:` 检测消息正常应答为空，客服调用结果单独记录。
+- 其余回调沿用以下应答规则。
   报文已解密、已识别、路由到处理器后**处理器返回错误**时回**空 body** 让微信重推（最多 3 次）；
   本地规则命中或下游给了被动回复时回加密 XML 回包；其余一切（验签/解密失败、AppId 不符、幂等命中、
   无处理器、未配下推地址、下推已停用）仍返 `success` —— 那些重推多少次结果都一样。
