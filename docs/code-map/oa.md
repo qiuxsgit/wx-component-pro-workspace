@@ -65,7 +65,7 @@
 | 对话成稿与素材 | `src/pages/officialContent/{ComposeDialog.tsx,guidedCompose.ts,articleArt.ts,useAiEditing.ts}` | 空白平台稿先由对话 Agent 澄清需求，返回成稿动作后使用 `guided=write`。对话停用且没有项目引用时，手选成稿沿用 `guided=ask` 和「按现有资料写」。ComposeDialog 配置图片用途与识图。`buildBrief` 合并本轮描述、问答和图片用途。可选 `thumbnail` 识图。排版完成后 `illustrate` 上传已有素材，`placeImages` 按原段落序号和文末用途插图，`titleCover` 仅在用户提供封面背景时叠加标题。 |
 | 公众号 AI 生图 | `src/pages/officialContent/{AiWriting.tsx,DraftEditor.tsx,ImageGeneration.tsx,ImageSuggestion.tsx,imageJob.ts,imagePlan.ts,imageSlot.ts,useImagePolling.ts,CoverPicker.tsx,cover-generating.webp}` | 助手配图由 `chatImagePlan` 定位，缺少信息先在对话中追问。`generateChatImage` 插入正文占位并自动生成，正文工具栏仍可编辑提示词。成稿按缺失素材和 `image_request` 规划封面与插图，续写通过 `needsIllustration` 判断是否建议配图。新篇先保存平台草稿。`startImage` 获取报价后提交报价标识和点数，`useImagePolling` 轮询，sessionStorage 按草稿和文章恢复任务。正文通过 ProseMirror 装饰定位，成功原位插图，失败可重试，原段落删除后手动定位。封面上传区播放彩色动图，完成后自动设为封面，支持重新裁剪。 |
 | 公众号 AI 流式请求 | `src/lib/officialAi.ts`、`src/lib/api.ts` | `runOfficialAI` 和 `runOfficialChat` 调用 `POST .../content/ai`，解析 SSE 与兼容 NDJSON。平台编辑请求携带 `platform: true`，用 `X-AI-Credits: 1` 订阅 `credit_estimate` 和 `credit_result`，并接收思考、正文及成稿建议。对话成稿带 `guided`，支持 `question` 和 `compose.image_positions`。 |
-| 公众号内容请求 | `src/lib/officialContent.ts`、`src/lib/api.ts` | 同源 API 和 FormData 上传。 `BroadcastChannel` 按工作空间和公众号刷新列表。平台正文与封面由 `uploadDraftAsset` 申请表单、直传和确认。预览沿用稳定 ID，项目原图按 `image_url` 直读。 |
+| 公众号内容请求 | `src/lib/officialContent.ts`、`src/lib/api.ts` | 同源 API 和 FormData 上传。 `BroadcastChannel` 按工作空间和公众号刷新列表。平台正文与封面由 `uploadDraftAsset` 申请表单、直传和确认。预览沿用稳定 ID，引用项目原图使用节点的 `fetch_url`，`draftAssetFile` 优先使用草稿或生图结果返回的封面直读地址。 |
 
 ## 运营业务路由
 
@@ -106,13 +106,13 @@
 | DELETE | /materials | `oa.content.manage`，图片、视频、语音支持删除 |
 | GET | /drafts、/drafts/detail | 分组读取，详情返回组版本及各篇版本。关联稿通过 `PlatformDraftLink` 返回 `platform_draft_id`，`platform_current=true` 表示当前关联，其他关联为历史稿。 |
 | POST / PATCH / DELETE | /drafts | `oa.content.manage`，新建或另存整组、按篇更新、按版本删除整组。关联微信稿也可删除，删除当前关联会清空推送状态，保留平台原稿。 |
-| GET | /platform-drafts、/platform-drafts/:id | 按空间和公众号读取平台草稿、当前版本、最后推送版本、微信状态及发布锁。 |
+| GET | /platform-drafts、/platform-drafts/:id | 按空间和公众号读取平台草稿、当前版本、最后推送版本、微信状态及发布锁。单份草稿响应额外提供 `cover_fetch_urls`，按封面资产 ID 取公网 OSS 地址。 |
 | POST / PATCH | /platform-drafts、/platform-drafts/:id | `oa.content.manage`，创建或按版本保存整组平台草稿。标题、正文和封面可暂空。 |
 | POST | /platform-drafts/import-wechat、/platform-drafts/:id/copy | `oa.content.manage`，按篇导入支持的普通微信图文，或按篇复制平台稿。 |
 | POST | /platform-drafts/:id/push、/platform-drafts/:id/push/resolve | `oa.content.manage`，映射图片到微信，按版本推送。重复推送复用微信稿，篇数变化或微信端改动时提示冲突。结果不明时核对或解除。 |
-| POST / GET | /draft-assets/prepare、/draft-assets、/draft-assets/:id | 上传需 `oa.content.manage`，申请表单后由浏览器直传，提交票据和回执生成草稿资产。预览按稳定资产 ID 鉴权后 302 直读。推送微信由 `internal/filestorage/{client,object}.go` 使用 wechat 用途读取。 |
+| POST / GET | /draft-assets/prepare、/draft-assets、/draft-assets/:id | 上传需 `oa.content.manage`，申请表单后由浏览器直传，提交票据和回执生成草稿资产。预览按稳定资产 ID 鉴权后 302 直读。原图地址失效时 GET 带 `?use=fetch`，重新鉴权后返回 JSON 中的 `url`。推送微信由 `internal/filestorage/{client,object}.go` 使用 wechat 用途读取。 |
 | POST | /image-jobs/quote、/image-jobs | `oa.content.manage`，报价返回 `quote_id`，创建时连同点数和请求 ID 提交，`internal/officialcontent/image_provider.go` 调服务商签名接口。 |
-| GET | /image-jobs、/image-jobs/:id | 读取本空间公众号对应草稿和篇目的任务、图片及结算状态。 |
+| GET | /image-jobs、/image-jobs/:id | 读取本空间公众号对应草稿和篇目的任务、图片及结算状态。单个已完成封面任务附带 `fetch_url`。历史列表不批量签名。 |
 | POST | /publish-jobs | `StartPublication` 按微信稿版本及关联状态创建任务。仅发布用 `oa.publish`，群发用 `oa.mass.send`，OpenID 名单另需 `oa.fans.view`。 |
 | POST | /publish-audience | `oa.mass.send`，核验标签及账号能力，预估人数和批数 |
 | POST | /publish-jobs/:job_id/action | 按任务权限和版本改期、取消、立即执行、继续或终止 |

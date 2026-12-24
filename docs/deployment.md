@@ -520,7 +520,7 @@ bash scripts/deploy.sh
 
 - **GFS** 使用已开放 V2 读取的服务地址、原 App ID 与 App Secret，应用绑定原 Bucket。上传使用 `/v1/upload`，读取只用 `/v2/read/{policy}` 和 `/v2/read/url/{policy}`。上传确认还需开放应用鉴权的 `/alioss/objects/{id}/metadata`。不需要公开读取密钥。签发方与 GFS 保持时钟同步。浏览器和服务端均须能访问入口。使用无签名 GET 探测 `/v2/read/url/eyJmaWxlSWQiOjQyfQ`，已部署 V2 应返回业务码 30016。
 - **阿里云 OSS** 使用私有 Bucket、Region（例如 `cn-hangzhou`）、独立 RAM 的 AccessKey ID 和 Secret。为对象前缀（默认 `wxcp/`）授予读写及图片信息处理所需权限。使用从未开启版本控制的桶，已开启或暂停版本控制的桶无法保证[直传禁止覆盖](https://help.aliyun.com/zh/oss/developer-reference/postobject)，检测到版本号时系统会拒绝绑定。按[公网域名限制](https://help.aliyun.com/zh/oss/user-guide/access-and-network-overview)配置已绑定 Bucket 的 HTTPS 自定义域名。启用内网访问前分别从服务商和 OA 核验同地域域名解析和 HTTPS 可达性。内网失败不回退公网。
-- **客户端** 将实际管理端、微信工作台、公众号工作台的 HTTPS 来源按需加入 GFS 的 `server.origins` 和 OSS CORS。若应用单独设置了 `allowedOrigins`，上传 POST 还须在该列表内，预检与读取仍按 `server.origins` 校验。直传允许 POST，读取图片、下载和 Canvas 使用 GET，核对预检与请求头。GFS 直读先到 GFS 再 302 到 OSS，需逐跳核验。公开站和管理端同源提供 `GET /api/public/v1/site`。跨域文件请求不携带业务会话。涉及小程序时单独核验请求、上传及下载合法域名，按目标端验证真机下载和分享。
+- **客户端** 将实际管理端、微信工作台、公众号工作台的 HTTPS 来源按需加入 GFS 的 `server.origins` 和 OSS CORS。若应用单独设置了 `allowedOrigins`，上传 POST 还须在该列表内，预检与读取仍按 `server.origins` 校验。直传允许 POST。普通图片展示仍可由 GFS 302 到 OSS。项目下载、引用项目图片和封面再裁剪使用业务响应中的公网 OSS 短时地址，浏览器直接 GET 且不携带会话。OSS 的读取规则按行填写实际微信工作台和公众号工作台来源（协议、域名和非默认端口），允许 GET，勾选 `Vary: Origin`，无需通配符。核验最终域名返回与请求来源一致的 `Access-Control-Allow-Origin`。公开站和管理端同源提供 `GET /api/public/v1/site`。跨域文件请求不携带业务会话。涉及小程序时单独核验请求、上传及下载合法域名，按目标端验证真机下载和分享。
 - **验收** 检查确认后的文件 ID、实际图片内容、项目图片下载文件名、封面裁剪导出、公众号历史图预览与首次及重复推送。服务商内网测试不代表 OA 可用。仅 HTTP 200 不足以判定成功，GFS 业务错误也可能是 HTTP 200。禁止记录签名查询串。
 
 ##### 已有 GFS 部署的升级
