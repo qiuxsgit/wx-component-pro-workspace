@@ -12,7 +12,7 @@
 
 | 能力 | 位置 | 接口与约定 |
 | --- | --- | --- |
-| OA 数据库升级 | `cmd/execute-sql/main.go`、`Dockerfile`、`sqls/{publication,fans,analytics,image-link,file-storage}.sql` | 测试 Jenkins 在集群中用本次镜像运行 `/usr/local/bin/execute-sql`。仅从该版本 Secret 引用数据库字段，增量全部成功后才滚动部署。 |
+| OA 数据库升级 | `cmd/execute-sql/main.go`、`Dockerfile`、`sqls/{publication,fans,analytics,image-link,file-storage}.sql` | 生产 Jenkins 在首台执行本版增量 SQL，全部成功后才滚动部署。 |
 | OA Server 装配 | `cmd/server/main.go`、`internal/httpapi/router.go` | `GET /health`；配置服务商才启用运营路由，同时配置 OA 主密钥启用密钥管理、OAuth 及 JS-SDK。网页授权地址由服务商按请求提供。 |
 | OA Redis | `internal/cache/cache.go` | `NewRedisClient` 供服务端与 `cmd/migrate-operations` 的目标库共用，读取 `REDIS_DB`，默认 0。迁移源库独立使用 `SOURCE_REDIS_DB`。 |
 | 独立站交接 | `internal/httpapi/handoff.go`、`internal/provider/client.go` | `provider.Client.ConsoleOrigins` 通过内部签名接口读取两个工作台地址及 `oa_auth_origin`，`NewOrigins` 校验来源，`RegisterConsole` 装配 `GET /api/oa/v1/handoff/start`、`POST /api/oa/v1/handoff/complete`；`Redeem` 签名兑换后写入专属主机 Cookie。`GET /api/oa/v1/handoff/console` 按当前配置返回微信工作台，支持账号详情、事件转发、通知、个人设置和退出确认。 |
@@ -146,7 +146,7 @@
 
 ### 生产滚动部署
 
-`scripts/deploy-hosts.sh` 由生产 Jenkins 在增量 SQL 成功后加载。逐台通过标准输入运行当前发布的 `scripts/server.sh stop`，按 AEC 的 `.lb.conf` 对 8099 摘流。停止后 rsync，再由 start 通过健康检查并回流。status 成功才写版本并处理下一台。K3s 测试环境沿用容器滚动部署。
+`scripts/deploy-hosts.sh` 由生产 Jenkins 在增量 SQL 成功后加载。逐台通过标准输入运行当前发布的 `scripts/server.sh stop`，按 AEC 的 `.lb.conf` 对 8099 摘流。停止后 rsync，再由 start 通过健康检查并回流。status 成功才写版本并处理下一台。
 
 ### 调度入口
 

@@ -27,7 +27,7 @@
 | [`wx-component-pro-oa-h5/`](wx-component-pro-oa-h5/README.md) | 微信内网页，接收公众号网页授权回跳 | TypeScript · Vite 7 | [Gitee](https://gitee.com/qiuxsgit/wx-component-pro-oa-h5) · [GitHub](https://github.com/qiuxsgit/wx-component-pro-oa-h5) |
 | [`wx-component-pro-common/`](wx-component-pro-common/README.md) | 两个后端共用的签名、凭据加密和取号库 | Go 1.25.7 | [Gitee](https://gitee.com/qiuxsgit/wx-component-pro-common) · [GitHub](https://github.com/qiuxsgit/wx-component-pro-common) |
 
-根目录的 [docs/](docs/) 存放接入、部署和代码地图，[scripts/](scripts/) 包含数据库初始化、测试部署和服务端发布脚本。[package.json](package.json) 的 `pnpm preview` 启动[微信工作台本地预览](wx-component-pro-console/README.md#本地体验)。
+根目录的 [docs/](docs/) 存放接入、部署和代码地图，[scripts/](scripts/) 包含数据库初始化和服务端发布脚本。[package.json](package.json) 的 `pnpm preview` 启动[微信工作台本地预览](wx-component-pro-console/README.md#本地体验)。
 
 ## 能力清单
 

@@ -32,5 +32,5 @@
 | 团队和工作空间设置 | `src/pages/Team.tsx`、`src/pages/WorkspaceSettings.tsx` | `/team`、`/team/invitations`、`/team/roles`、`/settings`。设置页展示只读标识和备注。 |
 | 模板和操作日志 | `src/pages/Records.tsx` | `/templates`、`/oplog`，日志入口按有效权限显示。 |
 | API 客户端 | `src/lib/api.ts`、`src/lib/useRequest.ts` | 同源 Cookie，读取业务信封及二进制二维码。路径变化取消前一次读取，业务子码 `40101` 触发会话恢复提示。 |
-| 本地预览 | `package.json`、`vite.config.ts` | `pnpm preview` 在 `localhost:4173` 运行本地源码，将 `/api/v1` 与 `/api/public/v1/site` 代理至测试工作台，目标来自 `.env.preview.local` 的 `CONSOLE_API_ORIGIN`。`dev` 使用本地后端或 `CONSOLE_API_ORIGIN`。 |
+| 本地预览 | `package.json`、`vite.config.ts` | `pnpm preview` 在 `localhost:4173` 运行本地源码，将 `/api/v1` 与 `/api/public/v1/site` 代理至生产工作台，目标来自 `.env.preview.local` 的 `CONSOLE_API_ORIGIN`。`dev` 使用本地后端或 `CONSOLE_API_ORIGIN`。 |
 | 样式和部署 | `src/styles.css`、`Dockerfile`、`docker/nginx.conf.template` | 1120px 桌面起步，224px 可折叠侧栏与 54px 顶栏，内容区左右各 24px。Nginx 同源代理和 SPA fallback。授权回跳使用独立的访问日志设置。代注册回跳使用无 Referer 响应，确认请求的代理读取超时为 75 秒。 |

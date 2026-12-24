@@ -23,9 +23,9 @@
 
 升级时先执行增量 SQL，在系统设置中把原 `USER_AUTH_PUBLIC_ORIGINS` 和 `OA_AUTH_ORIGIN` 的值分别填入「官网来源」和「公众号网页授权地址」。新装时两项默认留空。先升级服务商再升级 OA 服务，确认新请求使用正确域名后移除旧环境变量。旧版服务回滚时须保留原配置。更换授权域名后，尚未完成的微信授权可能需要重新发起。
 
-1. 准备 DNS、TLS 和两个主机的 Ingress。保留现有域，先验证新域和待切换的服务版本；如需新旧并行，独立部署新配置的后端和 OA Web，勿在旧流量上先行切换单个后端。
+1. 准备 DNS、TLS 和两个主机的 Nginx 路由。保留现有域，先验证新域和待切换的服务版本；如需新旧并行，独立部署新配置的后端和 OA Web，勿在旧流量上先行切换单个后端。
 2. 先核对微信平台回调白名单、扫码登录和 MCP 客户端。官网登录态查询只允许系统设置中列出的完整来源。
-3. OA Web 独立站就绪探针使用 `/`。控制台 `/` 转控制台服务，保留现有 `/api/v1/`、`/api/public/v1/site`、流式及上传路径，禁止 `/api/v1/internal/oa/` 公网访问。新 OA 主机 `/api/oa/v1/` 原样转 OA Server，`/` 转 OA Web。不要把控制台 `/oa-entry` 交给 OA Web。更新 Jenkins 中的 Ingress 和探针，避免下次部署覆盖。
+3. OA Web 独立站就绪探针使用 `/`。控制台 `/` 转控制台服务，保留现有 `/api/v1/`、`/api/public/v1/site`、流式及上传路径，禁止 `/api/v1/internal/oa/` 公网访问。新 OA 主机 `/api/oa/v1/` 原样转 OA Server，`/` 转 OA Web。不要把控制台 `/oa-entry` 交给 OA Web。
 4. 所有反代保留浏览器原始 Host、Origin、方法和请求体；独立 OA 运营路由核验 Host，控制台来源须允许向固定 OA 域表单 POST（CSP `form-action`，控制台用 `strict-origin` 以保留 Origin）。交接路径关闭缓存及访问日志，禁止记录正文、Cookie 和参数。Nginx 示例见 [独立站路由片段](oa-console-nginx.md)。旧域只对明确的普通页面做临时跳转，不把未知参数、登录或微信回调票据带到新域。
 5. 新域通过内部预验后统一切换外部反代，核对官网返回的 `console_url` 与新控制台一致。首次访问新域需登录一次。验证工作台入口、深链、账号切换、退出、已有旧书签、H5 路径和无权响应。旧入口别名仅过渡使用；回滚时恢复上个版本的路由、匹配模式的服务配置及前端镜像和官网链接。
 
@@ -66,7 +66,7 @@ location / { return 404; }
 
 ## 运营数据切换
 
-1. 先备份两库并记录两端当前镜像。服务商优先使用 `OA_SERVICE_URL`，填写 OA 服务的内部来源，不带路径或末尾斜线。生产用 HTTPS。book 测试集群可留空，Pod 从 K3s 注入的 `WX_COMPONENT_PRO_OA_SERVER_SERVICE_HOST` 和 `WX_COMPONENT_PRO_OA_SERVER_SERVICE_PORT` 读取同命名空间的 HTTP Service 地址。双方复用已配的服务间密钥对，签名包含方向不同的路径，防重放分开存储。外部 Ingress 不暴露 `/internal/oa/`。OA 直接调用微信，切换前核对出口 IP 白名单。
+1. 先备份两库并记录两端当前镜像。服务商优先使用 `OA_SERVICE_URL`，填写 OA 服务的内部来源，不带路径或末尾斜线。生产用 HTTPS。双方复用已配的服务间密钥对，签名包含方向不同的路径，防重放分开存储。公网入口不暴露 `/internal/oa/`。OA 直接调用微信，切换前核对出口 IP 白名单。
 2. 由 OA 初始化流水线执行 [init.sql](../wx-component-pro-oa-server/sqls/init.sql)。存量库升级由部署流水线执行本版增量脚本，使用 OA 库已获相应 DDL 权限的账号。禁止本机直连或手动执行。确认新旧后端已构建、切换期间暂停公众号运营写入、账号归属变更、图片回执与定时补偿。暂停发布与回复回调消费时保留可重试响应，排空在途请求。
 3. 由迁移流水线在旧服务商库执行 [prepare-source.sql](../wx-component-pro-oa-server/sqls/prepare-source.sql) 保护已冻结的异步任务。按[迁移命令](../wx-component-pro-oa-server/cmd/migrate-operations/README.md)预览、执行、再次预览 15 张表，确认每表 `new=0`、无差异并核对取号。图片保留在原 GFS。运营表导入后由流水线执行[文件存储迁移](deployment.md#文件存储)，两库核验通过后再切换。
 4. 保持暂停期间先切 OA 服务，再切服务商，确认两端旧副本退出。核对草稿、菜单、回复、在途发布和图片任务。验证授权身份、跨空间拒绝、操作日志、未命中下推和回执幂等，再恢复入口和补偿。

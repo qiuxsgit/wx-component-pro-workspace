@@ -61,7 +61,7 @@ Redis key 前缀 `wxcp:`（含主键计数器 `wxcp:idseq:<表>`）、会话 Coo
 
 需要用户手动排序时，优先使用拖拽排序。页面布局不适合拖拽时，先说明原因并请用户确认其他方案，再实施。
 
-用户说「体验一下」微信工作台时，默认从工作区根目录或 `wx-component-pro-console/` 运行 `pnpm preview`，用本地前端连接测试环境。已有该预览在运行时直接复用。确认代理可用后，给出当前页面的 localhost 链接。除非另有要求，不使用模拟数据或启动本地后端。
+用户说「体验一下」微信工作台时，默认从工作区根目录或 `wx-component-pro-console/` 运行 `pnpm preview`。工作台子仓的 `.env.preview.local` 指向生产工作台，保存、推送和发布会影响线上数据。已有该预览在运行时直接复用。确认代理可用后，给出当前页面的 localhost 链接。除非另有要求，不使用模拟数据或启动本地后端。
 
 管理端和客户控制台的表单、确认等模态弹出层默认使用居中弹窗（Modal）。只有设计明确要求侧边展示时才使用抽屉（Drawer）。
 
@@ -111,9 +111,9 @@ Codex 和 Claude 共用的项目技能只在 `.agents/skills/<技能名>/` 维�
 | `wx-component-pro-oa-h5` | `master` |
 | `wx-component-pro-common` | `master` |
 
-**日常开发使用 `develop`。** 同步开发代码时，在目标子项目的 `develop` 上操作。Jenkins「华翠网络-测试」构建 server、admin、public、console、oa-server、oa-web 和 oa-h5 的远端 `develop`，通过各仓 Dockerfile 部署到 book K3s。
+**日常开发使用 `develop`。** 同步开发代码时，在目标子项目的 `develop` 上操作。`develop` 不触发部署，正式发布走 `master` 或对应发布标签。
 
-**数据库变更**：禁止从本机直连测试或生产数据库，包括只读核对。建表、升级和数据迁移脚本一律由对应环境的部署流水线执行，不手动执行。OA 流水线使用目标环境已授权所需 DDL 的 OA 数据库账号。先执行增量脚本，成功后再滚动部署，失败时保留旧版本。通过流水线日志和部署结果核验权限及执行情况。
+**数据库变更**：禁止从本机直连远程数据库，包括只读核对。建表、升级和数据迁移脚本一律由对应环境的部署流水线执行，不手动执行。OA 流水线使用目标环境已授权所需 DDL 的 OA 数据库账号。先执行增量脚本，成功后再滚动部署，失败时保留旧版本。通过流水线日志和部署结果核验权限及执行情况。
 
 公共库 `wx-component-pro-common` 通过 Go Module 引用，无需单独部署。修改前先读[公共库开发规范](wx-component-pro-common/CLAUDE.md)。
 

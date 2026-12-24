@@ -1,6 +1,6 @@
 # 独立工作台边缘路由示例
 
-下面是用于合并进现有 HTTPS 虚拟主机的片段，不是可直接覆盖配置目录的完整文件。使用部署侧的域名、证书、K3s 入口 upstream 和现有安全头；示例 `console.example.com`、`oa.example.com` 仅作说明。K3s Ingress 必须先按 [部署说明](oa-deployment.md) 配好两个 Host。若上游为 HTTPS，沿用原有 SNI、证书校验和可信来源 IP 配置。
+以下片段适用于两个工作台共用上游入口的部署。合并到现有 HTTPS 虚拟主机时，沿用部署侧的域名、证书和安全头。示例中的 `cluster_entry` 代表按 Host 分流的上游，需先按[部署说明](oa-deployment.md)配置两个工作台的路由。若上游为 HTTPS，沿用原有 SNI、证书校验和可信来源 IP 配置。
 
 ## 新控制台
 
@@ -23,7 +23,7 @@ location = /oa-entry {
 
 ## 新公众号工作台
 
-通过 Host 路由到独立站和 OA Server。运营 API 前缀优先于页面兜底，禁止其他 API 和 H5 授权路径。Ingress 不得重写 Host 或路径。
+通过 Host 路由到独立站和 OA Server。运营 API 前缀优先于页面兜底，禁止其他 API 和 H5 授权路径。上游入口不得重写 Host 或路径。
 
 ```nginx
 proxy_set_header Host $host;
@@ -79,4 +79,4 @@ location = /oa-entry {
 }
 ```
 
-发布前校验实际合并后的配置而非仅校验上述片段。配置中心只发布包含本次差异的测试版本，部署后核对实际加载版本和新旧路由；不要以 HTML 200 代替 API 验收。
+发布前校验实际合并后的配置而非仅校验上述片段。确认配置中心的发布差异仅包含本次变更。部署后核对实际加载版本和新旧路由，分别验收页面和 API。

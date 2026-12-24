@@ -29,7 +29,7 @@ The workspace pins eight Git submodules. Each has its own history. Select a dire
 | [`wx-component-pro-oa-h5/`](wx-component-pro-oa-h5/README.md) | In-WeChat landing page for OAuth callbacks | TypeScript · Vite 7 | [Gitee](https://gitee.com/qiuxsgit/wx-component-pro-oa-h5) · [GitHub](https://github.com/qiuxsgit/wx-component-pro-oa-h5) |
 | [`wx-component-pro-common/`](wx-component-pro-common/README.md) | Shared request signing, credential encryption and ID generation | Go 1.25.7 | [Gitee](https://gitee.com/qiuxsgit/wx-component-pro-common) · [GitHub](https://github.com/qiuxsgit/wx-component-pro-common) |
 
-The root [docs/](docs/) directory covers integration, deployment and code navigation. [scripts/](scripts/) contains database initialization, test deployment and release scripts. Run `pnpm preview` from the root to [preview the WeChat Workbench](wx-component-pro-console/README.en.md#local-preview).
+The root [docs/](docs/) directory covers integration, deployment and code navigation. [scripts/](scripts/) contains database initialization and release scripts. Run `pnpm preview` from the root to [preview the WeChat Workbench](wx-component-pro-console/README.en.md#local-preview).
 
 ## Capabilities
 
