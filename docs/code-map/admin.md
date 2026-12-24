@@ -30,6 +30,7 @@
 |🔒| `/platform/ai-agent` | `RequireSession` + `AppShell` | `features/platform/AIAgentPage` | `/platform/ai-agents`，对话、写文案、排版、续写、审稿五种角色与状态筛选、同角色启用替换、停用后删除，列表只显示提供商和上游模型名称 |
 |🔒| `/platform/public-site` | 同上 | `features/platform/PublicSitePage`、`SiteCases`、`CaseGallery`、`SiteFiling` | `GET/PUT /platform/public-site`、`POST /platform/public-site/upload-token`。基础设置管理品牌、工作台及公众号。客户案例支持上下架、案例和截图排序、图集及扫码预览。网站备案维护两个编号、查询链接与公安图标，实时预览页脚。工作台地址与系统设置共用，个人 MCP 来源留空时跟随该地址。 |
 |🔒| `/platform/admin-users` | `RequireSession` + 所有者角色 | `features/platform/PlatformAdminUsersPage` | `GET/POST /admin-users`、`PATCH /admin-users/:id`，管理员直接访问显示无权限。 |
+|🔒| `/platform/file-storage` | `RequireSession` | `features/platform/FileStoragePage` | `useFileStorage`、`useSaveFileStorage`、`testStorage`。平台设置中单独选择 GFS 或 OSS，客户端测试直传，切换来源二次确认。 |
 |🔒| `/platform/mcp-tokens` | `RequireSession` | `features/platform/MCPTokenPage` | `useMCPTokens`、`useCreateMCPToken`、`useRevokeMCPToken`；「平台设置 → MCP 令牌」签发、吊销及一次性显示平台 MCP 令牌。平台令牌按位控制 Agent、提示词、模型倍率、定价及全局生图模型的读写，删除权限仅适用于可删除的提示词。 |
 |🔒| `/customers/accounts` | 同上 | `features/customers/CustomerAccountsPage` | `/accounts`、`/accounts/:id`、`/platform/settings`，按手机号前缀查询，管理账号状态和自助建租户额度 |
 |🔒| `/customers/tenants` | 同上 | `features/customers/TenantsPage` | `/tenants`、`/tenants/:tid`，按名称、所有者手机号和状态查询、代建与启停 |
@@ -83,7 +84,7 @@
 
 ## 模块
 
-官网设置的 `src/features/platform/siteImages.ts` 处理本地图片和上传凭证，`settingsSchema.ts` 提供表单校验与默认链接。`src/lib/types.ts` 定义 `PublicSiteSettings`、`SiteCase`、`SiteUpload`。`src/lib/queries.ts` 的 `useSavePublicSiteSettings`、`useUploadPublicSiteImage` 复用官网配置及 GFS 直传，`useSiteCases`、`useSaveSiteCase`、`usePublishSiteCase`、`useOrderSiteCases` 调用 `/platform/public-site/cases` 下的列表、新增、编辑、上下架及排序接口。
+官网设置的 `src/features/platform/siteImages.ts` 处理本地图片和上传凭证，`settingsSchema.ts` 提供表单校验与默认链接。`src/lib/types.ts` 定义 `PublicSiteSettings`、`SiteCase`、`SiteUpload`。`src/lib/queries.ts` 的 `useSavePublicSiteSettings`、`useUploadPublicSiteImage` 复用官网配置及统一表单直传与回执确认，`useSiteCases`、`useSaveSiteCase`、`usePublishSiteCase`、`useOrderSiteCases` 调用 `/platform/public-site/cases` 下的列表、新增、编辑、上下架及排序接口。
 
 | 模块 | 文件 | 职责 | 关键出口 |
 |------|------|------|---------|
@@ -99,7 +100,7 @@
 | 装配 | `src/app/Providers.tsx` | `QueryClient`（`retry:false`、`staleTime` 30s）+ `BrowserRouter` | `Providers` |
 | 客户管理数据 | `src/lib/queries.ts`、`src/lib/types.ts` | 客户账号、租户及默认额度查询与编辑。手机号查看走独立 POST | `useCustomerAccounts`、`usePlatformTenants`、`usePlatformTenant`、`usePlatformSettings`、`requestAccountPhone` |
 | 模板项目 | `src/lib/queries.ts`、`src/lib/types.ts` | `CodeTemplate.project` 是范围来源，未归项目为 null。模板库分别读取普通、标准，平台上传保留原查询方式 | `TemplateProject`、`TemplateImport`、`useTemplateProjects`、`useSaveTemplateProject`、`useAssignTemplateProject`、`useResolveTemplateImport` |
-| 系统设置与官网品牌 | `src/lib/queries.ts`、`src/lib/api.ts` | `src/features/platform/SystemSettingsPage.tsx` 和 `settingsSchema.ts` 管理微信回调根地址（`wechat_callback_origin`）、官网来源、公众号网页授权地址、两个工作台地址、授权回跳主机和个人 MCP 来源。逐项保存后刷新相关查询。品牌读公开配置。GFS 跨域请求使用独立直传处理，文件 ID 按字符串传递 | `useSystemSettings`、`useSaveSystemSetting`、`usePublicSite`、`useUploadPublicSiteImage`、`apiGetPublicSite`、`uploadToGFS` |
+| 系统设置与官网品牌 | `src/lib/queries.ts`、`src/lib/api.ts` | `src/features/platform/SystemSettingsPage.tsx` 和 `settingsSchema.ts` 管理微信回调根地址（`wechat_callback_origin`）、官网来源、公众号网页授权地址、两个工作台地址、授权回跳主机和个人 MCP 来源。逐项保存后刷新相关查询。品牌读公开配置。存储跨域请求使用独立直传处理，文件 ID 按字符串传递 | `useSystemSettings`、`useSaveSystemSetting`、`usePublicSite`、`useUploadPublicSiteImage`、`apiGetPublicSite`、`uploadFile` |
 | AI 提供商 | `src/lib/queries.ts`、`src/lib/types.ts`、`features/platform/AIModelPicker` | 按提供商 ID 调用服务端模型目录，切换清空旧模型。列表和下拉显示上游模型名。 | `useAIProviders`、`useAIProviderModels`、`useSaveAIProvider` |
 | 公众号 AI 模型定价 | `src/lib/queries.ts`、`src/lib/types.ts` | 在线文本支持时段、日期、服务和用量档，图片支持按张或 Token。成本使用人民币十进制字符串。 | `useAIModelBilling`、`useSaveAIModelBilling`、`useAIModelPrices`、`useSaveAIModelPrice`、`useDeleteAIModelPrice`、`useAIImageModel`、`useSaveAIImageModel` |
 | 工作空间 AI 额度 | `src/lib/queries.ts`、`src/lib/types.ts` | 查询余额与记录、发放调减、核对待结算用量、保存平台计费开关与点值。按 stage.image_spec 识别图片，核对用量或确认无费用后以 release=true 释放。余额和数据库 ID 用字符串。 | `useAICredits`、`useAdjustAICredits`、`useReconcileAICredits`、`useAICreditSettings` |

@@ -12,7 +12,7 @@
 
 | 能力 | 位置 | 接口与约定 |
 | --- | --- | --- |
-| OA 数据库升级 | `cmd/execute-sql/main.go`、`Dockerfile`、`sqls/{publication,fans,analytics}.sql` | 测试 Jenkins 在集群中用本次镜像运行 `/usr/local/bin/execute-sql`。仅从该版本 Secret 引用数据库字段，增量全部成功后才滚动部署。 |
+| OA 数据库升级 | `cmd/execute-sql/main.go`、`Dockerfile`、`sqls/{publication,fans,analytics,image-link,file-storage}.sql` | 测试 Jenkins 在集群中用本次镜像运行 `/usr/local/bin/execute-sql`。仅从该版本 Secret 引用数据库字段，增量全部成功后才滚动部署。 |
 | OA Server 装配 | `cmd/server/main.go`、`internal/httpapi/router.go` | `GET /health`；配置服务商才启用运营路由，同时配置 OA 主密钥启用密钥管理、OAuth 及 JS-SDK。网页授权地址由服务商按请求提供。 |
 | OA Redis | `internal/cache/cache.go` | `NewRedisClient` 供服务端与 `cmd/migrate-operations` 的目标库共用，读取 `REDIS_DB`，默认 0。迁移源库独立使用 `SOURCE_REDIS_DB`。 |
 | 独立站交接 | `internal/httpapi/handoff.go`、`internal/provider/client.go` | `provider.Client.ConsoleOrigins` 通过内部签名接口读取两个工作台地址及 `oa_auth_origin`，`NewOrigins` 校验来源，`RegisterConsole` 装配 `GET /api/oa/v1/handoff/start`、`POST /api/oa/v1/handoff/complete`；`Redeem` 签名兑换后写入专属主机 Cookie。`GET /api/oa/v1/handoff/console` 按当前配置返回微信工作台，支持账号详情、事件转发、通知、个人设置和退出确认。 |
@@ -65,7 +65,7 @@
 | 对话成稿与素材 | `src/pages/officialContent/{ComposeDialog.tsx,guidedCompose.ts,articleArt.ts,useAiEditing.ts}` | 空白平台稿先由对话 Agent 澄清需求，返回成稿动作后使用 `guided=write`。对话停用且没有项目引用时，手选成稿沿用 `guided=ask` 和「按现有资料写」。ComposeDialog 配置图片用途与识图。`buildBrief` 合并本轮描述、问答和图片用途。可选 `thumbnail` 识图。排版完成后 `illustrate` 上传已有素材，`placeImages` 按原段落序号和文末用途插图，`titleCover` 仅在用户提供封面背景时叠加标题。 |
 | 公众号 AI 生图 | `src/pages/officialContent/{AiWriting.tsx,DraftEditor.tsx,ImageGeneration.tsx,ImageSuggestion.tsx,imageJob.ts,imagePlan.ts,imageSlot.ts,useImagePolling.ts,CoverPicker.tsx,cover-generating.webp}` | 助手配图由 `chatImagePlan` 定位，缺少信息先在对话中追问。`generateChatImage` 插入正文占位并自动生成，正文工具栏仍可编辑提示词。成稿按缺失素材和 `image_request` 规划封面与插图，续写通过 `needsIllustration` 判断是否建议配图。新篇先保存平台草稿。`startImage` 获取报价后提交报价标识和点数，`useImagePolling` 轮询，sessionStorage 按草稿和文章恢复任务。正文通过 ProseMirror 装饰定位，成功原位插图，失败可重试，原段落删除后手动定位。封面上传区播放彩色动图，完成后自动设为封面，支持重新裁剪。 |
 | 公众号 AI 流式请求 | `src/lib/officialAi.ts`、`src/lib/api.ts` | `runOfficialAI` 和 `runOfficialChat` 调用 `POST .../content/ai`，解析 SSE 与兼容 NDJSON。平台编辑请求携带 `platform: true`，用 `X-AI-Credits: 1` 订阅 `credit_estimate` 和 `credit_result`，并接收思考、正文及成稿建议。对话成稿带 `guided`，支持 `question` 和 `compose.image_positions`。 |
-| 公众号内容请求 | `src/lib/officialContent.ts`、`src/lib/api.ts` | 同源 API 和 FormData 上传。 `BroadcastChannel` 按工作空间和公众号刷新列表。平台正文与封面通过 `/draft-assets` 保存，预览按稳定 ID 同源读取。 |
+| 公众号内容请求 | `src/lib/officialContent.ts`、`src/lib/api.ts` | 同源 API 和 FormData 上传。 `BroadcastChannel` 按工作空间和公众号刷新列表。平台正文与封面由 `uploadDraftAsset` 申请表单、直传和确认。预览沿用稳定 ID，项目原图按 `image_url` 直读。 |
 
 ## 运营业务路由
 
@@ -110,7 +110,7 @@
 | POST / PATCH | /platform-drafts、/platform-drafts/:id | `oa.content.manage`，创建或按版本保存整组平台草稿。标题、正文和封面可暂空。 |
 | POST | /platform-drafts/import-wechat、/platform-drafts/:id/copy | `oa.content.manage`，按篇导入支持的普通微信图文，或按篇复制平台稿。 |
 | POST | /platform-drafts/:id/push、/platform-drafts/:id/push/resolve | `oa.content.manage`，映射图片到微信，按版本推送。重复推送复用微信稿，篇数变化或微信端改动时提示冲突。结果不明时核对或解除。 |
-| POST / GET | /draft-assets、/draft-assets/:id | 上传需要 `oa.content.manage`，JPEG/PNG 存入 GFS，账号成员通过同源稳定 ID 鉴权后 302 跳转到限时直读地址。上传微信由 `internal/gfs/object.go` 使用 wechat 用途直接读取。 |
+| POST / GET | /draft-assets/prepare、/draft-assets、/draft-assets/:id | 上传需 `oa.content.manage`，申请表单后由浏览器直传，提交票据和回执生成草稿资产。预览按稳定资产 ID 鉴权后 302 直读。推送微信由 `internal/filestorage/{client,object}.go` 使用 wechat 用途读取。 |
 | POST | /image-jobs/quote、/image-jobs | `oa.content.manage`，报价返回 `quote_id`，创建时连同点数和请求 ID 提交，`internal/officialcontent/image_provider.go` 调服务商签名接口。 |
 | GET | /image-jobs、/image-jobs/:id | 读取本空间公众号对应草稿和篇目的任务、图片及结算状态。 |
 | POST | /publish-jobs | `StartPublication` 按微信稿版本及关联状态创建任务。仅发布用 `oa.publish`，群发用 `oa.mass.send`，OpenID 名单另需 `oa.fans.view`。 |
@@ -140,7 +140,7 @@
 | `official_analytics_day` | `internal/officialcontent/analytics_sync.go` | 按账号归属和统计日缓存，升级脚本 `sqls/analytics.sql`。 |
 | `official_publish_job` | `internal/officialcontent/repository.go` | 按空间和账号读取发布快照。微信任务 ID 在账号内唯一，草稿在账号内只能有一个活动槽位，按递增版本更新。DDL 在 `sqls/init.sql`。 |
 | `official_platform_draft` | `internal/officialcontent/platform_draft.go` | 工作空间和公众号内的图文组、整组版本和推送版本。`currentWechatMedia` 兼容旧稿回读未确认时的关联。发布状态及原稿锁随发布任务更新。 |
-| `official_draft_asset` · `official_draft_media` | `internal/officialcontent/{draft_asset,draft_push_repository}.go` | 资产保存 GFS 来源和文件 ID。正文 URL 按公众号、GFS 来源和文件唯一；封面写入 `official_platform_draft.cover_uploads` 的单篇回执，首次推送时可沿用历史封面记录。 |
+| `official_draft_asset` · `official_draft_media` | `internal/officialcontent/{draft_asset,draft_push_repository}.go`、`sqls/file-storage.sql` | 资产关联平台 `file_id`，素材按账号、统一文件 ID 和文章标识复用。单篇封面回执存入 `official_platform_draft.storage_cover_uploads`。 |
 | `official_draft_push` · `official_draft_push_link` | `internal/officialcontent/draft_push_repository.go` | 推送尝试保留发送快照、核对基准和状态。`attachPushMedia` 在创建成功时记录微信媒体 ID。历史关联阻止从旧入口发布过期稿。 |
 | `official_image_link` | `internal/officialcontent/{image_job,image_async_store,image_result,image_reconcile}.go`、`sqls/image-link.sql` | 按账号归属版本关联文章、请求、服务商任务和资产，查询完成后在事务中复用或创建草稿资产。旧任务不迁移。 |
 

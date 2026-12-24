@@ -91,7 +91,7 @@
 
 地址只填协议、主机和非默认端口。地址为空、格式无效或读取失败时，对应入口返回 503。反代两个 MCP 接口时保留外部 Host 和端口，个人 MCP 与项目节点接口的请求体上限设为 15 MB。详见[个人令牌接入](integration.md#个人项目-mcp)。
 
-升级资料库与写作助手时，先使用新版 `admin-cli execute-sql --file` 执行本版 SQL。保留 SQL 中的共享提示词标记，命令会校验现有 Agent 的配置和组装长度。如报告超限，根据 Agent 名称及 ID 在管理端精简对应配置后重试。手动将 SQL 导入 MySQL 会跳过这项校验。初次建库还需执行 `admin-cli migrate-platform-settings` 初始化平台额度。图片依赖已配置的 GFS，多实例部署要共用 Redis。
+升级资料库与写作助手时，先使用新版 `admin-cli execute-sql --file` 执行本版 SQL。保留 SQL 中的共享提示词标记，命令会校验现有 Agent 的配置和组装长度。如报告超限，根据 Agent 名称及 ID 在管理端精简对应配置后重试。手动将 SQL 导入 MySQL 会跳过这项校验。初次建库还需执行 `admin-cli migrate-platform-settings` 初始化平台额度。图片依赖[文件存储](#文件存储)，多实例部署要共用 Redis。
 
 微信工作台独立托管。参照工作台的 `docker/nginx.conf.template` 同源反代 `/api/v1/` 并配置 SPA 回落。在「平台设置 → 系统设置」填写微信工作台地址。授权回跳主机和个人 MCP 来源留空时跟随工作台地址。需要允许多个主机时，填写完整的逗号分隔列表，第一项用于生成微信扫码回调。电脑授权回跳 `/tenants/:tid/authorizers/return` 和扫码回调 `/api/v1/auth/wechat/scan/callback` 的反代访问日志须省略查询字符串。生产切换微信授权发起域名前先确认管理端及 `/inner/auth-url` 的在用调用方已适配。
 
@@ -132,7 +132,7 @@ WHERE id = :attempt_id;
 
 **服务商凭据填错，或主密钥确实丢了**：向导只能校验 EncodingAESKey 的格式，AppID 与 AppSecret 要等 ticket 到了才验得出来，那时 `/setup` 已经关闭。恢复步骤缺一不可：
 
-1. 在库里执行 `DELETE FROM system_config WHERE singleton = 'X';`。保留管理员账号和系统设置。若更换了丢失的加密主密钥，完成初始化后重新录入两项 GFS 密钥和短信供应商凭据。
+1. 在库里执行 `DELETE FROM system_config WHERE singleton = 'X';`。保留管理员账号和系统设置。若更换了丢失的加密主密钥，完成初始化后重新录入文件存储密钥和短信供应商凭据。
 2. **重启每一个实例。** 已经装配过的实例会一直用内存里的旧凭据，漏重启一台，就会表现为「改完还是老样子」。
 3. 新的初始 token 出现在抢到生成权的那台机上：日志里 `grep 'INITIAL SETUP TOKEN'`，或读它的 `SETUP_TOKEN_FILE`。
 4. 重走 `/setup` 向导，输入现任所有者的用户名和新密码。恢复后所有者重新登录，管理员的角色、状态和会话保留。
@@ -499,10 +499,10 @@ bash scripts/deploy.sh
 ### 公众号生图
 
 1. 升级前暂停旧生图入口，完成在途任务、冻结点数与账务核对。新流程不接管旧任务，也不删除历史表或草稿资产。关闭供应商默认 Webhook，移除旧回调路由。由各自部署流水线执行服务商增量 SQL 与 OA 的 `sqls/image-link.sql`，再切换服务商、OA、管理端和公众号工作台。两端接口须配套更新，切换完成前保持暂停。
-2. 在服务商管理端「系统设置」配置 GFS，在「AI 配置 → 提示词库」配置封面和正文指令。在「模型提供商」保存 API 基础地址及密钥。生图可使用单独的连接。图片接口会在基础地址后追加 `/images/generations`。
+2. 在服务商管理端「平台设置 → 文件存储」配置 GFS 或 OSS，在「AI 配置 → 提示词库」配置封面和正文指令。在「模型提供商」保存 API 基础地址及密钥。生图可使用单独的连接。图片接口会在基础地址后追加 `/images/generations`。
 3. 在「AI 用量与计费 → 模型定价」从目录选择或手填模型 ID，设置生图适配器。OpenAI 兼容与 Seedream 同步生成，ToAPIs 异步查询且仅按张计费。启用匹配规格的图片价格，在「当前生图模型」保存全局选择。存量型号需要显式配置适配器。停用生图不影响文本。
 4. 服务商每 5 秒轮询已受理任务，启动时不执行专项恢复。保留外部 CronJob，每分钟从运维内网调用 `POST /ops/official-image-jobs/reconcile`，使用 `X-Ops-Token` 传入 `OPS_TOKEN`，请求体 `{"limit":10}`。返回的 processed 是已领取数。未设置令牌时不挂载运维入口。未运行 CronJob 时普通任务仍可执行，但异常任务可能滞留。服务恢复后下一轮补偿过期执行权、延迟查询及中断结算。提交结果不明确时，在管理端工作空间的 AI 额度流水核对单张或实际 Token 用量。确认未收费后可填写依据并释放冻结，禁止直接重新提交。不要对公网开放 `/ops/`。
-5. 预览由 OA 鉴权后跳转至限时公网对象地址，草稿仍保存资产 ID。封面再裁剪需最终 OSS 或 CDN 的 CORS 允许实际 OA 工作台 HTTPS 来源执行 GET。微信素材上传使用 GFS 签发的 OSS 内网地址，生产 OA 主机须能解析并通过 HTTPS 访问对应 Bucket 的内网端点。核验预览跳转、裁剪保存和首次推送时的微信封面素材 ID、正文图片 URL；禁止记录签名地址。长期密钥仅在服务商维护。
+5. 预览由 OA 鉴权后跳转至限时公网对象地址，草稿仍保存资产 ID。封面再裁剪需最终 OSS 或 CDN 的 CORS 允许实际 OA 工作台 HTTPS 来源执行 GET。微信素材上传通过 GFS 或已启用内网的 OSS 读取时，生产 OA 主机须能解析并通过 HTTPS 访问对应 Bucket 的内网端点。核验预览跳转、裁剪保存和首次推送时的微信封面素材 ID、正文图片 URL；禁止记录签名地址。长期密钥仅在服务商维护。
 
 ### 8.1 `admin-cli`
 
@@ -514,11 +514,32 @@ bash scripts/deploy.sh
 
 回滚前暂停额度写入，由回滚流水线运行 `admin-cli migrate-platform-settings --rollback`，再切换到旧版服务。若旧版运行期间修改过额度，重新升级前先暂停写入并运行 `admin-cli migrate-platform-settings --from-legacy`，同步两个值并保留备注。
 
-#### GFS 官网图标
+#### 文件存储
 
-为本平台分配 GFS 应用，在 GFS 的 `server.origins` 放行管理端 HTTPS 来源。在管理端「平台设置 → 系统设置」填写 `gfs_url`、`gfs_app_id`，再录入 `gfs_app_secret`、`gfs_public_read_secret`。更换 GFS 地址后重新录入密钥。`gfs_url` 需同时可被浏览器和服务端访问。图标通过「官网设置」直传，支持不超过 512 KB 的 PNG。
+「平台设置 → 文件存储」全局生效。选择一个平台，填写配置后选择一张 512 KB 以内的 PNG 或 JPEG 测试直传、服务端核验和公网预览。测试不保存配置或关联业务，会留下测试对象。确认后保存。原密钥不回显，身份不变时可留空。换平台、桶或应用前先安排迁移。单一配置无法同时读取多个来源，切回原来源并恢复访问权限可再次读取。
 
-保存图标时会核对签发给当前管理员的随机上传目录，以及 GFS 返回的图片元信息。GFS 的元信息接口按全局文件 ID 查询，本部署应使用可信的 GFS 实例。公开站和管理端均需同源代理 `GET /api/public/v1/site`；Docker 配置已提供该路径，手工配置可参考各子仓 README。
+- **GFS** 使用已开放 V2 读取的服务地址、原 App ID 与 App Secret，应用绑定原 Bucket。上传使用 `/v1/upload`，读取只用 `/v2/read/{policy}` 和 `/v2/read/url/{policy}`。上传确认还需开放应用鉴权的 `/alioss/objects/{id}/metadata`。不需要公开读取密钥。签发方与 GFS 保持时钟同步。浏览器和服务端均须能访问入口。使用无签名 GET 探测 `/v2/read/url/eyJmaWxlSWQiOjQyfQ`，已部署 V2 应返回业务码 30016。
+- **阿里云 OSS** 使用私有 Bucket、Region（例如 `cn-hangzhou`）、独立 RAM 的 AccessKey ID 和 Secret。为对象前缀（默认 `wxcp/`）授予读写及图片信息处理所需权限。使用从未开启版本控制的桶，已开启或暂停版本控制的桶无法保证[直传禁止覆盖](https://help.aliyun.com/zh/oss/developer-reference/postobject)，检测到版本号时系统会拒绝绑定。按[公网域名限制](https://help.aliyun.com/zh/oss/user-guide/access-and-network-overview)配置已绑定 Bucket 的 HTTPS 自定义域名。启用内网访问前分别从服务商和 OA 核验同地域域名解析和 HTTPS 可达性。内网失败不回退公网。
+- **客户端** 将实际管理端、微信工作台、公众号工作台的 HTTPS 来源按需加入 GFS 的 `server.origins` 和 OSS CORS。若应用单独设置了 `allowedOrigins`，上传 POST 还须在该列表内，预检与读取仍按 `server.origins` 校验。直传允许 POST，读取图片、下载和 Canvas 使用 GET，核对预检与请求头。GFS 直读先到 GFS 再 302 到 OSS，需逐跳核验。公开站和管理端同源提供 `GET /api/public/v1/site`。跨域文件请求不携带业务会话。涉及小程序时单独核验请求、上传及下载合法域名，按目标端验证真机下载和分享。
+- **验收** 检查确认后的文件 ID、实际图片内容、项目图片下载文件名、封面裁剪导出、公众号历史图预览与首次及重复推送。服务商内网测试不代表 OA 可用。仅 HTTP 200 不足以判定成功，GFS 业务错误也可能是 HTTP 200。禁止记录签名查询串。
+
+##### 已有 GFS 部署的升级
+
+1. 仅在切换前执行一次。备份两库和版本，暂停文件业务写入与推送，排空在途生图并暂停补偿。新装无旧数据时跳过引用迁移。
+2. 两库各自通过部署流水线执行本版增量 SQL。OA 的 `cmd/execute-sql` 包含 `sqls/file-storage.sql`。如需首次从旧服务商库导入运营表，先完成 `migrate-operations`。保持旧服务摘流，等引用核验通过再协调切换。不要从本机直连环境数据库。
+3. 迁移流水线使用本版服务商 CLI、原加密主密钥、同一 Redis 取号配置及服务商数据库。仅向迁移任务注入 OA 库连接 `OA_MYSQL_DSN`，需要读取草稿、资产、回执和生图关联并更新文件引用。未部署 OA 的环境在以下每个命令末尾加 `--server-only`。流水线按顺序执行，任一步非零退出都停止发布。
+
+```bash
+admin-cli migrate-file-storage
+admin-cli migrate-file-storage --execute
+admin-cli migrate-file-storage --verify
+admin-cli migrate-file-storage
+```
+
+4. 预检不取号、不写库。核对来源、记录数、唯一对象数、草稿资产和生图关联，最后一次预检要求 `pending=0`。异常按报告的表和行处理，再从预检重跑。命令保留旧列和原文件，只转换配置与引用，不复制实际文件，不覆盖冲突数据。迁移后不再通过旧列读写。
+5. 协调升级两端服务与相关前端，抽验历史文件和新上传后开放写入。开放前可回到旧镜像和原配置，必要时从备份恢复。开放后须先暂停写入、对账新增文件及业务关联，禁止直接回退覆盖新增数据或重复执行已发送的微信发布、生图请求。
+
+#### 授权方对账
 
 ```bash
 /web/deploy/wx-component-pro-server/bin/admin-cli sync-authorizers

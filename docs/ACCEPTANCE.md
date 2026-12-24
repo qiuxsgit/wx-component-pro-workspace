@@ -65,7 +65,7 @@ SELECT * FROM callback_event WHERE info_type IN ('authorized','updateauthorized'
 0. **`CONFIG_ENCRYPTION_KEY` 已配进每台机的 `.env`**，部署时下发到每台机（配置下发方式自定，比如配置中心、密钥管理服务或手工放置）。
    - **同一套部署的所有实例必须是同一个值**——密文在共享的 `system_config` 表里，值不同的实例
      启动即失败（日志：`setup.Prepare 装配已初始化的系统失败（主密钥是否变更？）`）。
-   - **丢失则 `system_config` 里的密文永久不可解**。按部署文档恢复服务商配置，并重新录入以旧主密钥加密的 GFS 密钥。
+   - **丢失则 `system_config` 里的密文永久不可解**。按部署文档恢复服务商配置，并重新录入以旧主密钥加密的存储密钥。
    - 它属于部署密钥：**不进仓库、不进任何入库文档**，只在部署环境下发后的 `.env` 里。
      **`/setup` 之后不要在配置下发源头改它**：部署脚本发现目标机主密钥与新配置不同会拒绝覆盖并中止。
 1. **建库并执行 DDL**：建库 `wxcp`（utf8mb4，库名与生产 `.env` 的 `DB_NAME` 一致），先跑 `sqls/release/` 下的全量建表脚本

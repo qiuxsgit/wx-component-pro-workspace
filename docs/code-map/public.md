@@ -26,7 +26,7 @@
 | `src/components/Header.astro`、`src/scripts/site.ts` | 产品菜单、键盘导航。`initSite` 读取同源 `/api/public/v1/site`，首页附加 `?include=cases`。更新品牌、公众号、备案、案例入口。工作台 `/api/v1/auth/site-session` 返回的脱敏状态决定注册或进入工作台，账号入口指向 `/settings/profile` |
 | `src/components/{ProductIllustration,ProductDetail,GuideLinks,Mark}.astro` | 静态工作台示意、产品详情、导航列表与线性图标 |
 | `src/components/{RegisterLink,StartSection}.astro` | 共用 `data-register` 操作及注册说明，工作台地址不可用时隐藏 |
-| `src/components/CustomerCases.astro`、`src/scripts/{cases,gallery}.ts` | `renderCases` 过滤不可用图片，按上架顺序生成案例，处理入口与锚点。`openGallery` 支持总览、单张环形切换和独立扫码弹层 |
+| `src/components/CustomerCases.astro`、`src/scripts/{cases,gallery}.ts` | `renderCases` 过滤不可用图片，按上架顺序生成案例，处理入口与锚点。`caseImageResolver` 在签名接近过期时按需刷新图集地址。`openGallery` 支持总览、单张环形切换和独立扫码弹层 |
 | `src/components/TokenExamples.astro` | 令牌接口示例、响应与测试表单，交互由 `src/scripts/docs.ts` 的 `loadDocs` 和 `enableTester` 绑定 |
 | `src/scripts/document.ts`、`src/scripts/token.ts` | `markdown` 生成所选语言的 AI 接入说明，`signingInput` 展示测试向量，`tokenRequest` 使用 Web Crypto 签名。测试见 `src/scripts/token.test.ts` |
 | `src/components/WechatFollow.astro` | `Footer.astro` 和 `pages/contact.astro` 共用的公众号二维码、名称与引导语。未配置时隐藏。 |
