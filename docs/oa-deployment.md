@@ -56,6 +56,10 @@ location ~ ^/(oauth/(authorize|wechat/complete|exchange)|jssdk/sign)$ {
 location / { return 404; }
 ```
 
+## 统一生图升级
+
+按[公众号生图部署说明](deployment.md#公众号生图)协调服务商与 OA 的升级。由 OA 流水线创建 `official_image_link`。下方旧运营表迁移仅用于历史切换，不用于接管旧版在途生图任务。
+
 ## 运营数据切换
 
 1. 先备份两库并记录两端当前镜像。服务商优先使用 `OA_SERVICE_URL`，填写 OA 服务的内部来源，不带路径或末尾斜线。生产用 HTTPS。book 测试集群可留空，Pod 从 K3s 注入的 `WX_COMPONENT_PRO_OA_SERVER_SERVICE_HOST` 和 `WX_COMPONENT_PRO_OA_SERVER_SERVICE_PORT` 读取同命名空间的 HTTP Service 地址。双方复用已配的服务间密钥对，签名包含方向不同的路径，防重放分开存储。外部 Ingress 不暴露 `/internal/oa/`。OA 直接调用微信，切换前核对出口 IP 白名单。

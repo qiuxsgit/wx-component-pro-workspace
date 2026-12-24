@@ -89,7 +89,7 @@
 | 管理端 Agent MCP `/mcp` | 平台设置 → 系统设置 → 平台对外访问地址（`platform_base_url`） | `https://admin.example.com` |
 | 个人项目 MCP `/api/v1/mcp` | 平台设置 → 系统设置 → 个人 MCP 来源（`project_mcp_origin`），留空跟随微信工作台地址（`console_origin`） | `https://console.example.com` |
 
-地址只填协议、主机和非默认端口。地址为空、格式无效或读取失败时，对应入口返回 503。管理端对外地址也用于 ToAPIs 回调。反代两个 MCP 接口时保留外部 Host 和端口，个人 MCP 与项目节点接口的请求体上限设为 15 MB。详见[个人令牌接入](integration.md#个人项目-mcp)。
+地址只填协议、主机和非默认端口。地址为空、格式无效或读取失败时，对应入口返回 503。反代两个 MCP 接口时保留外部 Host 和端口，个人 MCP 与项目节点接口的请求体上限设为 15 MB。详见[个人令牌接入](integration.md#个人项目-mcp)。
 
 升级资料库与写作助手时，先使用新版 `admin-cli execute-sql --file` 执行本版 SQL。保留 SQL 中的共享提示词标记，命令会校验现有 Agent 的配置和组装长度。如报告超限，根据 Agent 名称及 ID 在管理端精简对应配置后重试。手动将 SQL 导入 MySQL 会跳过这项校验。初次建库还需执行 `admin-cli migrate-platform-settings` 初始化平台额度。图片依赖已配置的 GFS，多实例部署要共用 Redis。
 
@@ -316,7 +316,6 @@ docker exec wxcp-server /app/bin/admin-cli sync-authorizers
 
 ```nginx
 # ---- http 块内 ----
-limit_req_zone $binary_remote_addr zone=ops:1m rate=6r/m;
 
 upstream wx_component_pro {
     server 10.0.0.11:8080;
@@ -380,20 +379,15 @@ server {
         proxy_pass http://wx_component_pro;
     }
 
-    # 运维接口：限速，并尽量限制来源
-    location /ops/ {
-        limit_req zone=ops burst=3 nodelay;
-        # allow 203.0.113.7;    # 定时任务的出口 IP
-        # deny  all;
-        proxy_pass http://wx_component_pro;
-    }
+    # 运维接口由内网直接调用
+    location /ops/ { return 404; }
 }
 ```
 
 几点说明：
 
 - **`/inner/*` 没有鉴权**，安全完全依赖网络隔离。`allow` 只写下游业务服务所在的网段。服务端监听所有网卡，所以服务端端口（默认 8080）本身也必须用防火墙或安全组挡住公网访问，否则绕过 Nginx 就能直接调用。下游也可以在内网直连服务端端口，不经过 Nginx。`allow`/`deny` 认的是 `$remote_addr`，要先确认这个值就是真实来源 IP：如果 Nginx 跑在 Docker 里且走了 NAT，公网客户端在 Nginx 看到的 `$remote_addr` 可能是容器网关这个私有地址，而不是客户端真实 IP，这种情况下 `allow` 私有网段会放行所有公网请求，必须先核实再上线。
-- **`/ops/*` 的安全性取决于 `OPS_TOKEN`**。它每天只该被调用一次，限速 6 次/分钟足够；定时任务出口 IP 固定的话，打开 `allow`/`deny` 两行。服务端没配 `OPS_TOKEN` 时 `/ops` 整组不注册，这里会得到 404，这是正常的。
+- 公网入口拒绝访问 `/ops/*`。定时任务通过运维内网直连服务商，使用 `X-Ops-Token` 鉴权。未设置 `OPS_TOKEN` 时不注册运维路由。
 - **`X-Forwarded-For` 用覆盖写法**：服务端取客户端 IP 时信任 `X-Forwarded-For` 的最左一项，管理端登录失败限速按这个 IP 计。最外层的 Nginx 用 `$proxy_add_x_forwarded_for` 追加的话，客户端可以自己伪造这一项。如果 Nginx 前面还有一层你信任的负载均衡，按那一层的做法透传真实 IP。
 - **`proxy_next_upstream`**：Nginx 默认不把已经发出的 POST 请求重试到下一台。用 `.lb.conf` 摘流量时，被摘的那台返回 502，要加 `http_502 non_idempotent` 才会把 `/wx` 回调与管理端写操作转给另一台。代价是与上游连接中途出错的 POST 也可能被重发一次；`/wx` 回调有幂等保护，管理端的写操作不保证幂等。不摘流量就不必打开。
 
@@ -502,13 +496,13 @@ bash scripts/deploy.sh
 
 ## 8. 运维
 
-### 公众号 ToAPIs 生图
+### 公众号生图
 
-部署图片任务迁移和新版服务后，在管理端的「AI 管理」配置平台类型为 ToAPIs 的提供商、API 基础地址及 API Key。为选定图片模型配置**图片按张**定价，并保存为当前生图模型。工作台使用已有的「AI 生成封面」和「AI 生成配图」入口；图片结果保存到已配置的 GFS。
-
-服务需要 `OPS_TOKEN`。从受保护的运维网络定时调用 `POST /ops/official-image-jobs/reconcile`（建议每分钟一次），请求头 `X-Ops-Token`，JSON 请求体 `{"limit":10}`。即使启用 Webhook，调度也必须运行：它消费已保存的回执、补查上游状态并恢复结算。不要把 `/ops/` 对公网开放。
-
-需要 ToAPIs 回调时，将「系统设置 → 平台域名」设为公网 HTTPS 来源，例如 `https://example.com`，在提供商配置里填写独立的 Webhook 签名密钥，并在 ToAPIs Token 控制台配置同源默认地址 `https://example.com/callback/toapis`。反代只需转发精确的 `POST /callback/toapis` 路径，限制请求体为 `256k`，保留原始请求体和签名头。使用外部 Nginx 时也需要加上此路径。平台域名支持 HTTP；使用 HTTP 或不配置签名密钥时，关闭 ToAPIs Token 默认 Webhook，仅用 ops 查询。
+1. 升级前暂停旧生图入口，完成在途任务、冻结点数与账务核对。新流程不接管旧任务，也不删除历史表或草稿资产。关闭供应商默认 Webhook，移除旧回调路由。由各自部署流水线执行服务商增量 SQL 与 OA 的 `sqls/image-link.sql`，再切换服务商、OA、管理端和公众号工作台。两端接口须配套更新，切换完成前保持暂停。
+2. 在服务商管理端「系统设置」配置 GFS，在「AI 配置 → 提示词库」配置封面和正文指令。在「模型提供商」保存 API 基础地址及密钥。生图可使用单独的连接。图片接口会在基础地址后追加 `/images/generations`。
+3. 在「AI 用量与计费 → 模型定价」从目录选择或手填模型 ID，设置生图适配器。OpenAI 兼容与 Seedream 同步生成，ToAPIs 异步查询且仅按张计费。启用匹配规格的图片价格，在「当前生图模型」保存全局选择。存量型号需要显式配置适配器。停用生图不影响文本。
+4. 服务商每 5 秒轮询已受理任务，启动时不执行专项恢复。保留外部 CronJob，每分钟从运维内网调用 `POST /ops/official-image-jobs/reconcile`，使用 `X-Ops-Token` 传入 `OPS_TOKEN`，请求体 `{"limit":10}`。返回的 processed 是已领取数。未设置令牌时不挂载运维入口。未运行 CronJob 时普通任务仍可执行，但异常任务可能滞留。服务恢复后下一轮补偿过期执行权、延迟查询及中断结算。提交结果不明确时，在管理端工作空间的 AI 额度流水核对单张或实际 Token 用量。确认未收费后可填写依据并释放冻结，禁止直接重新提交。不要对公网开放 `/ops/`。
+5. 预览由 OA 鉴权后跳转至限时公网对象地址，草稿仍保存资产 ID。封面再裁剪需最终 OSS 或 CDN 的 CORS 允许实际 OA 工作台 HTTPS 来源执行 GET。微信素材上传使用 GFS 签发的 OSS 内网地址，生产 OA 主机须能解析并通过 HTTPS 访问对应 Bucket 的内网端点。核验预览跳转、裁剪保存和首次推送时的微信封面素材 ID、正文图片 URL；禁止记录签名地址。长期密钥仅在服务商维护。
 
 ### 8.1 `admin-cli`
 
@@ -547,7 +541,7 @@ bash scripts/deploy.sh
 ```bash
 curl -fsS -X POST \
   -H "X-Ops-Token: $OPS_TOKEN" \
-  "https://wxcp.example.com/ops/token-audit/prune?days=90" | tee /dev/stderr | grep -q '"code":200'
+  "https://wxcp.internal.example.com/ops/token-audit/prune?days=90" | tee /dev/stderr | grep -q '"code":200'
 ```
 
 最后的 `grep` 让命令在失败时以非零退出，便于定时任务平台报警。
@@ -621,7 +615,7 @@ WHERE process_status = 0 AND received_at < NOW() - INTERVAL 5 MINUTE;
 
 服务端测试流水线在滚动部署前用本次镜像创建一次性 SQL Job。Job 和服务端都将同一版配置只读挂载到 `/app/.env`。Job 由 `admin-cli execute-sql` 执行 `sqls/develop/develop.sql`。执行失败时流水线停止，现有 Deployment 继续运行。测试库须已建好基础表并补齐历史增量。涉及平台设置迁移时，将 8.1 节所需的 DDL 和数据迁移编入流水线。测试、生产库均不得从本机直连或手动执行 SQL。
 
-公众号服务端测试任务 `wx-component-pro-oa-server-test` 同样检出远端 `develop`。镜像推送后，「执行 OA 增量 SQL」阶段在 book K3s 的 apps 命名空间创建一次性 Job，只注入本次 AEC Secret 中的四个数据库连接字段。Job 运行镜像内的 `/usr/local/bin/execute-sql`，执行 `publication.sql`、`fans.sql`、`analytics.sql`。本次 OA 数据库账号需要目标库 CREATE 权限。任一脚本失败或超时均不更新 Deployment，按 Jenkins 日志中的脚本名和错误码排查后重跑流水线。公众号前端和 H5 对应 `wx-component-pro-oa-web-test`、`wx-component-pro-oa-h5-test`。
+公众号服务端测试任务 `wx-component-pro-oa-server-test` 同样检出远端 `develop`。镜像推送后，「执行 OA 增量 SQL」阶段在 book K3s 的 apps 命名空间创建一次性 Job，只注入本次 AEC Secret 中的四个数据库连接字段。Job 运行镜像内的 `/usr/local/bin/execute-sql`，执行 `publication.sql`、`fans.sql`、`analytics.sql`、`image-link.sql`。本次 OA 数据库账号需要目标库 CREATE 权限。任一脚本失败或超时均不更新 Deployment，按 Jenkins 日志中的脚本名和错误码排查后重跑流水线。公众号前端和 H5 对应 `wx-component-pro-oa-web-test`、`wx-component-pro-oa-h5-test`。
 
 服务商服务滚动更新后，流水线将生图补偿 CronJob 切到同一版本，只注入 `OPS_TOKEN`。任务每分钟从集群内调用一次补偿接口，每次最多处理 10 项。排查时同时核对 Jenkins 记录的 AEC 版本、服务挂载的 Secret 和 CronJob 引用的 Secret。
 

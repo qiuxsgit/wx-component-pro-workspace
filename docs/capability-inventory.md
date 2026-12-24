@@ -10,7 +10,7 @@
 | 管理端 | [GitHub](https://github.com/qiuxsgit/wx-component-pro-admin/blob/master/FEATURES.md) · [Gitee](https://gitee.com/qiuxsgit/wx-component-pro-admin/blob/master/FEATURES.md) | 管理页面、操作流程和权限提示 |
 | 公开站 | [GitHub](https://github.com/qiuxsgit/wx-component-pro-public/blob/master/FEATURES.md) · [Gitee](https://gitee.com/qiuxsgit/wx-component-pro-public/blob/master/FEATURES.md) | 客户页面、能力说明和接入资料 |
 | 微信工作台 | [代码地图](code-map/console.md) | 工作空间、成员、微信账号和公众号工作台入口 |
-| 公众号服务端 | [仓库职责](../wx-component-pro-oa-server/README.md) · [服务协作约定](oa-integration.md) | 首版开放接口：密钥、网页授权、身份兑换与 JS-SDK；素材、草稿、发布、菜单、自动回复及生图任务 |
+| 公众号服务端 | [仓库职责](../wx-component-pro-oa-server/README.md) · [服务协作约定](oa-integration.md) | 首版开放接口：密钥、网页授权、身份兑换与 JS-SDK；素材、草稿、发布、菜单、自动回复及生图文章关联 |
 | 公众号管理前端 | [仓库职责](../wx-component-pro-oa-web/README.md) | 公众号运营、密钥管理和接口文档，入口见[公众号代码地图](code-map/oa.md) |
 | 公众号微信内网页 | [仓库职责](../wx-component-pro-oa-h5/README.md) | 微信用户网页授权、公众号内置业务页面 |
 | 公共 Go 库 | [仓库职责](../wx-component-pro-common/README.md) | 访问密钥协商与签名、凭据加密、主键取号，服务商已接入 |
@@ -235,10 +235,10 @@
 | 1.5.6 | 从微信草稿公开发布、定时、删除和记录 | `POST /cgi-bin/freepublish/{submit,get,batchget,getarticle,delete}` · `PUBLISHJOBFINISH` | 服务端、工作台已实现，真实微信联调待完成 |
 | 1.5.7 | 图文 AI 编辑、初稿编排、手工微调 | 工作台 `POST .../content/ai`，外接兼容模型 | 服务端、工作台已实现，本地模拟通过，真实模型联调待完成 |
 | 1.5.8 | 平台草稿暂存、版本化推送、发布后锁定及按篇复制 | 工作台平台稿接口与微信草稿、发布接口 | 服务端、工作台已实现，模拟微信和本地数据库流程通过，真实微信联调待完成 |
-| 1.5.9 | AI 封面和正文配图、报价及取回 | 工作台图片任务接口，支持 Seedream 和 OpenAI Images 协议，资产存入 GFS | 服务端、工作台已实现，本地模拟通过，真实 GFS 和图片模型联调待完成 |
+| 1.5.9 | AI 封面和正文配图、报价及取回 | 服务商统一生图，支持 Seedream、OpenAI 兼容与 ToAPIs。OA 关联文章资产，外部 CronJob 补偿异常任务 | 服务端、工作台已实现，本地模拟通过，真实 GFS 和图片模型联调待完成 |
 | 1.5.10 | 在线模型成本与 AI 点数 | 按供应商和型号配置倍率与版本。文本支持时段、服务、用量档，图片支持按张或 Token | 服务端、管理端已实现，本地计费测试通过，真实用量回执待核对 |
 | 1.5.11 | 图文内小程序卡片、小卡片、图片和文字入口、公众号名片 | 复用平台稿和微信草稿接口，保存后核对微信回读 | 已完成本地编辑和模拟回读验证，真实微信保留与跳转效果待联调 |
-| 1.5.12 | AI 模型访问记录 | 管理端按运行或请求编号查文本、生图及异步查询的请求参数、回复和错误 | 服务端、管理端已实现，本地模拟上游和 MySQL 验证通过 |
+| 1.5.12 | AI 模型访问记录 | 管理端按运行或请求编号查文本请求与回复，生图及异步查询保留元数据、状态和错误 | 服务端、管理端已实现，本地模拟上游和 MySQL 验证通过 |
 | 1.5.13 | 微信稿手机预览、全量和标签群发、认证服务号名单分批群发、定时恢复、群发设置、删除 | `/cgi-bin/message/mass/{preview,sendall,send,get,delete,speed/get,speed/set}` · `MASSSENDJOBFINISH` | 已实现，模拟微信与本地集成测试通过，真实微信联调待完成 |
 | 1.5.14 | 公众号概览、图文阅读与分享、群发批次统计 | `/datacube/{getbizsummary,getarticletotaldetail,getarticleread,getarticleshare}` 及群发回执 | 已实现，真实微信联调待完成 |
 

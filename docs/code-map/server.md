@@ -157,13 +157,13 @@ ticket 每 10 分钟一推可自然补齐，**授权事件不会**。**窗口不
 |🔒| GET / PUT | /platform/ai-model-prices/billing | 同上 | 按提供商和上游型号更新加价倍率，保持数字计费 ID。 |
 |🔒| GET / POST | /platform/ai-model-prices | 平台所有者或管理员 | 查询或新增定价版本。以模型配置 ID 归属，支持旧默认档和时段档、在线文本和两种图片计价模式。|
 |🔒| PUT / DELETE | /platform/ai-model-prices/:id | 平台所有者或管理员 | 修改或删除版本，写操作入审计。管理端按字符串传递 ID，迁移基准版本使用负 ID。|
-|🔒| GET / PUT | /platform/ai-model-prices/image-model | 平台所有者或管理员 | 为公众号 AI 生图绑定一个已配置图片价格的供应商和型号，写入时入审计。 |
+|🔒| GET / PUT | /platform/ai-model-prices/image-model | 平台所有者或管理员 | 为封面和正文绑定一个有适配器、有效连接和图片价格的全局模型，写入时入审计。 |
 |🔒| GET / PUT | /platform/ai-credit-settings | 平台所有者或管理员 | 读取并保存计费开关和正数点值，开启前校验生效 Agent 的文本模型定价。旧客户端可只保存点值。 |
 |🔒| GET | /platform/ai-model-access · /platform/ai-model-access/:id | 平台所有者或管理员 | 按时间、工作空间、用户、型号、访问状态及运行或请求编号分页。详情单独解密请求、回复、地址和错误。 |
 |🔒| GET | /platform/ai-usage · /platform/ai-usage/:id · /platform/ai-usage/options | 平台所有者或管理员 | 查询逐轮模型调用、分类用量与来源、人民币成本、归属、关联结算及筛选项。 |
 |🔒| GET | /platform/ai-usage/analysis | 平台所有者或管理员 | 按北京时间汇总每日成本，按 Agent、工作空间或用户分组，实扣点数按整次运行去重。 |
 |🔒| GET / POST | /tenants/:tid/ai-credits · /tenants/:tid/ai-credits/adjustments | 平台所有者或管理员 | 读取工作空间额度和分页记录，幂等发放或调减，调整前以工作空间为范围。 |
-|🔒| POST | /tenants/:tid/ai-credits/:id/reconcile | 平台所有者或管理员 | 按原价格快照核对待结算用量，事务结算。 |
+|🔒| POST | /tenants/:tid/ai-credits/:id/reconcile | 平台所有者或管理员 | 按原价格快照事务结算。图片提交 usage 中的 image_usage 及可选 service_tier，明确无费用用 release=true 且不传 usage，均须填写 reason。 |
 |🔒| 原方法 | /platform/ai-agent/prompts* · /platform/ai-agent/model · /platform/ai-models* | 平台所有者或管理员 | 旧入口返回升级提示 `40920`。 |
 |🔒| GET / PUT | /platform/public-site | 管理员会话 | 品牌、工作台地址、公众号、ICP 和公安备案信息。按字段更新，备案校验合并后的编号、HTTPS 链接和公安图标，空文件 ID 清除对应图片 |
 |🔒| POST | /platform/public-site/upload-token | 管理员会话 | GFS 直传策略和绑定凭证。用途 `icon`、`wechat_qrcode`、`police_icon`、`case_screenshot`、`case_qrcode`。平台图标仅 PNG，其他支持 PNG/JPEG，案例截图另支持 WebP |
@@ -301,8 +301,8 @@ token 字段时，直接序列化会静默泄露。同理 `authorizers/:appid` �
 | 🔒 | GET | /tenants/:tid/authorizers/:appid/oa-entry | `internal/userapi/oa_integration.go` | 供工作台中转。检查成员、归属和 OA 是否启用，按当前系统设置返回 `oa_origin`。 |
 | 🔒 | POST | /tenants/:tid/authorizers/:appid/oa-entry | `internal/userapi/oa_handoff.go` | 独立站模式下，登录控制台同源 POST 签发一次性短码；原 GET 返回 `oa_origin`。 |
 | HMAC | POST | /internal/oa/operations | `internal/userapi/{oa_operations,oa_integration,scope}.go` | `oaOperationRoute` 仅挂载工作空间、账号、点数、项目只读依赖。`registerTextAI` 在内部路由表单独提供文本 Agent 流及追问取消。 |
-| HMAC | POST | /internal/oa/{storage,audit} | `internal/userapi/oa_shared.go` | 签发 GFS 短期上传/读取凭证、按会话和绑定版本记录成员操作。 |
-| HMAC | POST | /internal/oa/images/{model,quote,begin,entry,finish,generate,submit,query,download} | `internal/userapi/oa_images.go` | 模型选择、图片计费、执行、查询及下载。模型密钥留在服务商。 |
+| HMAC | POST | /internal/oa/{storage,audit} | `internal/userapi/oa_shared.go` | 按授权绑定和草稿目录签发上传策略，`gfs.Client.DraftURL` 校验 preview/wechat 对象目录和内外网用途。审计按会话与绑定版本记录。 |
+| HMAC | POST | /internal/oa/images/{quote,jobs,jobs/query} | `internal/userapi/oa_images.go` | 报价、按请求键创建任务、按任务或请求 ID 查询。交付文件引用，密钥留在服务商。 |
 | HMAC | POST | /internal/oa/site | `internal/userapi/oa_integration.go`、`cmd/server/tenant_auth.go` | `oaSite` 核验签名后调用 `settings.PublicSite`，为公众号工作台读取管理端配置的公开品牌。 |
 | HMAC | POST | /internal/oa/origins | `internal/userapi/oa_integration.go` | 请求体 `{}`，返回系统设置中的 `console_origin`、`oa_console_origin` 和 `oa_auth_origin`。 |
 | HMAC | POST | /internal/oa/handoff | `internal/userapi/oa_handoff.go` | 服务商一次性消费短码，核验浏览器绑定、原会话、账号归属和成员，返回 OA 专用引用；`oaSession` 每次回查原会话。 |
@@ -390,17 +390,16 @@ token 字段时，直接序列化会静默泄露。同理 `authorizers/:appid` �
 
 ### 公众号运营业务
 
-内容、菜单、回复、发布和生图业务由 [OA Server](oa.md#运营业务路由) 执行，服务商不再挂载旧运营路由。`internal/userapi/*_legacy_test.go` 只为迁移前的契约测试保留。`cmd/server/tenant_auth.go` 装配共用的身份、项目、模型和点数服务。
+内容、菜单、回复、发布和生图文章关联由 [OA Server](oa.md#运营业务路由) 执行，服务商不再挂载旧运营路由。`internal/userapi/*_legacy_test.go` 只为迁移前的契约测试保留。`cmd/server/tenant_auth.go` 装配共用的身份、项目、模型和点数服务。
 
 ## 运维接口（前缀 `/ops`，共享密钥头鉴权）
 
-实现在 `internal/opsapi/`（单文件 `api.go`，**无分层**：一个鉴权中间件 + 一个 handler）。
+鉴权和路由在 `internal/opsapi/api.go`，生图补偿入口在 `official_images.go`。
 
 | | METHOD | 路径 | 说明 |
 |--|--------|------|------|
 | | POST | /ops/token-audit/prune | 删除 `days` 天前的令牌审计流水。`days` **必传、无默认值**，范围 1–3650。回 `{deleted, truncated, before}` |
-| | POST | /ops/official-image-jobs/reconcile | `internal/opsapi/official_images.go`，需 `X-Ops-Token`，提交 `{"limit":10}`（1–100）。由 `oaclient.Client.Reconcile` 调用 OA 的补偿接口。 |
-| 📡 | POST | /callback/toapis | `internal/toapiswebhook/handler.go`、`cmd/server/toapis.go`，使用 ToAPIs HMAC 签名验证原始请求体，保存已验证回执并按任务处理图片结果。 |
+| | POST | /ops/official-image-jobs/reconcile | `internal/opsapi/official_images.go`，需 `X-Ops-Token`，提交 `{"limit":10}`（1–100）。由 `imagejob.Service.Reconcile` 领取异常任务，恢复查询或结算。 |
 
 标准信封 `code:200`（不是 `/inner` 的 `code:0`——它是运维口，不是给下游业务服务的契约）。
 
@@ -417,7 +416,7 @@ token 字段时，直接序列化会静默泄露。同理 `authorizers/:appid` �
 
 `days` 同时收 query 与 JSON body：定时任务平台各有各的习惯，两种都收比逼对方改造省事。
 分批删（每批 1000，单次上限 100 万行）避免大事务锁表；`truncated: true` = 没删完，下次接着删。
-**Nginx 要单独配 `/ops` 反代**（它不在 `/api/admin/v1` 前缀下），见 `wx-component-pro-admin/README.md`。
+运维调度走内网，公网 Nginx 拒绝 `/ops/`。
 
 ## 业务域
 
@@ -434,7 +433,7 @@ token 字段时，直接序列化会静默泄露。同理 `authorizers/:appid` �
 | **授权链路** | `internal/authflow/` | 授权页链接、授权码换信息落库、三个授权事件处理器、**账号信息刷新** | `BuildAuthURL(kind,...)`、`KindPC`/`KindMobile`、`NewService`、`PreAuthCode`/`CompleteAuthorization`、`NewAuthorizedHandler`/`NewUpdateAuthorizedHandler`/`NewUnauthorizedHandler`、`AuthorizerStore` 接口。工作台经 `internal/bootstrap/providers.go` 的 `Registry.SyncAuthorizedProfile` 调用 `Service.SyncAuthorizedProfile`，仅同步已授权账号的资料和权限集。平台对账用 `RefreshProfile` 补齐缺失资料并按需纠正授权状态，避免改写正常账号的 `authorized_at`。两者共用 `fetchAndSaveProfile`，无需授权码。 |
 | 内网接口 | `internal/innerapi/` | `/inner` 组的 handler 与错误码分流 | `New(Deps)`、`Register`、`ComponentTokenProvider`/`AuthorizerTokenProvider`/`AuthFlowProvider`/`AuthorizerProfileProvider`/`SessionProvider` 接口。`Deps` 新增 **`TokenAudit tokenaudit.Recorder`**；`Register` 把审计中间件**只挂两条令牌路由**，不挂整组——其余端点不签发令牌，给它们记「取用」会让那张表语义糊掉 |
 | **令牌审计** | `internal/tokenaudit/` | 记录「谁在什么时候申请了哪个账号的 access_token」。文件：`model.go`/`recorder.go`/`repository.go`/**`middleware.go`**（无 handler/service） | `Recorder` 接口（**只有 `Record(Record)`：不收 ctx、不返回错误**）、`Nop`、`NewAsync(store,Config,logger)`/`Start`/`Close(ctx)`/`SetClock`、`Store` 接口、`NewRepository`、`BatchInsert`/`List`/`CountByFilter`/`Prune`、`Middleware(rec,MiddlewareConfig)`、`QueryAppID`/`StaticAppID`、`CallerHeader`(`X-Caller`)、`Record`/`Item`/`ListFilter`、枚举 `CallerDownstream|Admin|System`·`TokenComponent|Authorizer`·`ActionIssue|ForceRefresh|Fetch`、`CallerUnknown`/`CallerSystemName`/`ResultCodeFetchFailed`/`ResultCodeUnknown`。**`Record` 不收 ctx 不返错**是本包的核心约束：前者因为调用方 ctx 随时可能被取消（微信 5 秒断连那类），后者在语法层面堵死「审计失败连累令牌接口」 |
-| **运维接口** | `internal/opsapi/` | `/ops` 组的鉴权中间件与 handler（单文件 `api.go`，无分层） | `New(Deps)`、`Register`、`AuditPruner` 接口（`Prune`）、`TokenHeader`(`X-Ops-Token`) |
+| **运维接口** | `internal/opsapi/` | `/ops` 组的鉴权中间件与 handler（`api.go`、`official_images.go`） | `New(Deps)`、`Register`、`AuditPruner` 接口（`Prune`）、`TokenHeader`(`X-Ops-Token`) |
 | 令牌状态机 | `internal/token/` | 提前刷新 + 单飞 + 不阻塞，component 与 authorizer 共用 | `New(mc,Config,Fetcher,Store,logger)`、`Value`/`Invalidate`/**`ForceRefresh`**、`Store` 接口（`Load`/`Save`/**`Clear`**）、`ExpiresAtFrom`、`ErrNoStored`、`DefaultExpirySafetyPad`、**`Config.OnRefresh func(expiresAt, err)`**（一次**真实取号**结束后触发，成败都触发；没抢到锁、双检命中缓存这两条出口**不**触发——那时本实例并没向微信要过号。**持锁期间同步调用，实现必须非阻塞**；回调 panic 被 `notifyRefresh` 兜住，不带走刷新流程）。取号那段抽成了 `fetchAndPersist`，让「一次真实取号」有单一出入口——内联时 `store.Save` 那条 `if` 会用 `:=` 遮蔽外层 `err`，回调会把「持久化失败」谎报成成功。**人工作废的三步顺序收在本包的 `ForceRefresh`**，不在两个 TokenService 里各写一遍——那段时序是整件事唯一容易写错的地方，放这里才能用纯 fake 单测；`ForceRefresh` 只回过期时刻，令牌值不出这个函数 |
 | **运行时装配** | `internal/bootstrap/` | 持 `atomic.Pointer[Components]`；未初始化时为 nil，装配后整体替换。三类入口在请求时向它取组件 | `New(Deps)`、`Components(ctx)`/`Ready(ctx)`/`Initialized()`/`Assemble`/`Validate`、`Pipeline()`、三个 `*Provider()`、`Code2Session`、`ComponentAppID()`、三个 `*Repo()`、`PreAuthCode`/`Reconcile`、**`ForceRefreshComponentToken`/`ForceRefreshAuthorizerToken`（签名里只有 `time.Time`，拿不到令牌值）**、**`DispatchService()`**、**`TokenAuditRepo()`**、`ErrNotInitialized`。`Deps` 新增 **`Box *secretbox.Box`**（给 dispatch 用）、**`DispatchTimeout`** 与 **`TokenAudit tokenaudit.Recorder`**（为 nil 即装 `Nop`）。`build` 里把两个 `RefreshHook` 注进两个 TokenService（`componentFetchHook`/`authorizerFetchHook` → `recordFetch`），这是「本服务向微信取号」那类审计的唯一来源。**无 handler/service/repository 分层**：它是装配容器 |
 | **服务商配置** | `internal/systemconfig/` | 只读写 `system_config` 中 `singleton='X'` 的服务商凭据行 | `NewRepository`、`NewService(store,box)`、`Load`、`Init`（唯一键裁决并发初始化）、`Save`、`ErrNotInitialized`/`ErrAlreadyInitialized` |
@@ -452,7 +451,7 @@ token 字段时，直接序列化会静默泄露。同理 `authorizers/:appid` �
 | 租户邀请 | `internal/tenant/invitations.go` | 查待办邀请、发出或撤回邀请、按手机号加入租户。个人邀请列表和接受操作仅适用于启用的租户 | `ListInvitations`/`ListPendingInvitations`、`Invite`/`RevokeInvitation`/`RespondInvitation` |
 | 工作空间访问密钥 | `internal/tenant/access_keys.go` | `AccessKey`、`AccessKeyConfig`，读写密钥与账号范围，取令牌前后检查有效性 | `ListAccessKeys`、`SaveAccessKey`、`RevokeAccessKey`、`CheckAccessKey` |
 | 授权方分配 | `internal/tenant/assignments.go` | 查询 user 的授权方分配并整组替换 | `ListMemberAuthorizers`/`ReplaceMemberAuthorizers`/`HasMemberAuthorizer` |
-| 公众号服务调用 | `internal/oaclient/client.go`、`internal/bootstrap/assemble.go` | `Client.Handle` 交付公开发布与群发结果，`Delivery.HandleWithReply` 向 OA `/fans` 交付关注和取关事件，并为有效公众号请求规则匹配。消息加密回包和下游分发仍由服务商执行 | `OA_SERVICE_URL`、`Client.Reconcile`、`cmd/server/toapis.go` |
+| 公众号服务调用 | `internal/oaclient/client.go`、`internal/bootstrap/assemble.go` | `Client.Handle` 交付公开发布与群发结果，`Delivery.HandleWithReply` 向 OA `/fans` 交付关注和取关事件，并为有效公众号请求规则匹配。消息加密回包和下游分发仍由服务商执行 | `OA_SERVICE_URL` |
 | 公众号 AI 编辑 | `internal/oaedit/{model,client,agent,prompts,agent_repository,compose}.go`、`internal/userapi/official_ai.go` | 写文案、排版、续写、审稿各按角色取一个运行快照，包含 Agent、正文、连接和计费配置。`ModelDelta` 单独传递提供商正文和 `reasoning_content`，支持思考的 SSE 客户端在正文开始前接收思考事件。写文案和续写按正文增量推送，旧客户端使用 NDJSON。AI 成稿组合写文案、排版并提供独立建议字段。审计记录 Agent、提供商和模型。 | `RoleForOperation`、`AgentRepository.Resolve` / `Available`、`Agent.Run` / `RunText`。旧 `draft` 在开流前返回不可用。 |
 | 工作空间项目资料 | `internal/project/{project,files,icon,profile}.go`、`internal/userapi/projects.go` | 租户角色与成员分配取交集，GFS 存原图，目录版本随子项更新。 | `Store.List` / `Save` / `ReadProfile` / `UpdateProfile` / `ReadIcon` / `Assign` / `Nodes` / `Read` / `SaveNode` / `DeleteNode` |
 | 个人 MCP | `internal/project/tokens.go`、`internal/projectmcp/server.go`、`internal/oplog/repository.go` | 令牌限定成员和项目，操作记在用户本人名下。资料写入和成功审计同事务。`read_project_profile` 和 `update_project_profile` 与工作台共享项目版本。 | `Store.Authenticate` / `Token.Allows` / `projectmcp.New` / `AppendTx` |
@@ -462,14 +461,15 @@ token 字段时，直接序列化会静默泄露。同理 `authorizers/:appid` �
 | 对话成稿与可选识图 | `internal/oaedit/{model,guided,agent,client,compose}.go` | `Request.Guided` 仅限 compose。ask 可返回独立 question 事件并跳过排版，write 直接成稿。成稿事件带可选 image_positions。`image_previews` 支持带 guided 的成稿、写文案、改稿、续写及允许删除正文的对话。项目识图由工具在确认范围内生成缩略图。validateGuided 核验最多 4 张 JPEG 缩略图，userMessage 将缩略图交给对应的写作或对话模型。 | `validateGuided`、`guidedPrompt`、`userMessage`、`Agent.compose` |
 | 管理端 AI 提供商 | `internal/adminapi/ai_agents.go`、`internal/oaedit/{provider_repository,model_endpoint}.go` | 连接集中配置，密钥加密。按同一出站规则调用目录和模型，目录请求禁止重定向。 | `ModelRepository.Providers` / `SaveProvider` / `DeleteProvider` / `ProviderModels` |
 | 管理端 AI 模型定价 | `internal/adminapi/official_ai_prices.go`、`internal/oaedit/{agent_billing,online_pricing,price_repository,image_model}.go` | 按供应商和型号维护倍率和价格版本。支持北京时间的时段和日期覆盖、服务档、用量区间、图片按张或 Token 计费。 | `ModelRepository.ListModelBilling` / `SaveModelBilling` / `ListPrices` / `SavePrice` / `ImageModel` |
-| 工作空间 AI 扣点 | `internal/aicredit/{service,cost,repository,model,text_hold,image,settings}.go`、`internal/adminapi/official_ai_credits.go` | 工作空间共享钱包。文本运行按累计用量冻结，点数不足时停止上游并结算可支付点数。每轮优先用供应商报告，缺失时按输出估算。整次运行结算一次。无法匹配定价的用量可进入待核对。生图按原任务报价和交付状态结算。 | `Service.Prepare` / `QuoteImage` / `BeginImage`、`Run.Stream` / `Finish`、`Repository.SaveConfig` / `Adjust` / `Reconcile` |
-| 模型访问记录 | `internal/oaedit/{model_access,model_access_repository,client,image_client,toapis_image}.go`、`internal/adminapi/model_access.go` | `internal/aicredit/service.go` 注入文本轮次，`internal/userapi/oa_images.go` 关联 OA 传入的图片任务 ID。 | `WithModelAccess`、`ModelRepository.SaveModelAccess` / `ListModelAccess` / `ModelAccessDetail` |
-| AI 消耗与分析 | `internal/aicredit/{usage_repository,usage_report}.go`、`internal/adminapi/official_ai_usage.go` | 按次采集文本与生图用量，独立于计费开关。保留 Agent 与提供商归属、分类 Token、价格和原始模型成本。支持成本分析与点数流水关联。 | `Repository.ListUsage` / `UsageDetail` / `AnalyzeUsage` / `UsageOptions`；`Service.StartImageUsage` |
+| 统一生图 | `internal/imagejob/{service,worker,storage}.go`、`internal/oaedit/{image_adapter,image_client,toapis_image,image_model,image_connection}.go`、`cmd/server/{main,image_storage}.go` | 服务商读取提示词并冻结点数，按模型适配器执行。每 5 秒轮询已受理任务，外部 CronJob 单独补偿，启动不扫描异常任务。 | `Service.Quote` / `Start` / `Query` / `Poll` / `Reconcile`、`oaedit.Generate` / `Query`、`Storage.Save` |
+| 工作空间 AI 扣点 | `internal/aicredit/{service,cost,repository,model,text_hold,image,settings}.go`、`internal/adminapi/official_ai_credits.go` | 工作空间共享钱包。文本运行按累计用量冻结，点数不足时停止上游并结算可支付点数。每轮优先用供应商报告，缺失时按输出估算。整次运行结算一次。无法匹配定价的用量可进入待核对。生图按原任务报价和交付状态结算。 | `Service.Prepare` / `QuoteImage` / `BeginImageWith` / `TrackImage` / `FinishImage`、`Run.Stream` / `Finish`、`Repository.SaveConfig` / `Adjust` / `Reconcile` |
+| 模型访问记录 | `internal/oaedit/{model_access,model_access_repository,client,image_client,toapis_image}.go`、`internal/adminapi/model_access.go` | `internal/aicredit/service.go` 注入文本轮次，`internal/imagejob/worker.go` 关联服务商图片任务 ID，图片操作只记录调用元数据。 | `WithModelAccess`、`ModelRepository.SaveModelAccess` / `ListModelAccess` / `ModelAccessDetail` |
+| AI 消耗与分析 | `internal/aicredit/{usage_repository,usage_report}.go`、`internal/adminapi/official_ai_usage.go` | 按次采集文本与生图用量，独立于计费开关。保留 Agent 与提供商归属、分类 Token、价格和原始模型成本。支持成本分析与点数流水关联。 | `Repository.ListUsage` / `UsageDetail` / `AnalyzeUsage` / `UsageOptions`；`Service.TrackImage` / `CompleteImageUsage` |
 | 工作台点数查询 | `internal/userapi/workspace_credits.go`、`internal/aicredit/ledger.go` | 本空间成员读取余额和已入账或免扣点的记录，流水仅返回事项所需字段。 | `Repository.Balance` / `ListLedger` |
 | 管理端 Agent 与八类配置 | `internal/adminapi/ai_agents.go`、`internal/oaedit/{agent_repository,agent_assets}.go` | 启停与共享资源写入持同一锁，角色只有一个启用指针。保存配置后，后续任务读取当前正文。 | `AgentRepository.List` / `Save` / `SetActive` / `Delete` / `ListAssets` / `SaveAsset` / `DeleteAsset` |
 | 租户权限清单 | `internal/tenantperm/perm.go` | owner、admin、user 角色与 28 个可配置权限点，校验角色授予上限 | `Role`、`Key`、`ParseRole`、`Catalog`/`Lookup`/`Grantable`/`Defaults`/`Normalize` |
 | 模板项目与入库 | `internal/mpdev/visibility.go`、`template_imports.go` | 读写项目和租户分配、管理模板归属和入库记录。未归项目的模板对租户不可见 | `TemplateProjectRepository`、`TemplatePolicy.VisibleTo`、`TemplateImport.Candidates` |
-| 平台设置 | `internal/platformsetting/` | 额度读写、可编辑 KV、GFS 凭据加密及官网配置 | `Get`/`Update`、`ListSettings`/`UpdateSetting`、`GFSConfig`、`PublicSite`/`Site`/`UpdateSite`、`PlatformBaseURL`/`ConsoleURL`/`ToAPIsCallback` |
+| 平台设置 | `internal/platformsetting/` | 额度读写、可编辑 KV、GFS 凭据加密及官网配置 | `Get`/`Update`、`ListSettings`/`UpdateSetting`、`GFSConfig`、`PublicSite`/`Site`/`UpdateSite`、`PlatformBaseURL`/`ConsoleURL` |
 | 官网客户案例 | `internal/platformsetting/cases.go`、`internal/adminapi/public_site_cases.go` | `cmd/server/main.go` 通过 `NewRepositoryWithIDs` 注入取号器。路由在 `internal/adminapi/platform_tenants.go` 注册 | `SiteCase`、`SiteImage`、`PublicCase`、`PublicCases`、`ListCases`、`SaveCase`、`SetCasePublished`、`OrderCases` |
 | GFS 直传与品牌 | `internal/gfs/client.go`、`internal/adminapi/public_site.go` | GFS 上传及读取签名。绑定前核对用途、凭证、目录和文件元信息 | `SiteUploadPolicy`、`UploadPolicy`、`ReadURL`、`ValidateSiteImage`、`publicSiteUploadToken` |
 | **初始化向导** | `internal/setup/` | 初始 token 生命周期 + 首次初始化流程 | `NewService(Deps)`、`Prepare`（启动时调）/`Initialized`/`Unlock`/`Complete(CompleteInput)`（顺序：校验凭据 → 单事务插入配置与初始化所有者 → 提交后装配）、`GenerateToken`/`HashToken`/`TokenMatches`/`WriteTokenFile`/`RemoveTokenFile`、`Store.Initialize` 接口与 `Repository`、`ErrAlreadyInitialized`/`ErrBadSetupToken` |
@@ -651,6 +651,7 @@ AppId 校验用**解密后**返回的 appid，而非外层未签名信封里的 
 | `oa_ai_usage` | `internal/aicredit/{usage_repository,usage_report}.go` | 逐轮模型调用、分类用量及成本。时间以 UNIX 毫秒记录，人民币成本保留 14 位小数，可关联整次点数流水。 |
 | `oa_prompt` · `oa_prompt_version` | `internal/oaedit/agent_assets.go` | `oa_prompt.content` 保存人设、工作内容、规则、技能和共享片段的当前正文。`ReadFragments` 由 stage 装载，`PromptSnapshot.assemble` 组装。`oa_prompt_version` 保留升级前的历史。 |
 | `mp_version` | `internal/mpversion/repository.go` | 小程序版本流水。一行 = 一次 commit 产生的版本尝试，`stage` 随流程推进。**体验版必须本地记账**：微信有 `POST /wxa/commit` 却**没有**把体验版信息查回来的接口。**刻意不加 `(appid,user_version)` 唯一键**——微信允许用同一版本号反复 commit 覆盖体验版。索引用 `created_at` 而非设计稿写的 `id`（Redis INCR 不保证单调）。`committed` + `audit_id≠0` 表示**审核被撤回后退回体验版**。`FinishAudit` 使旧待发布版变为 `audit_expired`。本次提审的选择和结果由 `auto_release`、`auto_release_status`、`auto_release_error` 保存 |
+| `image_job`、`oa_model.image_adapter` | `internal/imagejob/`、`internal/oaedit/agent_billing.go` | `sqls/develop/develop.sql`。按租户、操作人、公众号和请求键幂等，持久化配置快照、上游任务号、执行权、钱包引用和文件结果。 |
 | 公众号运营历史表 | [OA 数据表](oa.md#运营数据表) | 15 张 `official_*` 表由 OA 负责。原库只保留切换前历史快照，服务商计费按 `oa_credit_entry.stages` 的 `async_image` 标记处理到期冻结。 |
 | `mp_registration_attempt` | `internal/mpregistration/repository.go` | 按发起账号和空间读取尝试，唯一票据摘要防重复提交，可空的唯一来源槽位阻止并行创建 |
 | `token_audit` | `internal/tokenaudit/repository.go` | 令牌申请审计流水。**append-only、无唯一键、不参与幂等**，因此「先查后写」那条禁令在这里没有适用场景。**绝不落 token 值本身**——与 `callback_event.payload` 的差异要分清：那张表有意存明文是为了支撑**重放**，审计没有重放需求，存了就是纯增加泄露面。`target_appid` 一列通吃两类令牌（服务商令牌填服务商自身 appid），靠 `token_kind` 区分归属，于是「按账号查」不必 union。**刻意不给 `caller` 建索引**：写多读少的表，每条二级索引都摊在每次 INSERT 上，而 caller 基数极低、选择性差。`Prune` 是唯一的删除入口，分批 `DELETE ... LIMIT` 避免大事务锁表（**全仓第二处允许用 `RowsAffected` 的地方**：DELETE 的已变更行数就是已删行数，不存在「已匹配 vs 已变更」的歧义） |
