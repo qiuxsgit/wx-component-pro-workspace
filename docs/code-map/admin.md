@@ -30,7 +30,7 @@
 |🔒| `/platform/ai-agent` | `RequireSession` + `AppShell` | `features/platform/AIAgentPage` | `/platform/ai-agents`，对话、写文案、排版、续写、审稿五种角色与状态筛选、同角色启用替换、停用后删除，列表只显示提供商和上游模型名称 |
 |🔒| `/platform/public-site` | 同上 | `features/platform/PublicSitePage`、`SiteCases`、`CaseGallery`、`SiteFiling` | `GET/PUT /platform/public-site`、`POST /platform/public-site/upload-token`。基础设置管理品牌、工作台及公众号。客户案例支持上下架、案例和截图排序、图集及扫码预览。网站备案维护两个编号、查询链接与公安图标，实时预览页脚。工作台地址与系统设置共用，个人 MCP 来源留空时跟随该地址。 |
 |🔒| `/platform/admin-users` | `RequireSession` + 所有者角色 | `features/platform/PlatformAdminUsersPage` | `GET/POST /admin-users`、`PATCH /admin-users/:id`，管理员直接访问显示无权限。 |
-|🔒| `/platform/mcp-tokens` | `RequireSession` | `features/platform/MCPTokenPage` | `useMCPTokens`、`useCreateMCPToken`、`useRevokeMCPToken`；「平台设置 → MCP 令牌」签发、吊销及一次性显示平台 MCP 令牌。当前工具范围为 Agent 配置、提示词和模型及提供商查询。 |
+|🔒| `/platform/mcp-tokens` | `RequireSession` | `features/platform/MCPTokenPage` | `useMCPTokens`、`useCreateMCPToken`、`useRevokeMCPToken`；「平台设置 → MCP 令牌」签发、吊销及一次性显示平台 MCP 令牌。平台令牌按位控制 Agent、提示词、模型倍率、定价及全局生图模型的读写，删除权限仅适用于可删除的提示词。 |
 |🔒| `/customers/accounts` | 同上 | `features/customers/CustomerAccountsPage` | `/accounts`、`/accounts/:id`、`/platform/settings`，按手机号前缀查询，管理账号状态和自助建租户额度 |
 |🔒| `/customers/tenants` | 同上 | `features/customers/TenantsPage` | `/tenants`、`/tenants/:tid`，按名称、所有者手机号和状态查询、代建与启停 |
 |🔒| `/customers/tenants/:tid` | 同上 | `features/customers/TenantDetailPage` | `/tenants/:tid`，查看成员、授权方和角色权限（含 `access_key.manage`），管理租户状态。AI 额度页签由 `TenantAICredits` 提供，对应 `/tenants/:tid/ai-credits` |
