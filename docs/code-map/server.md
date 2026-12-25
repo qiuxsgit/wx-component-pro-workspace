@@ -355,7 +355,7 @@ token 字段时，直接序列化会静默泄露。同理 `authorizers/:appid` �
 | GET | /projects/:pid/icon | `internal/userapi/projects.go`、`internal/project/icon.go` | 按成员和项目鉴权后 302 直读。保存项目带 `icon_storage_id` 和 `icon_ticket`，省略保留，字符串 0 移除。 |
 | GET / POST | /projects/:pid/nodes | `internal/userapi/projects.go` | 目录树，按 q 检索名称与正文，新增目录、文本和图片 |
 | GET / PUT / DELETE | /projects/:pid/nodes/:nid | `internal/userapi/projects.go` | 图片详情同时返回展示用 `image_url` 和公网直读 `fetch_url`。读取、更新、移动和删除，更新用正文 version，删除用查询参数 version。PUT 可携带 position（相邻节点字符串 id、version、side 为 before 或 after）指定同级顺序 |
-| GET / POST | /mcp-tokens | `internal/userapi/project_tokens.go` | 成员列出个人令牌及动作工具表 `actions`。签发或更新提交 `grants`、`appids` 和项目范围，明文只在签发时返回。 |
+| GET / POST | /mcp-tokens | `internal/userapi/project_tokens.go` | 成员列出个人令牌及动作工具表 `actions`。签发或更新提交 `grants`、`all_appids`、`appids` 和独立的项目范围，明文只在签发时返回。 |
 | GET / POST | /mcp-confirmations/:ticket | `internal/userapi/{project_tokens,mcp_confirm}.go` | 当前空间的令牌本人预览或提交 `decision=approve/cancel`。经工作台会话复核身份、权限、账号绑定与版本。 |
 | PUT / POST | /mcp-tokens/:id、/mcp-tokens/:id/revoke | `internal/userapi/project_tokens.go` | 本人更新授权、吊销 |
 | GET / POST | /access-keys | `internal/userapi/access_keys.go` | `access_key.manage` 列表与创建。所有者可授予管理员，创建时由公共库 `accesskey.Issue` 与浏览器交换临时公钥（`client_public_key`、`server_public_key`），各自派生 AccessSecret |
@@ -656,7 +656,7 @@ AppId 校验用**解密后**返回的 appid，而非外层未签名信封里的 
 | `project_node` | `internal/project/files.go` | 目录父子关系、名称、版本、文本或统一 `file_id`。可空 sort_order 记录同级顺序，SaveNode 在项目事务内调用 orderSiblings，未排序项按名称排列。 |
 | `project_mcp_token` | `internal/project/tokens.go` | 个人令牌摘要、指纹、成员、版本与吊销时间。`loadTokenGrants` 在同一快照批量读取功能及资源。 |
 | `mcp_tokens` | `internal/mcp/{token,token_service,token_repository,permissions}.go` | 平台令牌摘要、指纹、签发人、版本、到期及吊销状态。签发与编辑在令牌事务内按差量维护功能授权。 |
-| `mcp_project_grant` | `internal/mcpgrant/repository.go`、`internal/project/tokens.go` | 个人令牌按 `token_id, resource_type, resource_key` 唯一。`project` 对应项目 ID 或 `*`，`authorizer` 对应 AppID。`Resources` 批量读取，`SaveResources` 按差量修改。 |
+| `mcp_project_grant` | `internal/mcpgrant/repository.go`、`internal/project/tokens.go` | 个人令牌按 `token_id, resource_type, resource_key` 唯一。`project` 对应项目 ID 或 `*`，`authorizer` 对应 AppID 或 `*`。两个通配符互相独立。`Token.AllowsAppID` 结合 `loadAccess` 按当前成员可见账号筛选。`Resources` 批量读取，`SaveResources` 按差量修改。 |
 | `mcp_function_grant` | `internal/mcpgrant/repository.go`、`internal/mcp/{token_repository,approval}.go`、`internal/project/tokens.go` | 两端共用，按 `token_kind, token_id, permission_key` 唯一。来源 `personal` 和 `platform` 分开，所有授权账号共用该令牌的功能集合。`Features` / `SaveFeatures`。 |
 | `mcp_call_logs` | `internal/mcp/{server,calls}.go` | 记录工具、令牌 ID、目标引用 `target_ref`、结果码、耗时，不保存参数或凭据。成功写入和 `internal/oaedit/configaudit.go` 的审计回调在同一事务提交。 |
 | `oa_model` · `oa_model_selection` | `internal/oaedit/{agent_billing,model_repository}.go` | `oa_model` 按提供商和型号保存倍率和计费 ID，旧用量上限列供历史数据兼容。`oa_model_selection` 供旧绑定迁移。 |
