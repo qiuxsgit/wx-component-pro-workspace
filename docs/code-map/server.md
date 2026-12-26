@@ -349,7 +349,7 @@ token 字段时，直接序列化会静默泄露。同理 `authorizers/:appid` �
 | GET / POST | /invitations | `internal/userapi/management.go` | `member.manage` 查邀请、创建邀请，邀请 admin 需 owner |
 | DELETE | /invitations/:id | `internal/userapi/management.go` | `member.manage` 撤回，撤回 admin 邀请需 owner |
 | GET / PUT | /members/:account_id/authorizers | `internal/userapi/management.go` | `member.assign` 查询或覆盖 user 的授权方分配 |
-| GET | /permission-catalog | `internal/userapi/management.go` | 28 项权限点，来自 `internal/tenantperm/perm.go` 的 `Catalog` |
+| GET | /permission-catalog | `internal/userapi/management.go` | 30 项权限点，来自 `internal/tenantperm/perm.go` 的 `Catalog` |
 | GET / PUT | /roles/:role/permissions | `internal/userapi/management.go` | 成员查看，owner 整组覆盖 |
 | GET / POST | /projects | `internal/userapi/projects.go` | `project.read` 列表和 `project.create` 创建。创建者自动分配 |
 | PUT | /projects/:pid、/projects/:pid/members | `internal/userapi/projects.go` | `project.edit` 更新资料，`project.assign` 分配成员。按项目 version 校验 |
@@ -389,6 +389,7 @@ token 字段时，直接序列化会静默泄露。同理 `authorizers/:appid` �
 | GET | /categories、/categories/options、/categories/audit | 已通过归属及分配检查的成员。服务类目用微信权限集 30，代码提审类目用 18 |
 | POST | /categories/file、/categories/add、/categories/modify、/categories/delete | `mp.category.manage` 和 `X-Workspace-Request: 1`，执行前复核归属。图片字段 `file`，其余请求传 `first`、`second` 和按需提供的 `certificates` |
 | GET | /privacy | 已通过归属及分配检查的成员。共用管理端查询处理器，`privacy_ver=1/2` 查现网版或开发版 |
+| POST | /privacy、/privacy/file | `mp.privacy.manage` 和 `X-Workspace-Request: 1`。共用 `internal/adminapi/mp.go` 的 `mpSetPrivacy`、`mpUploadPrivacyFile`，执行前复核归属。开发版保存传 `owner_setting` 和 `setting_list`（null 保留，数组替换），保留 SDK 声明。写入后返回开发版，回读失败返回 `readback_failed: true`。上传用 multipart `file`（非空 TXT，最大 100 KB），返回 `ext_file_media_id` |
 | GET | /template-drafts | `mp.code.commit` 和开发者模式。按开发 AppID 与本空间可用的模板项目筛选草稿，不返回客户名单 |
 | POST | /import-and-commit | `mp.code.commit` 和开发者模式。普通模板入库，确认实际归属并复核权限后以模板 ID 提交。返回 committed、pending、commit_failed、unknown 或 unrecorded |
 | POST | /commit | `mp.code.commit`，按模板所属项目检查本租户是否可使用 |
@@ -485,7 +486,7 @@ token 字段时，直接序列化会静默泄露。同理 `authorizers/:appid` �
 | AI 消耗与分析 | `internal/aicredit/{usage_repository,usage_report}.go`、`internal/adminapi/official_ai_usage.go` | 按次采集文本与生图用量，独立于计费开关。保留 Agent 与提供商归属、分类 Token、价格和原始模型成本。支持成本分析与点数流水关联。 | `Repository.ListUsage` / `UsageDetail` / `AnalyzeUsage` / `UsageOptions`；`Service.TrackImage` / `CompleteImageUsage` |
 | 工作台点数查询 | `internal/userapi/workspace_credits.go`、`internal/aicredit/ledger.go` | 本空间成员读取余额和已入账或免扣点的记录，流水仅返回事项所需字段。 | `Repository.Balance` / `ListLedger` |
 | 管理端 Agent 与八类配置 | `internal/adminapi/ai_agents.go`、`internal/oaedit/{agent_repository,agent_assets}.go` | 启停与共享资源写入持同一锁，角色只有一个启用指针。保存配置后，后续任务读取当前正文。 | `AgentRepository.List` / `Save` / `SetActive` / `Delete` / `ListAssets` / `SaveAsset` / `DeleteAsset` |
-| 租户权限清单 | `internal/tenantperm/perm.go` | owner、admin、user 角色与 29 个可配置权限点，校验角色授予上限 | `Role`、`Key`、`ParseRole`、`Catalog`/`Lookup`/`Grantable`/`Defaults`/`Normalize` |
+| 租户权限清单 | `internal/tenantperm/perm.go` | owner、admin、user 角色与 30 个可配置权限点，校验角色授予上限 | `Role`、`Key`、`ParseRole`、`Catalog`/`Lookup`/`Grantable`/`Defaults`/`Normalize` |
 | 工作空间开发草稿 | `internal/userapi/authorizers.go`、`internal/adminapi/workspace_drafts.go`、`template_imports.go` | 来源过滤、复用平台入库和按目标小程序提交体验版 | `TenantAuthorizers.TemplateDrafts`、`ImportAndCommit`、`importTemplate`、`mpdev.ErrCommitNotSent`、`mpdev.ErrCommitSave` |
 | 模板项目与入库 | `internal/mpdev/visibility.go`、`template_imports.go` | 读写项目和租户分配、管理模板归属和入库记录。未归项目的模板对租户不可见 | `TemplateProjectRepository`、`TemplatePolicy.VisibleTo`、`TemplateProject.VisibleTo`、`TemplateImport.Candidates` |
 | 平台设置 | `internal/platformsetting/` | 额度读写、可编辑 KV、文件存储入口及官网配置 | `Get`/`Update`、`ListSettings`/`UpdateSetting`、`Storage`、`PublicSite`/`Site`/`UpdateSite`、`PlatformBaseURL`/`ConsoleURL` |
