@@ -120,8 +120,7 @@ ticket 每 10 分钟一推可自然补齐，**授权事件不会**。**窗口不
 **`/inner/auth-url` 的错误码分流**：`ErrTicketNotReady` 只可能来自第一步（取预授权码依赖服务商令牌），
 在那里拦成 1001；第二步 `BuildAuthURL` 是纯字符串构建碰不到微信，失败一律 1003。
 
-**`/inner/code2session` 刻意没有 1002 分支**：它完全不碰本地授权方表，只取服务商令牌直转微信，
-本地不存在"授权方不存在"这个概念；非法 appid 会在微信侧失败成 1003。
+**`/inner/code2session` 刻意没有 1002 分支**：`internal/innerapi/handler.go` 换码前尽力读取绑定快照，微信成功后按原版本积累非空映射。快照或保存失败不阻断登录，非法 appid 在微信侧失败成 1003。
 `session_key` 是**正当返回值**（调用方要用它解密用户数据），但与 `js_code` 一样**绝不进日志**。
 
 ## 管理端接口（前缀 `/api/admin/v1`）
@@ -317,6 +316,7 @@ token 字段时，直接序列化会静默泄露。同理 `authorizers/:appid` �
 | HMAC | POST | /internal/oa/task-access、/internal/oa/sync-accounts | `internal/userapi/oa_integration.go`、`internal/authorizer/tenants.go` | `oaTaskAccess` 不依赖浏览器会话，重新核验创建人、角色、账号分配和绑定。 `SyncAccounts` 按 AppID 游标读取已授权账号的当前归属，供 OA 定时同步。 |
 | HMAC | POST | /internal/oa/{session,account,authorizer-token,oauth-exchange} | `internal/userapi/oa_integration.go` | 完整前缀 `/api/v1`，只供平台内部，独立 Redis nonce 命名空间；核验会话、权限和归属版本。`session` 同时返回昵称、脱敏手机号、空间名称和可访问账号的头像。网页能力另验权限集 4。operations 用于核对运营归属、获取或刷新授权方令牌。会话、任务核验与运营账号查询返回权限集、服务号及认证标识。`oaTokenError` 将微信 61004 映射为 `SubOAIPDenied`（50202），不透传原始报错。 |
 | 🔒 | POST | /integration/authorizer-access-token | `internal/userapi/access_keys.go` | `exchangeAccessKey` 使用[公共库](common.md)的 `accesskey.Parse` 和 `Signature.Verify` 校验 HMAC-SHA256 签名（方法、路径、AccessKey、时间戳、随机数、原始 JSON 正文），`Cache.SetNX` 按密钥和随机数防重放，返回 `data.access_token`。由 `cmd/server/tenant_auth.go` 注入 `KeyBox`、缓存、授权方令牌提供器与令牌审计。 |
+| 🔒 | POST | /integration/unionid | `internal/userapi/unionid.go` | `lookupUnionID` 校验签名、开关和账号范围，实时核实关系，按版本读取小程序映射或调用 `internal/oaclient/client.go` 的 `UnionID`，返回前复核。 |
 | 🌐 | GET | /auth/captcha | `internal/userapi/auth.go` | 图形验证码挑战，按 IP 限频 |
 | 🌐 | POST | /auth/sms-code | `internal/userapi/auth.go` | 消费挑战，发送注册或登录验证码，或统一受理重置验证码。登录、重置验证码绑定当时的账号和会话版本。三种场景互不通用 |
 | 🌐 | POST | /auth/register | `internal/userapi/auth.go` | 使用注册验证码创建账号并登录。密码必填，昵称可选。手机号重复返回 `40916` |
@@ -362,8 +362,12 @@ token 字段时，直接序列化会静默泄露。同理 `authorizers/:appid` �
 | GET / POST | /mcp-confirmations/:ticket | `internal/userapi/{project_tokens,mcp_confirm}.go` | 当前空间的令牌本人预览或提交 `decision=approve/cancel`。经工作台会话复核身份、权限、账号绑定与版本。 |
 | PUT / POST | /mcp-tokens/:id、/mcp-tokens/:id/revoke | `internal/userapi/project_tokens.go` | 本人更新授权、吊销 |
 | GET / POST | /access-keys | `internal/userapi/access_keys.go` | `access_key.manage` 列表与创建。所有者可授予管理员，创建时由公共库 `accesskey.Issue` 与浏览器交换临时公钥（`client_public_key`、`server_public_key`），各自派生 AccessSecret |
-| PUT | /access-keys/:id | `internal/userapi/access_keys.go` | 同权限，按 version 替换名称、到期时间与 AppID 集合 |
+| PUT | /access-keys/:id | `internal/userapi/access_keys.go` | 同权限，按 version 替换名称、到期时间、AppID 集合与 `allow_unionid` |
 | POST | /access-keys/:id/revoke | `internal/userapi/access_keys.go` | 同权限，永久吊销 |
+| GET | /open-accounts | `internal/userapi/open_accounts.go` | `registerOpenAccounts` 注册本组接口。列表按成员范围返回分组、账号及可用操作。`authorization.go`、`scan.go` 在认领后通过 `refreshClaim` 核实单个账号 |
+| PUT | /open-accounts/:id | `internal/userapi/open_accounts.go` | 所有者修改本空间名称 |
+| POST | /authorizers/:appid/open-account/refresh | `internal/userapi/open_accounts.go` | `authorizer.authorize` 或 `open_account.manage`，核实目标账号 |
+| POST | /authorizers/:appid/open-account/{create,bind,unbind} | `internal/userapi/open_accounts.go` | 创建和绑定要求 `open_account.manage`，解绑限所有者并复核 `confirm_appid` 和 `open_appid` |
 | GET | /oplog | `internal/userapi/operation_log.go` | `oplog.view` 查看本租户操作审计 |
 | GET | /ai-credits/balance、/ai-credits/ledger | `internal/userapi/workspace_credits.go` | 成员查看本空间点数及简化流水。流水支持获取或消耗筛选，按入账时间和记录 ID 向后分页。 |
 | GET | /authorizers | `internal/userapi/authorizers.go` | 当前租户授权方和原始 `service_type`，user 只列分配给自己的授权方 |
@@ -464,7 +468,8 @@ token 字段时，直接序列化会静默泄露。同理 `authorizers/:appid` �
 | 平台租户与账号 | `internal/adminapi/platform_tenants.go`、`platform_accounts.go` | 平台代建、租户详情、客户账号列表、需审计的手机号查看、状态和额度调整、全局设置 | `registerTenantOperations`、`revealAccountPhone`，平台租户查询用 `tenant.Repository.List` |
 | 平台授权方与模板项目 | `internal/adminapi/ownership.go`、`templates.go`、`template_projects.go`、`template_imports.go` | 平台强制迁移、项目配置、模板归属和入库确认 | `moveOwnership`、`platformTemplateProjects`、`platformAssignTemplateProject`、`platformResolveTemplateImport` |
 | 租户邀请 | `internal/tenant/invitations.go` | 查待办邀请、发出或撤回邀请、按手机号加入租户。个人邀请列表和接受操作仅适用于启用的租户 | `ListInvitations`/`ListPendingInvitations`、`Invite`/`RevokeInvitation`/`RespondInvitation` |
-| 工作空间访问密钥 | `internal/tenant/access_keys.go` | `AccessKey`、`AccessKeyConfig`，读写密钥与账号范围，取令牌前后检查有效性 | `ListAccessKeys`、`SaveAccessKey`、`RevokeAccessKey`、`CheckAccessKey` |
+| 开放平台账号 | `internal/openaccount/{service,repository,identity}.go` | `Scope` 标识租户、账号及归属版本，`Snapshot` 标识状态和绑定版本。按账号串行核实与写入，`Group`、`Relation` 供工作台展示 | `Service.Resolve/Current/Apply`、`Repository.List/Rename`、`Service.Capture/SaveMP/LookupMP/VerifyUnionID` |
+| 工作空间访问密钥 | `internal/tenant/access_keys.go` | `AccessKey`、`AccessKeyConfig`，读写密钥与账号范围，取令牌前后检查有效性 | `ListAccessKeys`、`SaveAccessKey`、`RevokeAccessKey`、`CheckAccessKey`、`CheckUnionIDKey` |
 | 授权方分配 | `internal/tenant/assignments.go` | 查询 user 的授权方分配并整组替换 | `ListMemberAuthorizers`/`ReplaceMemberAuthorizers`/`HasMemberAuthorizer` |
 | 公众号服务调用 | `internal/oaclient/client.go`、`internal/bootstrap/assemble.go` | `Client.Handle` 交付公开发布与群发结果，`Delivery.HandleWithReply` 向 OA `/fans` 交付关注和取关事件，并为有效公众号请求规则匹配。消息加密回包和下游分发仍由服务商执行 | `OA_SERVICE_URL` |
 | 公众号 AI 编辑 | `internal/oaedit/{model,client,agent,prompts,agent_repository,compose}.go`、`internal/userapi/official_ai.go` | 写文案、排版、续写、审稿各按角色取一个运行快照，包含 Agent、正文、连接和计费配置。`ModelDelta` 单独传递提供商正文和 `reasoning_content`，支持思考的 SSE 客户端在正文开始前接收思考事件。写文案和续写按正文增量推送，旧客户端使用 NDJSON。AI 成稿组合写文案、排版并提供独立建议字段。审计记录 Agent、提供商和模型。 | `RoleForOperation`、`AgentRepository.Resolve` / `Available`、`Agent.Run` / `RunText`。旧 `draft` 在开流前返回不可用。 |
@@ -690,8 +695,10 @@ AppId 校验用**解密后**返回的 appid，而非外层未签名信封里的 
 | `tenant_role_permission` | `internal/tenant/repository.go` | 每租户一份 admin 和 user 的角色配置，一行一个权限点 |
 | `platform_setting` | `internal/platformsetting/site.go`、`internal/sms/providers.go` | 预置行 `id=-1`。官网和系统设置共用 `system_config.console_origin` 配置键，旧 `console_url` 和额度列供迁移。保存加密的短信供应商配置、平台图标、公众号关注信息。备案字段 `icp_number`、`icp_url`、`police_number`、`police_url`、`police_icon_storage_id`。品牌使用 `public_site_icon_storage_id` 和 `wechat_qrcode_storage_id` |
 | `public_site_case` | `internal/platformsetting/cases.go` | 名称、标签、简介、有序文件 ID 数组 `storage_screenshots`、小程序码 `qrcode_storage_id`、`published`、`sort_order`。新增及批量排序共用平台设置行锁 |
-| `tenant_access_key` | `internal/tenant/access_keys.go` | 工作空间 AccessKey、AES-GCM 加密的 `secret_enc`、有效期、吊销时间与版本 |
-| `access_key_authorizer` | `internal/tenant/access_keys.go` | 按密钥 ID 关联允许取令牌的 AppID |
+| `open_account`、`open_account_binding` | `internal/openaccount/repository.go` | 空间内按 OpenAppID 唯一的分组，按授权方保存归属、绑定版本与核实状态 |
+| `mp_union_identity` | `internal/openaccount/identity.go` | 按 `(binding_id,openid)` 唯一，保存小程序 UnionID 及冲突标记 |
+| `tenant_access_key` | `internal/tenant/access_keys.go` | 工作空间 AccessKey、AES-GCM 加密的 `secret_enc`、有效期、吊销时间、版本及默认关闭的 `allow_unionid` |
+| `access_key_authorizer` | `internal/tenant/access_keys.go` | 取令牌与开启 UnionID 查询共用的 AppID 范围 |
 | `member_authorizer` | `internal/tenant/assignments.go` | user 的授权方分配 |
 | `tenant_invitation` | `internal/tenant/invitations.go` | 手机号邀请和处理状态 |
 | `template_project`、`template_project_tenant`、`template_project_source`、`template_project_assignment`、`template_import` | `sqls/develop/develop.sql` | 项目范围、租户分配、项目与开发 AppID 的多对多关联、模板归属与入库记录 |
@@ -775,8 +782,14 @@ DDL 三个目录：`sqls/develop/develop.sql`（未归档增量，新 DDL 只追
 | `scripts/server.sh` | 目标机控制脚本（start/stop/restart/status）。启动前 source `.env` 再 source **`.env.host`**（本机专属，如 `GOMEMLIMIT`，部署从不碰）。发布摘流量**可选**，只读本机 **`.lb.conf`**（`LB_CONF_FILE` 可覆盖；不存在即不摘）。未初始化时提示去 `LOG_FILE`（未配则 nohup 日志）grep 初始 token |
 | `Dockerfile` / `.dockerignore` | 多阶段构建：`/app/bin/server`（ENTRYPOINT）+ `/app/bin/admin-cli`，`/app/sqls/develop.sql` 供测试迁移 Job 使用。非 root，日志走 stdout，数据卷 `/app/data`（初始 token 落这里），`HEALTHCHECK` 探 `/health`。工作区根 `docker-compose.yml` 用它起体验环境 |
 
+## 开放平台账号装配
+
+- `cmd/server/main.go` 通过 `openaccount.NewRepository/NewService`、`internal/bootstrap/providers.go` 的 `Registry.OpenAccountClient` 装配关系管理和登录采集。`cmd/server/tenant_auth.go` 向用户 API 注入 `OpenGroups`、`OpenAccounts`、`UnionIDs`、`OAUnionID`。
+- `pkg/wxopen/open_account.go` 的 `GetOpenAccount`、`CreateOpenAccount`、`BindOpenAccount`、`UnbindOpenAccount` 调用微信。仅 89002 代表未绑定。
+- `internal/userapi/oa_integration.go` 的 `oaSnapshot` 为账号、会话、任务和网页换码提供 `open_account`。网页换码前后核对版本。服务商向 OA 签名调用 `POST /internal/oa/unionid`，两端契约测试见 `internal/userapi/unionid_contract_test.go` 和[公众号地图](oa.md)。
+
 ## 公众号开放能力的服务商适配
 
-- `internal/authorizer/tenants.go` → `OABinding`：核对账号大小写、类型、当前有效归属及撤权时间，向 OA 提供绑定版本。
+- `internal/authorizer/tenants.go` → `OABinding`：核对账号大小写、类型、当前有效归属及撤权时间，向 OA 提供归属版本，与开放平台绑定版本独立。
 - `internal/bootstrap/providers.go` → `OAExchangeWebCode` 复用服务商令牌；`pkg/wxopen/officialoauth.go` 调微信代公众号换码与用户信息，只回身份标识。身份不完整或 OpenID 不一致时，`ErrOfficialOAuthIdentity` 由 `oaOAuthExchange` 映射为 `internal/httpx/subcode.go` 的 `SubOAInvalidIdentity`（50201）。
-- `internal/config/tenant_auth.go` / `cmd/server/tenant_auth.go`：`OA_INBOUND_ACCESS_KEY` 与 `OA_INBOUND_ACCESS_SECRET` 成对配置，出站优先使用 `OA_SERVICE_URL`，未配置时使用 K3s 注入的同命名空间 OA Service 地址，官网来源、工作台和公众号网页授权地址由 `internal/platformsetting/console.go` 按请求读取，服务间签名要求 Redis。原 `/inner` 和工作空间密钥接口不变。
+- `internal/config/tenant_auth.go` / `cmd/server/tenant_auth.go`：`OA_INBOUND_ACCESS_KEY` 与 `OA_INBOUND_ACCESS_SECRET` 成对配置，出站优先使用 `OA_SERVICE_URL`，未配置时使用 K3s 注入的同命名空间 OA Service 地址，官网来源、工作台和公众号网页授权地址由 `internal/platformsetting/console.go` 按请求读取，服务间签名要求 Redis。`/inner` 与工作空间取令牌契约保持兼容。

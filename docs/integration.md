@@ -1,6 +1,6 @@
 # 下游业务服务接入
 
-业务服务可使用工作空间访问密钥获取指定微信账号的令牌。受信任的内网服务还可以通过 `/inner/*` 获取授权链接和账号信息、代小程序登录等。事件下推的配置和验签见下文。
+业务服务可使用工作空间访问密钥获取指定微信账号的令牌，或在单独授权后查询单个用户的 UnionID。受信任的内网服务还可以通过 `/inner/*` 获取授权链接和账号信息、代小程序登录等。事件下推的配置和验签见下文。
 
 ## 工作空间个人 MCP
 
@@ -131,13 +131,12 @@ import secrets
 import time
 from urllib.request import Request, urlopen
 
-def get_token(appid):
-    path = "/api/v1/integration/authorizer-access-token"
+def signed_post(path, payload):
     key = os.environ["ACCESS_KEY"]
     secret = os.environ["ACCESS_SECRET"].encode("utf-8")
     timestamp = str(int(time.time()))
     nonce = secrets.token_hex(16)
-    body = json.dumps({"appid": appid}, separators=(",", ":")).encode("utf-8")
+    body = json.dumps(payload, separators=(",", ":")).encode("utf-8")
     prefix = "\n".join(["POST", path, key, timestamp, nonce, ""]).encode("utf-8")
     signature = hmac.digest(secret, prefix + body, "sha256").hex()
     request = Request(os.environ["WXCP_API_BASE"].rstrip("/") + path, data=body, headers={
@@ -151,7 +150,13 @@ def get_token(appid):
         result = json.load(response)
     if result["code"] != 200:
         raise RuntimeError(result["message"], result.get("requestId"))
-    return result["data"]["access_token"]
+    return result["data"]
+
+def get_token(appid):
+    return signed_post("/api/v1/integration/authorizer-access-token", {"appid": appid})["access_token"]
+
+def get_unionid(appid, openid):
+    return signed_post("/api/v1/integration/unionid", {"appid": appid, "openid": openid})
 ```
 
 **本地验算**。用示例密钥 `example-secret` 对以下六行签名，最后一个字节为 `}`。期望结果为 `0c402e794592faf8da8bb16283b8c547d33fe3a38df190973787988921e2f323`。这是固定时间戳的测试数据，实际调用请使用当前时间。
@@ -186,6 +191,40 @@ HTTP 状态为 200，按响应体的 `code` 判断结果。成功时读取 `data
 - 移除账号或迁往其他空间时清除对应密钥的授权。账号回到原空间后需重新勾选。空间停用或微信授权失效期间无法取令牌。
 - 收窄账号范围、过期或吊销可阻止后续取用。已发出的微信令牌仍可能有效至到期。
 - 工作空间操作日志记录密钥的创建、修改和吊销。启用令牌审计时，通过密钥校验后的取用记录在管理端「令牌流水」中显示为 `access_key.<密钥 ID>`。
+
+### 查询单个用户的 UnionID
+
+在工作台「开放平台账号」中核实目标微信账号的绑定。所有者可为管理员授予 `open_account.manage`，允许在授权范围内注册并绑定或接入已有账号。改名和解绑限所有者。换绑先输入微信 AppID 确认解绑，再绑定新目标。列表只统计本空间当前可见的微信账号。
+
+创建或编辑工作空间访问密钥时，勾选目标微信账号并开启「允许查询 UnionID」。新旧密钥默认关闭，已有密钥可直接编辑。此开关对所选账号统一生效，关闭后不影响取令牌。OA 网页授权密钥不能用于此接口。
+
+向工作台 HTTPS 域名发送 `POST /api/v1/integration/unionid`，沿用[取令牌的签名规则](#获取微信账号令牌)和防重放检查。每次重试重新生成时间戳、nonce 和签名。只在 JSON 正文传入两个区分大小写的字符串，禁止查询参数、重复字段、附加字段或批量请求。上例可调用 `get_unionid("wxOA", "o2")`。
+
+```json
+{"appid":"wxOA","openid":"o2"}
+```
+
+```json
+{"code":200,"data":{"appid":"wxOA","openid":"o2","open_appid":"wxA","unionid":"u1"}}
+```
+
+每次查询先向微信核实当前关系，返回前复核密钥、授权和绑定版本。下游按 `(open_appid, unionid)` 判断身份范围。例如同一用户在小程序 `wxMP` 的 OpenID 为 `o1`，也应核对两项都等于上例的 `wxA` 和 `u1`。业务账号关联及会话由下游处理。请勿记录用户标识、密钥和签名原文。
+
+未取得 UnionID 时仍返回 `code: 200`，保留请求的 `appid`、`openid`，`unionid` 为 JSON `null`，并附带以下原因。
+
+| data.reason | data.open_appid | 后续操作 |
+| --- | --- | --- |
+| `unbound` | `null` | 先核实并绑定开放平台账号 |
+| `login_required` | 当前开放平台 AppID | 小程序用户重新通过本服务的 `/inner/code2session` 登录 |
+| `authorization_required` | 当前开放平台 AppID | 公众号或服务号重新发起[网页授权](oa-web-authorization.md)。未关注和已关注但无值的结果一致 |
+
+按响应体 `code` 判断失败。400 检查参数，401 检查签名、时间戳和重放，403 检查密钥开关、账号范围、有效性及微信权限。409 表示关系变化、核实中或身份冲突，先核实关系，持续冲突需人工排查。502 表示上游核实失败，稍后重试。错误时不得沿用旧值。
+
+### 绑定变更和发布顺序
+
+- 注册、绑定本身不产生映射。普通核实失败保留上次确认关系，单人查询暂停返回结果。微信写入结果待核实时只做核实，避免重复写入。解绑再绑定，即使回到同一目标，也需在新版本重新采集。微信后台变更后请立即同步，两次核实之间改出又改回无法仅凭当前关系发现。
+- 先发布兼容可选字段的 OA，再发布服务商，最后开放工作台。OA 的 `sqls/union-identity.sql` 和服务商的 `sqls/develop/develop.sql` 随各自部署流水线执行。滚动期间缺少绑定版本时拒绝新查询。回滚前停用新操作，保留版本校验、关系及映射历史，禁止自动反向修改微信绑定。
+- 上线前核实公众号或服务号权限集 24、小程序 25、网页授权 4 和粉丝资料 2 或 100，以及实际授权状态和额度。只使用另获授权的测试主体进行真实操作。用同一用户完成两端登录和查询，核对两项标识及换绑后旧映射不可见。需要独立登录开放平台时，由绑定账号管理员按工作台指引在微信公众平台扫码完善邮箱。跳过不影响查询，工作台不收集凭据或判断完成状态。
 
 ## 内网接口与事件下推
 
@@ -338,7 +377,7 @@ curl -s -H 'X-Caller: order-service' \
 { "code": 0, "msg": "", "data": { "openid": "o...", "unionid": "", "session_key": "<session_key>" } }
 ```
 
-只返回微信给的 `openid`、`unionid`、`session_key`，不建用户、不发会话。`unionid` 在微信没有返回时是空字符串。`session_key` 能解密用户数据，下游自己保管，不要写进日志。这个接口不查本地授权方表，appid 不对时微信返回错误，表现为 `1003`。
+只返回微信给的 `openid`、`unionid`、`session_key`，不建用户、不发会话。`unionid` 在微信没有返回时是空字符串。`session_key` 能解密用户数据，下游自己保管，不要写进日志。换码前尽力读取本地绑定快照，成功后仅在绑定仍有效时积累非空映射。读取、保存失败或同版本冲突均不改变登录结果，不用历史值补齐。直接向微信换码不会进入本服务的映射。微信拒绝非法 AppID 时返回 `1003`。
 
 可能的错误码：`1001`、`1003`、`1004`、`1005`。
 

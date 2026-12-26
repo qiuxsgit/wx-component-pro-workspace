@@ -42,6 +42,7 @@
 
 - [x] **工作台地址管理**。系统设置统一维护官网来源、公众号网页授权地址、两个工作台地址、授权回跳主机和个人 MCP 来源。后两项留空时跟随微信工作台。详见[工作台域名迁移](oa-deployment.md#独立工作台域名)。
 
+- [x] **开放平台账号与 UnionID**（2026-12-26）。工作空间可管理多个账号，同步已有关系、代注册、手填接入、绑定、解绑、本地命名，并引导管理员在微信完善邮箱。工作空间密钥可独立授权[单人查询](integration.md#查询单个用户的-unionid)。换绑隔离旧映射，真实微信联调待完成。
 - [x] **工作空间访问密钥**（2026-12-17）。工作台支持多份密钥、账号多选、有效期和吊销。所有者可授权管理员配置，业务服务通过 [AccessKey 和 HMAC-SHA256 签名获取微信账号令牌](integration.md#工作空间访问密钥)。
 
 - [x] **小程序服务类目**（2026-12-17）。管理端和微信工作台支持查询类目及额度、添加、上传资质、查看审核结果、驳回补件和删除。工作台写入需 `mp.category.manage`，已有空间可由所有者分配。代码提审可选择微信返回的二、三级类目。主营类目由小程序管理员登录微信公众平台设置。
@@ -259,13 +260,15 @@
 - `/sns/component/jscode2session` 需要额外带 `component_appid` 查询参数。
 - `/cgi-bin/media/uploadimg` 和 `/cgi-bin/material/add_material` 是 multipart 上传，走独立的请求构造路径。
 
-### 1.6 网页授权 / 粉丝授权（计划）
+### 1.6 网页授权与开放平台账号
 
-由 `wx-component-pro-oa-h5` 承载授权发起和回跳后的页面交互，授权码兑换由后端完成。
+OA 服务提供授权入口和业务码兑换，`wx-component-pro-oa-h5` 承接微信回跳，服务商负责代公众号换码和核实开放平台关系。
 
 | 能力 | 微信接口 | 状态 |
 |---|---|---|
-| 服务商代公众号网页授权换 token | `GET /sns/oauth2/component/access_token?grant_type=authorization_code` | 计划 |
+| 服务商代公众号网页授权换 token | `GET /sns/oauth2/component/access_token?grant_type=authorization_code` | 已实现 |
+| 创建、核实、绑定和解绑 | `POST /cgi-bin/open/{create,get,bind,unbind}` | 已实现 |
+| 单个用户 UnionID 查询 | 服务商 `POST /api/v1/integration/unionid`，公众号映射缺失时由 OA 按权限调用 `/cgi-bin/user/info` | 已实现 |
 
 ---
 
@@ -275,7 +278,7 @@
 
 - **授权方上不挂业务字段**：推广位 PID、公众号与小程序之间的业务关联等，一律归下游。
 - **收到消息不建用户**：回调链路里不创建、不登录任何业务用户。
-- **`code2session` 返回 `openid` / `unionid` / `session_key`**：授权方终端用户体系和业务会话归下游服务。
+- **`code2session` 返回 `openid` / `unionid` / `session_key`**：服务商按已核实的绑定版本积累小程序非空身份映射，OA 保存网页授权和粉丝映射。授权方终端用户体系和业务会话归下游服务。
 - **租户管理**：`/api/v1` 提供账号登录、租户创建、成员与权限管理、授权方认领与操作，并按租户范围开放模板和审计查询。`/api/admin/v1` 提供平台账号管理、代建租户、状态与额度配置、授权方归属管理、模板分配和操作审计。回调流水的查询和重放由平台管理端提供。
 
 ---
