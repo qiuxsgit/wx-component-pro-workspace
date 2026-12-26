@@ -43,6 +43,7 @@
 |🔒| `/customers/tenants/:tid/authorizers/:appid` | 同上 + `WorkspaceAccountLayout` | `features/account/AccountOverviewPage` | `/authorizers/:appid`、`/authorizers/:appid/token/refresh`（mutation，「令牌」卡片的强制刷新） |
 |🔒| `/customers/tenants/:tid/authorizers/:appid/versions` | 同上 | `features/account/AccountVersionsPage` | `/slots`、`/versions`、`/qrcode`、`/commit`、`/audit`、`/release`、`/revert`、`/sync` |
 |🔒| `/customers/tenants/:tid/authorizers/:appid/audits` | 同上 | `features/account/AccountAuditsPage` | `/audits` |
+|🔒| `/customers/tenants/:tid/authorizers/:appid/basic-info` | 同上 | `features/account/AccountProfilePage` → `ProfileEditDialog`、`AvatarCrop` | `src/lib/queries.ts` 的 `useMPProfile`、`useMPSearch` 分别读取资料与搜索。名称检测与审核、头像裁剪、简介、搜索确认，额度计算在 `src/lib/mpProfile.ts` |
 |🔒| `/customers/tenants/:tid/authorizers/:appid/categories` | 同上 | `features/account/AccountSettingsPage` → `CategoryEditor` | `src/lib/categories.ts` 查询服务类目、额度、资质要求及提交变更。`features/account/CertificateUpload.tsx` 负责拖放、预览和更换资质图片。更换类目走新增申请，保留原类目。`AuditDialog` 用 `useAuditCategories` 读 `/categories/audit` 生成代码提审的 `item_list` |
 |🔒| `/customers/tenants/:tid/authorizers/:appid/domain` | 同上 | `features/account/AccountSettingsPage` → `DomainEditor` | `/domain`，微信已保存和生效列表、编辑弹窗 |
 |🔒| `/customers/tenants/:tid/authorizers/:appid/privacy` | 同上 | `features/account/AccountSettingsPage` → `PrivacyEditor` | `GET /privacy?privacy_ver=1/2` 默认展示现网版，查询缓存按账号和版本分开。开发版编辑走 `POST /privacy`，`useMPUploadPrivacyFile` 上传补充文件到 `/privacy/file` |
@@ -55,10 +56,9 @@
 `WorkspaceAccountLayout` 先按 `GET /tenants/:tid` 返回的完整列表确认账号归属，再挂载详情与子页面。
 
 **账号区页签按类型分**（`AccountLayout`）：`account_type === 2`（小程序）才渲染
-版本与发布、审核记录、服务类目、域名和隐私五页。
+基本信息、版本与发布、审核记录、服务类目、域名和隐私六页。
 
-**[重要] 「事件下推」是唯一不按类型分的页签**：上面五页是小程序专属，而下推对公众号与小程序
-都适用 —— 公众号私信正是主要场景。所以公众号账号区现在是「概览 / 权限集 / 事件下推」三页。
+「概览」「权限集」「事件下推」适用于公众号和小程序，公众号账号区只显示这三页。
 
 `src/app/gates.tsx` 是这三道门的实现。**顺序不能反：先问初始化，再问会话**——
 未初始化时库里根本没有管理员账号，先问会话只会得到 401 并把人送进一个永远登不进去的登录页。
