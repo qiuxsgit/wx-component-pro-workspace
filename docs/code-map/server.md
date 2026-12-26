@@ -214,6 +214,8 @@ ticket 每 10 分钟一推可自然补齐，**授权事件不会**。**窗口不
 |🔒| POST | /authorizers/:appid/revert | 管理员会话 | 回退线上版，body `{app_version}`（空=退回上一个） |
 |🔒| GET | /authorizers/:appid/basic-info、/basic-info/search | 管理员会话 | `internal/adminapi/mp_profile.go` 的 `mpSettingsRoutes`、`mpProfile`。分别查询资料、最近改名审核结果和微信搜索状态 |
 |🔒| POST | /authorizers/:appid/basic-info/{check-name,name,avatar,signature,search} | 管理员会话 | 名称检测、设置名称、头像、简介与微信搜索。改名和头像使用 multipart，其余使用 JSON |
+|🔒| GET / POST / DELETE | /authorizers/:appid/filing | 管理员会话 | `internal/adminapi/mp_filing.go` 的 `registerFiling`、`filingRoutes`。GET 根路径、`/options?key=`、`/applications/:id`，POST `/refresh`、`/draft`、`/actions`、`/upload-token`、`/upload-confirm`，DELETE `/draft/:id?revision=`。所有账号办理请求附带页面 `tenant_id`，首建草稿提交概览返回的 `ownership`。平台核实未知结果用 resolve |
+|🔒| GET / POST | /tenants/:tid/filing-materials | 管理员会话 | GET 列表及 `/:id`，POST 新增资料、`/upload-token`、`/upload-confirm`。平台不注册原件删除 |
 |🔒| GET | /authorizers/:appid/categories、/categories/options、/categories/audit | 管理员会话 | `internal/adminapi/mp_category.go` 的 `categoryRoutes`、`mpCategories`。已设类目和额度、主体可选类目及资质组、代码提审可选类目 |
 |🔒| POST | /authorizers/:appid/categories/{file,add,modify,delete} | 管理员会话 | `mpCategoryWrite`、`uploadCategoryFile`。上传资质图片、添加类目、补件与删除 |
 |🔒| GET+POST | /authorizers/:appid/domain | 管理员会话 | 服务器域名。GET 分别回 `configured` 和微信 `effective_domain`，POST 覆盖时保留 UDP/TCP 域名 |
@@ -374,6 +376,7 @@ token 字段时，直接序列化会静默泄露。同理 `authorizers/:appid` �
 | GET | /auth-url | `internal/userapi/authorization.go` | `authorizer.authorize` 生成授权链接。使用 `platformsetting.Repository.RedirectHosts` 实时读取回跳主机，留空跟随工作台 |
 | POST | /authorizers/claim | `internal/userapi/authorization.go` | `authorizer.authorize` 用一次性 state 与授权码认领，成功返回 appid |
 | POST / GET | /authorizers/scan-attempts、/authorizers/scan-attempts/:attempt_id | `internal/userapi/scan.go` | `authorizer.authorize` 发起扫码及查询结果，绑定发起账号和租户 |
+| GET / POST / DELETE | /filing-materials | `internal/userapi/mp_materials.go` | `mp.material.view` 允许 GET 列表和 `/:id`、POST 新增和 `/upload-token`、`/upload-confirm`。DELETE `/:id` 需 `mp.material.delete`。写入需 `X-Workspace-Request: 1` |
 | GET | /mini-program-registration-sources | `internal/userapi/mp_registration.go` | `authorizer.authorize` 列当前空间已授权、已微信认证且有权限集 27 的公众号和服务号 |
 | GET | /mini-program-registrations | `internal/userapi/mp_registration.go` | `authorizer.authorize` 分页读取本人在当前空间的注册记录，按发起时间倒序，支持 `limit`、`offset`，返回 `{items,total}` |
 | POST | /mini-program-registrations | `internal/userapi/mp_registration.go` | `authorizer.authorize` 建立尝试并返回微信确认链接或来源冲突。遇待核对的冲突须确认精确尝试编号后再发起 |
@@ -390,6 +393,8 @@ token 字段时，直接序列化会静默泄露。同理 `authorizers/:appid` �
 | GET | /、/funcinfo、/slots、/versions、/audits、/history-versions、/qrcode | 已通过归属及分配检查的成员 |
 | GET | /basic-info、/basic-info/search | 按归属与分配查看。资料用权限集 30，微信搜索用 18。审核查询失败不影响资料 |
 | POST | /basic-info/{check-name,name,avatar,signature,search} | `mp.profile.manage` 和 `X-Workspace-Request: 1`。名称检测需 31。头像传 `file`，改名传 `nick_name`、个人 `id_card` 或组织 `license`，可附加最多 5 张 `extra`。图片每张最多 2 MB，提交时转微信临时素材 |
+| GET / POST | /filing、/filing/applications/:id、/filing/refresh | 工作空间成员按账号范围读取进度、申请详情或 POST 刷新。`internal/userapi/mp_materials.go` 复用 `TenantAuthorizers.FilingRoutes`，非 GET 需 `X-Workspace-Request: 1` |
+| GET / POST / DELETE | /filing/options、/filing/draft、/filing/draft/:id、/filing/actions、/filing/upload-token、/filing/upload-confirm | `mp.filing.manage` 允许读选项、保存及删除草稿、办理与表单内直传。首次保存原样传入打开页面时的 `ownership`，删除草稿用 DELETE 并带 revision |
 | GET | /categories、/categories/options、/categories/audit | 已通过归属及分配检查的成员。服务类目用微信权限集 30，代码提审类目用 18 |
 | POST | /categories/file、/categories/add、/categories/modify、/categories/delete | `mp.category.manage` 和 `X-Workspace-Request: 1`，执行前复核归属。图片字段 `file`，其余请求传 `first`、`second` 和按需提供的 `certificates` |
 | GET | /privacy | 已通过归属及分配检查的成员。共用管理端查询处理器，`privacy_ver=1/2` 查现网版或开发版 |
