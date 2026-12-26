@@ -35,10 +35,10 @@
 |🔒| `/platform/mcp-tokens` | `RequireSession` | `features/platform/MCPTokenPage` | `useMCPTokens`、`useCreateMCPToken`、`useUpdateMCPToken`、`useRevokeMCPToken`。按 `permission_options[].key` 和 `requires` 分组勾选权限键和预览工具，`permissions` 使用字符串数组。签发、编辑授权、吊销及一次性显示明文。 |
 |🔒| `/customers/accounts` | 同上 | `features/customers/CustomerAccountsPage` | `/accounts`、`/accounts/:id`、`/platform/settings`，按手机号前缀查询，管理账号状态和自助建租户额度 |
 |🔒| `/customers/tenants` | 同上 | `features/customers/TenantsPage` | `/tenants`、`/tenants/:tid`，按名称、所有者手机号和状态查询、代建与启停 |
-|🔒| `/customers/tenants/:tid` | 同上 | `features/customers/TenantDetailPage` | `/tenants/:tid`，查看成员、授权方和角色权限（含 `access_key.manage`），管理租户状态。AI 额度页签由 `TenantAICredits` 提供，对应 `/tenants/:tid/ai-credits` |
+|🔒| `/customers/tenants/:tid` | 同上 | `features/customers/TenantDetailPage` | `/tenants/:tid`，查看成员、授权方和角色权限（含 `access_key.manage`），管理租户状态。通过 `useSetDeveloperMode` 调用 `PUT /tenants/:tid/developer-mode` 切换开发者模式。AI 额度页签由 `TenantAICredits` 提供，对应 `/tenants/:tid/ai-credits` |
 |🔒| `/platform/callback-events` | 同上 | `features/platform/CallbackEventsPage` | `/platform/callback-events`（+ 详情、重放） |
 |🔒| `/platform/token-audit` | 同上 | `features/platform/TokenAuditPage` | `/token-audit`（谁在什么时候申请了哪个账号的 access_token） |
-|🔒| `/platform/templates` | 同上 | `features/platform/TemplatesPage` | 模板库、草稿箱、模板项目。读取模板项目范围，处理待确认归属 |
+|🔒| `/platform/templates` | 同上 | `features/platform/TemplatesPage` | 模板库、草稿箱、模板项目。`TemplateProjectsPanel`、`TemplateProjectDialog` 通过 `useSaveTemplateProject` 维护项目范围和开发 AppID（`source_appids`），模板库处理待确认归属 |
 |🔒| `/platform/reconcile` | 同上 | `features/platform/ReconcilePage` | `/platform/reconcile`（mutation：要打微信翻页，且**会写库**——顺带把账号信息补成最新，故 `onSettled` 作废 `qk.authorizers`） |
 |🔒| `/customers/tenants/:tid/authorizers/:appid` | 同上 + `WorkspaceAccountLayout` | `features/account/AccountOverviewPage` | `/authorizers/:appid`、`/authorizers/:appid/token/refresh`（mutation，「令牌」卡片的强制刷新） |
 |🔒| `/customers/tenants/:tid/authorizers/:appid/versions` | 同上 | `features/account/AccountVersionsPage` | `/slots`、`/versions`、`/qrcode`、`/commit`、`/audit`、`/release`、`/revert`、`/sync` |

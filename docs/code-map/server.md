@@ -140,7 +140,8 @@ ticket 每 10 分钟一推可自然补齐，**授权事件不会**。**窗口不
 |🔒| GET / POST | /admin-users | 所有者会话 | 管理员摘要含 `role`。新建 `{username,password}` 固定创建管理员 |
 |🔒| PATCH | /admin-users/:id | 所有者会话 | 提交 `{status}` 或 `{password}`。停用所有者返回 `40908`。管理员访问账号管理接口返回 `40301` |
 |🔒| GET / POST | /tenants | 管理员会话 | 分页以 `q` 搜索租户名或所有者手机号，按 `status` 筛选。平台代建提交 `{name,owner_phone}`，不占自助创建额度。响应的所有者手机号脱敏 |
-|🔒| GET / PATCH | /tenants/:tid | 管理员会话 | 租户详情含成员、授权方和两类角色权限，所有者和成员手机号脱敏。修改 `{status}` 在停用和启用之间切换 |
+|🔒| GET / PATCH | /tenants/:tid | 管理员会话 | 租户详情含 `developer_mode`、成员、授权方和两类角色权限，所有者和成员手机号脱敏。修改 `{status}` 在停用和启用之间切换 |
+|🔒| PUT | /tenants/:tid/developer-mode | 管理员会话 | `internal/adminapi/platform_tenants.go` 接收布尔字段 `developer_mode`，由 `tenant.Repository.SetDeveloperMode` 修改工作空间开关 |
 |🔒| GET | /accounts | 管理员会话 | 客户账号分页，`phone` 按手机号前缀筛选。响应含 `nickname` 和脱敏 `phone` |
 |🔒| POST | /accounts/:id/phone | 管理员会话 | `revealAccountPhone` 同步写入 `platform.account.phone.view` 审计后返回 `{phone}`，成功响应禁止缓存 |
 |🔒| PATCH | /accounts/:id | 管理员会话 | 修改 `{status}` 或 `{tenant_quota}`，`tenant_quota: null` 恢复平台默认值 |
@@ -195,8 +196,8 @@ ticket 每 10 分钟一推可自然补齐，**授权事件不会**。**窗口不
 |🔒| POST | /platform/reconcile | 管理员会话 | 授权方对账**并补齐账号信息**。三组结论分开出参，标签文案与 `admin-cli sync-authorizers` 同源（`internal/reconcile`）；另出 `backfill`（已刷新/失败逐条带原因/跳过）。**本端点会写库**——两侧都有的账号逐个拉 `api_get_authorizer_info` 覆盖成最新（含权限集与原文快照）。CLI 那条仍是只读，两条入口刻意不同 |
 |🔒| GET | /platform/drafts | 管理员会话 | 草稿箱列表（服务商级） |
 |🔒| GET+POST | /platform/templates | 管理员会话 | 列表附 `project`（未归项目为 null）。加入提交草稿 ID、上传时间、微信类型和项目 ID，返回已归属或待确认 |
-|🔒| GET+POST | /platform/template-projects | 管理员会话 | 项目、通用或专用范围、已分配租户和模板数 |
-|🔒| PUT | /platform/template-projects/:id/visibility | 管理员会话 | 替换项目范围及租户分配 |
+|🔒| GET+POST | /platform/template-projects | 管理员会话 | 项目、开发来源 `source_appids`、通用或专用范围、已分配租户和模板数 |
+|🔒| PUT | /platform/template-projects/:id/visibility | 管理员会话 | 替换项目范围及租户分配。可同时传 `source_appids`，省略保留，空数组清空 |
 |🔒| PUT | /platform/templates/:id/project | 管理员会话 | 设置既有模板所属项目，提交项目 ID 和微信类型 |
 |🔒| GET | /platform/template-imports | 管理员会话 | 待确认入库记录及原选项目 |
 |🔒| POST | /platform/template-imports/:id/resolve | 管理员会话 | 重查微信列表，或明确选择候选模板并确认归属 |
@@ -372,7 +373,7 @@ token 字段时，直接序列化会静默泄露。同理 `authorizers/:appid` �
 | POST | /mini-program-registrations | `internal/userapi/mp_registration.go` | `authorizer.authorize` 建立尝试并返回微信确认链接或来源冲突。遇待核对的冲突须确认精确尝试编号后再发起 |
 | GET | /mini-program-registrations/latest、/mini-program-registrations/:attempt_id | `internal/userapi/mp_registration.go` | `authorizer.authorize` 读取本人在当前空间发起的最近一次或指定尝试 |
 | POST | /mini-program-registrations/:attempt_id/confirm、/mini-program-registrations/:attempt_id/cancel | `internal/userapi/mp_registration.go` | `authorizer.authorize` 使用回跳 state 和一次性 ticket 注册，或在取得调用权前取消 |
-| GET | /templates | `internal/userapi/authorizers.go` | 成员可列出归入通用项目或项目范围包含本租户的版本 |
+| GET | /templates | `internal/userapi/authorizers.go` | 返回 `developer_mode` 和归入通用项目或项目范围包含本租户的版本 |
 
 ### 授权方操作（前缀 `/tenants/:tid/authorizers/:appid`）
 
@@ -384,6 +385,8 @@ token 字段时，直接序列化会静默泄露。同理 `authorizers/:appid` �
 | GET | /categories、/categories/options、/categories/audit | 已通过归属及分配检查的成员。服务类目用微信权限集 30，代码提审类目用 18 |
 | POST | /categories/file、/categories/add、/categories/modify、/categories/delete | `mp.category.manage` 和 `X-Workspace-Request: 1`，执行前复核归属。图片字段 `file`，其余请求传 `first`、`second` 和按需提供的 `certificates` |
 | GET | /privacy | 已通过归属及分配检查的成员。共用管理端查询处理器，`privacy_ver=1/2` 查现网版或开发版 |
+| GET | /template-drafts | `mp.code.commit` 和开发者模式。按开发 AppID 与本空间可用的模板项目筛选草稿，不返回客户名单 |
+| POST | /import-and-commit | `mp.code.commit` 和开发者模式。普通模板入库，确认实际归属并复核权限后以模板 ID 提交。返回 committed、pending、commit_failed、unknown 或 unrecorded |
 | POST | /commit | `mp.code.commit`，按模板所属项目检查本租户是否可使用 |
 | POST / DELETE | /audit | `mp.audit`，勾选自动发布还需 `mp.release` |
 | PUT | /versions/:id/auto-release | `mp.release`，仅限当前审核单 |
@@ -479,7 +482,8 @@ token 字段时，直接序列化会静默泄露。同理 `authorizers/:appid` �
 | 工作台点数查询 | `internal/userapi/workspace_credits.go`、`internal/aicredit/ledger.go` | 本空间成员读取余额和已入账或免扣点的记录，流水仅返回事项所需字段。 | `Repository.Balance` / `ListLedger` |
 | 管理端 Agent 与八类配置 | `internal/adminapi/ai_agents.go`、`internal/oaedit/{agent_repository,agent_assets}.go` | 启停与共享资源写入持同一锁，角色只有一个启用指针。保存配置后，后续任务读取当前正文。 | `AgentRepository.List` / `Save` / `SetActive` / `Delete` / `ListAssets` / `SaveAsset` / `DeleteAsset` |
 | 租户权限清单 | `internal/tenantperm/perm.go` | owner、admin、user 角色与 28 个可配置权限点，校验角色授予上限 | `Role`、`Key`、`ParseRole`、`Catalog`/`Lookup`/`Grantable`/`Defaults`/`Normalize` |
-| 模板项目与入库 | `internal/mpdev/visibility.go`、`template_imports.go` | 读写项目和租户分配、管理模板归属和入库记录。未归项目的模板对租户不可见 | `TemplateProjectRepository`、`TemplatePolicy.VisibleTo`、`TemplateImport.Candidates` |
+| 工作空间开发草稿 | `internal/userapi/authorizers.go`、`internal/adminapi/workspace_drafts.go`、`template_imports.go` | 来源过滤、复用平台入库和按目标小程序提交体验版 | `TenantAuthorizers.TemplateDrafts`、`ImportAndCommit`、`importTemplate`、`mpdev.ErrCommitNotSent`、`mpdev.ErrCommitSave` |
+| 模板项目与入库 | `internal/mpdev/visibility.go`、`template_imports.go` | 读写项目和租户分配、管理模板归属和入库记录。未归项目的模板对租户不可见 | `TemplateProjectRepository`、`TemplatePolicy.VisibleTo`、`TemplateProject.VisibleTo`、`TemplateImport.Candidates` |
 | 平台设置 | `internal/platformsetting/` | 额度读写、可编辑 KV、文件存储入口及官网配置 | `Get`/`Update`、`ListSettings`/`UpdateSetting`、`Storage`、`PublicSite`/`Site`/`UpdateSite`、`PlatformBaseURL`/`ConsoleURL` |
 | 官网客户案例 | `internal/platformsetting/cases.go`、`internal/adminapi/public_site_cases.go` | `cmd/server/main.go` 通过 `NewRepositoryWithIDs` 注入取号器。路由在 `internal/adminapi/platform_tenants.go` 注册 | `SiteCase`、`SiteImage`、`PublicCase`、`PublicCases`、`ListCases`、`SaveCase`、`SetCasePublished`、`OrderCases` |
 | 文件存储 | `internal/filestorage/{storage,service,repository,gfs,oss}.go`、`internal/gfs/{client,object}.go` | 一套配置，GFS V2 读取或私有 OSS 签名。确认校验票据、路径、实际类型和尺寸 | `Repository.Storage`、`Prepare`、`Confirm`、`Bound`、`Save`、`URL`、`BrowserURLs`、`Read` |
@@ -672,7 +676,7 @@ AppId 校验用**解密后**返回的 appid，而非外层未签名信封里的 
 | `token_audit` | `internal/tokenaudit/repository.go` | 令牌申请审计流水。**append-only、无唯一键、不参与幂等**，因此「先查后写」那条禁令在这里没有适用场景。**绝不落 token 值本身**——与 `callback_event.payload` 的差异要分清：那张表有意存明文是为了支撑**重放**，审计没有重放需求，存了就是纯增加泄露面。`target_appid` 一列通吃两类令牌（服务商令牌填服务商自身 appid），靠 `token_kind` 区分归属，于是「按账号查」不必 union。**刻意不给 `caller` 建索引**：写多读少的表，每条二级索引都摊在每次 INSERT 上，而 caller 基数极低、选择性差。`Prune` 是唯一的删除入口，分批 `DELETE ... LIMIT` 避免大事务锁表（**全仓第二处允许用 `RowsAffected` 的地方**：DELETE 的已变更行数就是已删行数，不存在「已匹配 vs 已变更」的歧义） |
 | `admin_user` | `internal/adminuser/repository.go` | 平台管理员账号。`role` 默认 `admin`，`owner_marker` 的唯一索引约束唯一所有者。密码用 bcrypt，状态或密码变更递增 `session_version` |
 | `account` | `internal/account/repository.go` | 租户全局账号。手机号唯一，`nickname` 可留空，`tenant_quota` 为 NULL 时使用平台默认值。状态或登录凭据变化时递增 `session_version` |
-| `tenant` | `internal/tenant/repository.go` | 租户、owner 与创建者。自助创建占额度，注销释放额度。`identifier` 全平台唯一且只在创建时写入，`remark` 可留空 |
+| `tenant` | `internal/tenant/repository.go` | 租户、owner 与创建者。自助创建占额度，注销释放额度。`identifier` 全平台唯一且只在创建时写入，`remark` 可留空，`developer_mode` 默认关闭 |
 | `tenant_member` | `internal/tenant/repository.go` | 账号与租户间的成员关系，记录 owner、admin、user 角色 |
 | `tenant_role_permission` | `internal/tenant/repository.go` | 每租户一份 admin 和 user 的角色配置，一行一个权限点 |
 | `platform_setting` | `internal/platformsetting/site.go`、`internal/sms/providers.go` | 预置行 `id=-1`。官网和系统设置共用 `system_config.console_origin` 配置键，旧 `console_url` 和额度列供迁移。保存加密的短信供应商配置、平台图标、公众号关注信息。备案字段 `icp_number`、`icp_url`、`police_number`、`police_url`、`police_icon_storage_id`。品牌使用 `public_site_icon_storage_id` 和 `wechat_qrcode_storage_id` |
@@ -681,7 +685,7 @@ AppId 校验用**解密后**返回的 appid，而非外层未签名信封里的 
 | `access_key_authorizer` | `internal/tenant/access_keys.go` | 按密钥 ID 关联允许取令牌的 AppID |
 | `member_authorizer` | `internal/tenant/assignments.go` | user 的授权方分配 |
 | `tenant_invitation` | `internal/tenant/invitations.go` | 手机号邀请和处理状态 |
-| `template_project`、`template_project_tenant`、`template_project_assignment`、`template_import` | `sqls/develop/develop.sql` | 项目范围、租户分配、模板归属与入库记录 |
+| `template_project`、`template_project_tenant`、`template_project_source`、`template_project_assignment`、`template_import` | `sqls/develop/develop.sql` | 项目范围、租户分配、项目与开发 AppID 的多对多关联、模板归属与入库记录 |
 | `operation_log` | `internal/oplog/repository.go` | 写操作审计，按发生时的租户分页和筛选 |
 
 `authorizer.tenant_id`、`authorizer.tenant_bound_at` 和 `callback_event.tenant_id` 的 DDL 见
@@ -701,7 +705,7 @@ DDL 三个目录：`sqls/develop/develop.sql`（未归档增量，新 DDL 只追
 | 缓存 | `internal/cache/` | `Cache` 与 Local/Redis 实现，`New(ctx, cfg)` 构造并探活。`auth_local.go`、`auth_redis.go` 提供按值原子续期 `RefreshIfEqual`（OA 会话代际）、原子消费、条件更新、滑动计数、额度预留和索引会话操作 |
 | 租户账号与授权配置 | `internal/config/tenant_auth.go` | `LoadTenantAuth` 读取 `CAPTCHA_PROVIDER` 和 OA 入站凭据。扫码回调按系统设置取首个主机。 |
 | 响应助手 | `internal/httpx/envelope.go`、`subcode.go`、`inner.go` | 标准信封入口 `OK`/`Created`/`NoData`/`ErrorL`/`ErrorS`/`Fail`，操作审计用 `Result` 取实际响应码。通用错误子码为 `code*100`。`InnerOK`/`InnerFail` 写兼容信封，并设置 `InnerCodeKey`/`InnerMsgKey` 供令牌审计读取 |
-| 操作审计 | `internal/oplog/` | `Middleware` 记录已认证的写操作，`SetActor`/`SetTarget`/`SetDetail` 补充快照，`Repository.Append`/`List` 追加与查询。`adminapi.API.write` 使用当前平台账号 ID 与用户名。手机号查看通过 `Writer.Append` 同步追加记录 |
+| 操作审计 | `internal/oplog/` | `Middleware` 记录已认证的写操作，`SetActor`/`SetTarget`/`SetDetail` 补充快照，`SetFailure` 标记返回恢复数据的部分失败，`Repository.Append`/`List` 追加与查询。`adminapi.API.write` 使用当前平台账号 ID 与用户名。手机号查看通过 `Writer.Append` 同步追加记录 |
 | 上游错误 | `internal/upstreamerr/errors.go` | 共享 `MPFail`、`TokenFail`、`TokenFailStatus`，保留管理端原有子码、状态码和文案 |
 | 集成测试库 | `internal/testdb/testdb.go` | `Open` 读取 `WXC_TEST_DSN` 并锁住共享测试库，`IDGen` 为测试构造本地取号器，`Exec` 执行造数与清理 |
 | 中间件 | `internal/middleware/` | `RequestID`（透传/生成 `X-Request-ID`）、`Recovery`（panic→500 信封+堆栈）、`AccessLog`（**日志调用在 defer 里**，否则 panic 路径丢日志）、`RequireInitialized(chk, logger)`（`/inner` 就绪门：`ErrNotInitialized`→1005，其余就绪失败→1003 + Error 日志；收 `InitializedChecker` 接口而非 bootstrap 具体类型，签名里不出现具体类型） |
