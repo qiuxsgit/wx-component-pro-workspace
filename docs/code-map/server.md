@@ -389,7 +389,7 @@ token 字段时，直接序列化会静默泄露。同理 `authorizers/:appid` �
 | GET | /categories、/categories/options、/categories/audit | 已通过归属及分配检查的成员。服务类目用微信权限集 30，代码提审类目用 18 |
 | POST | /categories/file、/categories/add、/categories/modify、/categories/delete | `mp.category.manage` 和 `X-Workspace-Request: 1`，执行前复核归属。图片字段 `file`，其余请求传 `first`、`second` 和按需提供的 `certificates` |
 | GET | /privacy | 已通过归属及分配检查的成员。共用管理端查询处理器，`privacy_ver=1/2` 查现网版或开发版 |
-| POST | /privacy、/privacy/file | `mp.privacy.manage` 和 `X-Workspace-Request: 1`。共用 `internal/adminapi/mp.go` 的 `mpSetPrivacy`、`mpUploadPrivacyFile`，执行前复核归属。开发版保存传 `owner_setting` 和 `setting_list`（null 保留，数组替换），保留 SDK 声明。写入后返回开发版，回读失败返回 `readback_failed: true`。上传用 multipart `file`（非空 TXT，最大 100 KB），返回 `ext_file_media_id` |
+| POST | /privacy、/privacy/file | `mp.privacy.manage` 和 `X-Workspace-Request: 1`。共用 `internal/adminapi/mp.go` 的 `mpSetPrivacy`、`mpUploadPrivacyFile`。通过 `internal/adminapi/registry.go` 的 `MPDevService` 传入 `canWrite`，在 `internal/mpdev/settings.go` 调微信写入或上传前复核归属。开发版保存传 `owner_setting` 和 `setting_list`（null 保留，数组替换），保留 SDK 声明。写入后返回开发版，回读失败返回 `readback_failed: true`。上传用 multipart `file`（非空 TXT，最大 100 KB），返回 `ext_file_media_id` |
 | GET | /template-drafts | `mp.code.commit` 和开发者模式。按开发 AppID 与本空间可用的模板项目筛选草稿，不返回客户名单 |
 | POST | /import-and-commit | `mp.code.commit` 和开发者模式。普通模板入库，确认实际归属并复核权限后以模板 ID 提交。返回 committed、pending、commit_failed、unknown 或 unrecorded |
 | POST | /commit | `mp.code.commit`，按模板所属项目检查本租户是否可使用 |
