@@ -121,6 +121,8 @@ Codex 和 Claude 共用的项目技能只在 `.agents/skills/<技能名>/` 维�
 `--execute`。发版命令归档本版 SQL、创建并推送 `vX.Y.Z-YYYYMMDD` 注解 tag。
 Jenkins 通过 `RELEASE_TAG` 检出指定版本，构建后先执行本版增量 SQL，再部署服务。
 
+**管理机批量操作**：用户在管理机通过 `s wxoaweb "ls"` 对两台公众号后端机器批量执行命令。为这组机器提供命令时沿用 `s wxoaweb "命令"` 格式，防火墙使用 `firewall-cmd`。由用户在管理机执行，不直接连接用户的云服务器。
+
 ```bash
 git config submodule.recurse true
 git config submodule.wx-component-pro-public.update merge
