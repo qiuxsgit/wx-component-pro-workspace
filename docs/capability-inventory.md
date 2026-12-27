@@ -30,6 +30,8 @@
 
 ## 最近完成
 
+- [x] **小程序认证与备案**（2026-12-27）。微信工作台和管理端可接续办理微信认证、年审、备案和二合一申请，跟踪核身、商家支付、审核和补件。办理时上传的证件自动保存到工作空间资料库，客户可按权限删除。在办申请结束前暂缓移除账号和迁移。上线需配置[服务商电话与私有存储](deployment.md#小程序认证与备案)。真实微信和存储联调待完成。
+
 - [x] **小程序基本信息管理**（2026-12-26）。管理端和微信工作台独立页签支持名称检测、改名、查询审核结果、头像裁剪、简介、搜索设置、主体与认证查询。工作台修改需 `mp.profile.manage`，新空间管理员默认开启，已有空间由所有者分配。真实微信联调待完成。
 
 - [x] **MCP 授权分表**。两端共用功能授权表，工作台的项目与微信账号按资源逐条授权。同一令牌下各账号共用功能权限，保留成员和微信实时校验。见[授权表升级](deployment.md#mcp-授权表升级)。
@@ -150,13 +152,15 @@
 
 | 路径 | 用途 |
 |---|---|
-| `POST /wx/isv/callback` | 服务商全局：ticket 推送、新增 / 更新 / 取消授权事件 |
+| `POST /wx/isv/callback` | 服务商全局：ticket 推送、新增 / 更新 / 取消授权事件、小程序认证与备案通知 |
 | `POST /wx/isv/app/:appid/callback` | 代授权方接收消息与事件：公众号规则命中时本地回复，未命中继续转发。审核和发布结果处理后转发 |
 
 公众号 / 小程序的直连模式（非服务商，appid+secret）**不做**。
 
-**服务商全局回调按 `InfoType` 路由，处理四种**：`component_verify_ticket`、`authorized`、`updateauthorized`、`unauthorized`。
+**服务商全局回调按 `InfoType` 路由**。凭据和授权事件包括 `component_verify_ticket`、`authorized`、`updateauthorized`、`unauthorized`。
 `authorized` 与 `updateauthorized` 共用同一处理器——不处理后者的话，授权方在微信侧变更权限集时本服务是感知不到的。
+
+认证、年审、二合一、核身和单独备案结果由 `internal/mpfiling` 接收，按原任务或账号向微信查单。具体事件和处理入口见[回调处理器清单](code-map/server.md)。这些通知不下推给客户业务服务。
 
 **全网发布检测**已在服务商侧实现。五组专用号的授权事件保留流水，跳过正式授权和对账。按 AppID 和原始 ID 匹配后，直接处理公众号加密被动回复以及两类账号的客服消息。详见[全网发布接入说明](wechat-platform-setup.md#6-全网发布)。
 
@@ -226,6 +230,9 @@
 | 1.4.16 | 设置 / 获取隐私协议、上传补充文件 | `POST /cgi-bin/component/setprivacysetting`<br>`POST /cgi-bin/component/getprivacysetting`<br>`POST /cgi-bin/component/uploadprivacyextfile` | ✅ 已完成 |
 | 1.4.17 | 修改服务器域名 | `POST /wxa/modify_domain` | ✅ 已完成 |
 | 1.4.18 | 获取生效的服务器域名 | `POST /wxa/get_effective_domain` | ✅ 已完成 |
+| 1.4.19 | 微信认证、年审、认证改名与原单重填 | `/wxa/sec/{wxaauth,queryauth,reauth,uploadauthmaterial,authidentitytree}`、`/wxa/getversioninfo` | 已实现，商家自付，待微信联调 |
+| 1.4.20 | 单独备案、查询备案状态和备案号、核身与材料上传 | `/wxa/icp/{apply_icp_filing,get_icp_entrance_info,get_online_icp_order,create_icp_verifytask,query_icp_verifytask,upload_icp_media}` 和备案字典 | 已实现，待微信及真实存储联调 |
+| 1.4.21 | 认证与备案二合一 | `/wxa/sec/{submit_auth_and_icp,query_auth_and_icp}` | 已实现，认证通过后继续跟踪备案，补件沿用原流程，待微信联调 |
 
 ### 1.5 代公众号与服务号运营
 
