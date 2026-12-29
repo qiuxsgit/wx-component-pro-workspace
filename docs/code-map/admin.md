@@ -40,6 +40,7 @@
 |🔒| `/platform/callback-events` | 同上 | `features/platform/CallbackEventsPage` | `/platform/callback-events`（+ 详情、重放） |
 |🔒| `/platform/token-audit` | 同上 | `features/platform/TokenAuditPage` | `/token-audit`（谁在什么时候申请了哪个账号的 access_token） |
 |🔒| `/platform/templates` | 同上 | `features/platform/TemplatesPage` | 模板库、草稿箱、模板项目。`TemplateProjectsPanel`、`TemplateProjectDialog` 通过 `useSaveTemplateProject` 维护项目范围和开发 AppID（`source_appids`），模板库处理待确认归属 |
+|🔒| `/platform/domains` | 同上 | `features/platform/ComponentDomainsPage` | 微信服务 → 服务商域名。`ComponentDomainDialog` 登记、移除、覆盖和获取校验文件，`PublishDomainsDialog` 一次确认两类全网差异，按类别显示结果 |
 |🔒| `/platform/reconcile` | 同上 | `features/platform/ReconcilePage` | `/platform/reconcile`（mutation：要打微信翻页，且**会写库**——顺带把账号信息补成最新，故 `onSettled` 作废 `qk.authorizers`） |
 |🔒| `/customers/tenants/:tid/authorizers/:appid` | 同上 + `WorkspaceAccountLayout` | `features/account/AccountOverviewPage` | `/authorizers/:appid`、`/authorizers/:appid/token/refresh`（mutation，「令牌」卡片的强制刷新） |
 |🔒| `/customers/tenants/:tid/authorizers/:appid/versions` | 同上 | `features/account/AccountVersionsPage` | `/slots`、`/versions`、`/qrcode`、`/commit`、`/audit`、`/release`、`/revert`、`/sync` |
@@ -47,7 +48,7 @@
 |🔒| `/customers/tenants/:tid/authorizers/:appid/basic-info` | 同上 | `features/account/AccountProfilePage` → `ProfileEditDialog`、`AvatarCrop` | `src/lib/queries.ts` 的 `useMPProfile`、`useMPSearch` 分别读取资料与搜索。名称检测与审核、头像裁剪、简介、搜索确认，额度计算在 `src/lib/mpProfile.ts` |
 |🔒| `/customers/tenants/:tid/authorizers/:appid/filing` | 同上 | `features/account/AccountFilingPage` → `FilingForm`、`FilingFields`、`useFilingDraft` | `src/lib/queries.ts` 的 `useFilingOverview`、`useFilingDetail`、`useFilingActions` 和 `useFilingDictionaries` 对接 `/authorizers/:appid/filing`，按页面 `tenant_id` 核对归属。与微信工作台共用申请及材料。 |
 |🔒| `/customers/tenants/:tid/authorizers/:appid/categories` | 同上 | `features/account/AccountSettingsPage` → `CategoryEditor` | `src/lib/categories.ts` 查询服务类目、额度、资质要求及提交变更。`features/account/CertificateUpload.tsx` 负责拖放、预览和更换资质图片。更换类目走新增申请，保留原类目。`AuditDialog` 用 `useAuditCategories` 读 `/categories/audit` 生成代码提审的 `item_list` |
-|🔒| `/customers/tenants/:tid/authorizers/:appid/domain` | 同上 | `features/account/AccountSettingsPage` → `DomainEditor` | `/domain`，微信已保存和生效列表、编辑弹窗 |
+|🔒| `/customers/tenants/:tid/authorizers/:appid/domain` | 同上 | `features/account/AccountSettingsPage` → `DomainEditor`、`BusinessDomainEditor` | `/domain` 维护服务器域名，`/business-domain` 增删业务域名。两类分别显示已保存和生效列表。共用 `DomainPicker` 选择服务商域名或就地登记，保存小程序时单独提交 |
 |🔒| `/customers/tenants/:tid/authorizers/:appid/privacy` | 同上 | `features/account/AccountSettingsPage` → `PrivacyEditor` | `GET /privacy?privacy_ver=1/2` 默认展示现网版，查询缓存按账号和版本分开。开发版编辑走 `POST /privacy`，`useMPUploadPrivacyFile` 上传补充文件到 `/privacy/file` |
 |🔒| `/customers/tenants/:tid/authorizers/:appid/settings` | 同上 | 跳转到 `/customers/tenants/:tid/authorizers/:appid/domain` | — |
 |🔒| `/customers/tenants/:tid/authorizers/:appid/funcinfo` | 同上 | `features/account/AccountFuncInfoPage` | `/authorizers/:appid/funcinfo` |
@@ -103,6 +104,7 @@
 | 装配 | `src/main.tsx`、`src/app/Providers.tsx` | `QueryClient`（`retry:false`、`staleTime` 30s）+ `createBrowserRouter` 和 `RouterProvider` | `Providers` |
 | 客户管理数据 | `src/lib/queries.ts`、`src/lib/types.ts` | 客户账号、租户及默认额度查询与编辑。手机号查看走独立 POST | `useCustomerAccounts`、`usePlatformTenants`、`usePlatformTenant`、`usePlatformSettings`、`requestAccountPhone` |
 | 模板项目 | `src/lib/queries.ts`、`src/lib/types.ts` | `CodeTemplate.project` 是范围来源，未归项目为 null。模板库分别读取普通、标准，平台上传保留原查询方式 | `TemplateProject`、`TemplateImport`、`useTemplateProjects`、`useSaveTemplateProject`、`useAssignTemplateProject`、`useResolveTemplateImport` |
+| 服务商域名 | `src/lib/queries.ts`、`src/lib/types.ts`、`src/features/platform/domainValues.ts` | `/platform/domains/:kind` 依次读取服务器、业务域名。发布前重读完整列表，`/platform/domains/publish` 返回逐类结果 | `useComponentDomains`、`useChangeComponentDomains`、`getDomainConfirmFile`、`usePublishComponentDomains`、`publishPreview` |
 | 系统设置与官网品牌 | `src/lib/queries.ts`、`src/lib/api.ts` | `src/features/platform/SystemSettingsPage.tsx` 和 `settingsSchema.ts` 管理服务商联系电话（`mp_filing_phone`）、微信回调根地址（`wechat_callback_origin`）、官网来源、公众号网页授权地址、两个工作台地址、授权回跳主机和个人 MCP 来源。逐项保存后刷新相关查询。品牌读公开配置。存储跨域请求使用独立直传处理，文件 ID 按字符串传递 | `useSystemSettings`、`useSaveSystemSetting`、`usePublicSite`、`useUploadPublicSiteImage`、`apiGetPublicSite`、`uploadFile` |
 | AI 提供商 | `src/lib/queries.ts`、`src/lib/types.ts`、`features/platform/AIModelPicker` | 按提供商 ID 调用服务端模型目录，切换清空旧模型。列表和下拉显示上游模型名。 | `useAIProviders`、`useAIProviderModels`、`useSaveAIProvider` |
 | 公众号 AI 模型定价 | `src/lib/queries.ts`、`src/lib/types.ts` | 在线文本支持时段、日期、服务和用量档，图片支持按张或 Token。成本使用人民币十进制字符串。 | `useAIModelBilling`、`useSaveAIModelBilling`、`useAIModelPrices`、`useSaveAIModelPrice`、`useDeleteAIModelPrice`、`useAIImageModel`、`useSaveAIImageModel` |

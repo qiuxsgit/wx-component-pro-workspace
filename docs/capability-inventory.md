@@ -200,7 +200,7 @@
 ### 1.4 代小程序基础开发 · 已完成
 
 > 服务端在 `internal/mpdev` + `pkg/wxopen/wxa*.go`，管理端界面在 `wx-component-pro-admin`
-> 的「版本与发布 / 审核记录 / 域名与隐私 / 代码模板库」四页。
+> 的「版本与发布 / 审核记录 / 域名 / 隐私 / 代码模板库 / 服务商域名」等页面。
 > §1.4.14 / §1.4.15 走 `/inner/mp/user-phone`、`/inner/mp/user-encrypt-key`（调用方是下游业务服务，不是人）。
 
 服务商级接口（用 `component_access_token`）：
@@ -212,6 +212,7 @@
 | 1.4.3 | 获取代码模板列表 | `GET /wxa/gettemplatelist` | ✅ 已完成 |
 | 1.4.4 | 删除代码模板 | `POST /wxa/deletetemplate` | ✅ 已完成 |
 | 1.4.5 | 小程序登录 code2session | `GET /sns/component/jscode2session`<br>（带 `component_appid` query） | ✅ 已完成 |
+| 1.4.22 | 服务商服务器域名、业务域名与校验文件 | `POST /cgi-bin/component/{modify_wxa_server_domain,modify_wxa_jump_domain,get_domain_confirmfile}` | 已实现。两类测试版分别编辑，可一次确认发布至全网，待真实微信联调 |
 
 授权方级接口（用 `authorizer_access_token`）：
 
@@ -233,6 +234,7 @@
 | 1.4.19 | 微信认证、年审、认证改名与原单重填 | `/wxa/sec/{wxaauth,queryauth,reauth,uploadauthmaterial,authidentitytree}`、`/wxa/getversioninfo` | 已实现，商家自付，待微信联调 |
 | 1.4.20 | 单独备案、查询备案状态和备案号、核身与材料上传 | `/wxa/icp/{apply_icp_filing,get_icp_entrance_info,get_online_icp_order,create_icp_verifytask,query_icp_verifytask,upload_icp_media}` 和备案字典 | 已实现，待微信及真实存储联调 |
 | 1.4.21 | 认证与备案二合一 | `/wxa/sec/{submit_auth_and_icp,query_auth_and_icp}` | 已实现，认证通过后继续跟踪备案，补件沿用原流程，待微信联调 |
+| 1.4.23 | 小程序业务域名设置和生效查询 | `POST /wxa/setwebviewdomain`、`POST /wxa/get_effective_webviewdomain` | 已实现。与服务器域名均支持从服务商选择和就地登记，待真实微信联调 |
 
 ### 1.5 代公众号与服务号运营
 
