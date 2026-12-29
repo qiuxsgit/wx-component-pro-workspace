@@ -302,7 +302,7 @@ token 字段时，直接序列化会静默泄露。同理 `authorizers/:appid` �
 
 | | METHOD | 路径 | 文件 | 说明 |
 |--|--------|------|------|------|
-| 🌐 | GET | /api/public/v1/site | `internal/router/router.go` | 返回品牌、工作台、公众号、备案编号及链接、公安图标读地址。`Site` 使用 `user_auth_public_origins` 首项作为 `public_url`，按当前存储来源判断是否有上架截图（`has_cases`）。`?include=cases` 追加已上架案例及可用图片读地址，失败时仅清空图集，响应禁止缓存 |
+| 🌐 | GET | /api/public/v1/site | `internal/router/router.go` | 返回品牌、工作台、公众号、备案编号及链接、公安图标读地址。开启代运营收益入口时附加 `show_agency_ads=true`，默认省略。`Site` 使用 `user_auth_public_origins` 首项作为 `public_url`，按当前存储来源判断是否有上架截图（`has_cases`）。`?include=cases` 追加已上架案例及可用图片读地址，失败时仅清空图集，响应禁止缓存 |
 
 ## 租户侧接口（前缀 `/api/v1`）
 
@@ -377,6 +377,7 @@ token 字段时，直接序列化会静默泄露。同理 `authorizers/:appid` �
 | GET | /analytics/{engagement,retention,pages,portrait,follow-sources,articles} | `internal/analytics/report.go` | 停留及深度、留存、页面、画像、关注与图文 |
 | GET | /analytics/ads/{metrics/:metric,trend,insights,insights/:rule/evidence,contributions,accounts/:appid,units,efficiency} | `internal/analytics/{ads,insights,service}.go` | 仅收益权限可查账，访问效率和联动洞察另验访问权限 |
 | GET | /analytics/ads/{settlement-totals/:metric,settlements,settlements/:id} | `internal/analytics/ads.go` | 按半月账期去重。金额单位核实前仅返回状态和明细类型 |
+| GET | /analytics/publisher/{metrics/:metric,trend,insights,insights/:rule/evidence,contributions,accounts/:appid,units,efficiency,daily,inventory,settlement-totals/:metric,settlements,settlements/:id} | `internal/userapi/analytics.go`、`internal/analytics/{service,ads,wechat_ads}.go` | 自营广告收益及明细，独立使用 `publisher_*` 快照。同步状态传 `scope=publisher`。自营和代运营收入不合并。 |
 | GET / POST | GET /analytics/sync/{status,accounts}、POST /analytics/sync | `internal/analytics/{service,sync}.go` | 同步进度、账号状态和所有者补同步，审计 `analytics.sync` |
 | PUT | /open-accounts/:id | `internal/userapi/open_accounts.go` | 所有者修改本空间名称 |
 | DELETE | /open-accounts/:id | `internal/userapi/open_accounts.go` | `deleteOpenAccount` 限所有者删除本空间空分组，有当前绑定或指向该组的待核实关系时拒绝，记录 `open_account.delete` |
@@ -512,7 +513,7 @@ token 字段时，直接序列化会静默泄露。同理 `authorizers/:appid` �
 | 租户权限清单 | `internal/tenantperm/perm.go` | owner、admin、user 角色与可配置权限点，校验角色授予上限 | `Role`、`Key`、`ParseRole`、`Catalog`/`Lookup`/`Grantable`/`Defaults`/`Normalize`。`mp.filing.manage`、`mp.material.view` 可授予普通成员，`mp.material.delete` 仅可授予管理员且依赖查看权限，三项默认关闭。 |
 | 工作空间开发草稿 | `internal/userapi/authorizers.go`、`internal/adminapi/workspace_drafts.go`、`template_imports.go` | 来源过滤、复用平台入库和按目标小程序提交体验版 | `TenantAuthorizers.TemplateDrafts`、`ImportAndCommit`、`importTemplate`、`mpdev.ErrCommitNotSent`、`mpdev.ErrCommitSave` |
 | 模板项目与入库 | `internal/mpdev/visibility.go`、`template_imports.go` | 读写项目和租户分配、管理模板归属和入库记录。未归项目的模板对租户不可见 | `TemplateProjectRepository`、`TemplatePolicy.VisibleTo`、`TemplateProject.VisibleTo`、`TemplateImport.Candidates` |
-| 平台设置 | `internal/platformsetting/` | 额度读写、可编辑 KV、文件存储入口及官网配置 | `Get`/`Update`、`ListSettings`/`UpdateSetting`、`Storage`、`PublicSite`/`Site`/`UpdateSite`、`PlatformBaseURL`/`ConsoleURL` |
+| 平台设置 | `internal/platformsetting/` | 额度读写、可编辑 KV、文件存储入口及官网配置。代运营收益入口由 `kv.go` 的 `KeyShowAgencyAds` 控制，取值 0 或 1，默认 0 | `Get`/`Update`、`ListSettings`/`UpdateSetting`、`Storage`、`PublicSite`/`Site`/`UpdateSite`、`PlatformBaseURL`/`ConsoleURL` |
 | 官网客户案例 | `internal/platformsetting/cases.go`、`internal/adminapi/public_site_cases.go` | `cmd/server/main.go` 通过 `NewRepositoryWithIDs` 注入取号器。路由在 `internal/adminapi/platform_tenants.go` 注册 | `SiteCase`、`SiteImage`、`PublicCase`、`PublicCases`、`ListCases`、`SaveCase`、`SetCasePublished`、`OrderCases` |
 | 文件存储 | `internal/filestorage/{storage,service,repository,gfs,oss}.go`、`internal/gfs/{client,object}.go` | 一套配置，GFS V2 读取或私有 OSS 签名。确认校验票据、路径、实际类型和尺寸 | `Repository.Storage`、`Prepare`、`Confirm`、`Bound`、`Save`、`URL`、`BrowserURLs`、`Read` |
 | 认证与备案资料库 | `internal/mpfiling/material.go`、`internal/filestorage/service.go`、`internal/gfs/object.go` | 工作空间资料入库、申请关联、预览签发与删除，向微信提交时按当前申请复核发送占用，内网读取 | `NewMaterialLibrary`、`PrepareMaterial`、`BindMaterial`、`AddMaterial`、`ListMaterials`、`GetMaterial`、`MaterialImpact`、`DeleteMaterial`、`ReadMaterial`、`OpenForWeChat`、`DeleteObject` |
