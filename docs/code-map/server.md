@@ -371,9 +371,9 @@ token 字段时，直接序列化会静默泄露。同理 `authorizers/:appid` �
 | PUT | /access-keys/:id | `internal/userapi/access_keys.go` | 同权限，按 version 替换名称、到期时间、AppID 集合与 `allow_unionid` |
 | POST | /access-keys/:id/revoke | `internal/userapi/access_keys.go` | 同权限，永久吊销 |
 | GET | /open-accounts | `internal/userapi/open_accounts.go` | `registerOpenAccounts` 注册本组接口。列表按成员范围返回分组、账号及可用操作。`authorization.go`、`scan.go` 在认领后通过 `refreshClaim` 核实单个账号 |
-| GET | /analytics/metrics/:metric、/analytics/trend、/analytics/accounts | `internal/userapi/analytics.go` | `registerAnalytics`。每张指标卡、趋势和账号对比分别查询，按工作空间、项目与账号过滤 |
+| GET | /analytics/metrics/:metric、/analytics/trend、/analytics/accounts | `internal/userapi/analytics.go` | `registerAnalytics`。每张指标卡、趋势和账号对比分别查询，按工作空间、项目与账号过滤。`internal/analytics/{report,sync}.go` 的 `reading` 按 0 计入成功查询无记录的访问、来源、阅读和关注日，错误及未查询日期不补零 |
 | GET | /analytics/insights、/analytics/insights/:rule/evidence | `internal/analytics/insights.go` | 权限内的规则摘要和单条证据 |
-| GET | /analytics/sources/{distribution,comparison}、/analytics/sources/:source/{trend,accounts} | `internal/analytics/report.go` | 来源分布、比较、趋势与账号贡献 |
+| GET | /analytics/sources/{distribution,comparison}、/analytics/sources/:source/{trend,accounts} | `internal/analytics/report.go` | 来源分布只检查本期，来源对比检查两期。按来源查询趋势与账号贡献 |
 | GET | /analytics/{engagement,retention,pages,portrait,follow-sources,articles} | `internal/analytics/report.go` | 停留及深度、留存、页面、画像、关注与图文 |
 | GET | /analytics/ads/{metrics/:metric,trend,insights,insights/:rule/evidence,contributions,accounts/:appid,units,efficiency} | `internal/analytics/{ads,insights,service}.go` | 仅收益权限可查账，访问效率和联动洞察另验访问权限 |
 | GET | /analytics/ads/{settlement-totals/:metric,settlements,settlements/:id} | `internal/analytics/ads.go` | 按半月账期去重。金额单位核实前仅返回状态和明细类型 |
