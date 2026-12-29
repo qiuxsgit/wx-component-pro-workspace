@@ -371,6 +371,13 @@ token 字段时，直接序列化会静默泄露。同理 `authorizers/:appid` �
 | PUT | /access-keys/:id | `internal/userapi/access_keys.go` | 同权限，按 version 替换名称、到期时间、AppID 集合与 `allow_unionid` |
 | POST | /access-keys/:id/revoke | `internal/userapi/access_keys.go` | 同权限，永久吊销 |
 | GET | /open-accounts | `internal/userapi/open_accounts.go` | `registerOpenAccounts` 注册本组接口。列表按成员范围返回分组、账号及可用操作。`authorization.go`、`scan.go` 在认领后通过 `refreshClaim` 核实单个账号 |
+| GET | /analytics/metrics/:metric、/analytics/trend、/analytics/accounts | `internal/userapi/analytics.go` | `registerAnalytics`。每张指标卡、趋势和账号对比分别查询，按工作空间、项目与账号过滤 |
+| GET | /analytics/insights、/analytics/insights/:rule/evidence | `internal/analytics/insights.go` | 权限内的规则摘要和单条证据 |
+| GET | /analytics/sources/{distribution,comparison}、/analytics/sources/:source/{trend,accounts} | `internal/analytics/report.go` | 来源分布、比较、趋势与账号贡献 |
+| GET | /analytics/{engagement,retention,pages,portrait,follow-sources,articles} | `internal/analytics/report.go` | 停留及深度、留存、页面、画像、关注与图文 |
+| GET | /analytics/ads/{metrics/:metric,trend,insights,insights/:rule/evidence,contributions,accounts/:appid,units,efficiency} | `internal/analytics/{ads,insights,service}.go` | 仅收益权限可查账，访问效率和联动洞察另验访问权限 |
+| GET | /analytics/ads/{settlement-totals/:metric,settlements,settlements/:id} | `internal/analytics/ads.go` | 按半月账期去重。金额单位核实前仅返回状态和明细类型 |
+| GET / POST | GET /analytics/sync/{status,accounts}、POST /analytics/sync | `internal/analytics/{service,sync}.go` | 同步进度、账号状态和所有者补同步，审计 `analytics.sync` |
 | PUT | /open-accounts/:id | `internal/userapi/open_accounts.go` | 所有者修改本空间名称 |
 | DELETE | /open-accounts/:id | `internal/userapi/open_accounts.go` | `deleteOpenAccount` 限所有者删除本空间空分组，有当前绑定或指向该组的待核实关系时拒绝，记录 `open_account.delete` |
 | POST | /authorizers/:appid/open-account/refresh | `internal/userapi/open_accounts.go` | `authorizer.authorize` 或 `open_account.manage`，核实目标账号 |
@@ -469,6 +476,7 @@ token 字段时，直接序列化会静默泄露。同理 `authorizers/:appid` �
 | **管理员账号** | `internal/adminuser/` | 所有者 `owner` 与管理员 `admin`，bcrypt（cost 12），禁止停用所有者 | `NewRepository`、`GetByUsername`/`GetByID`/`List`/`Create`/`Update`/`TouchLogin`/`InitializeOwner`、`HashPassword`/`VerifyPassword`、`MinPasswordLen`/`MaxPasswordLen`（6–72 字节） |
 | **管理端会话** | `internal/adminsession/` | 管理员鉴权核对数据库状态与版本。普通请求原子续期，状态轮询只读会话，初始化使用独立短会话 | `NewStore`、`CreateAdmin`/`DestroyAdmin`/`DestroyVersion`、`Require`/`RequireWithoutRenewal`、`Subject`/`UserID`/`Role`、`CookieAdmin`/`CookieSetup`、`TTLAdmin`(7d)/`TTLSetup`(15m) |
 | 租户侧接口 | `internal/userapi/` | 租户登录、会话、成员、邀请、角色权限、分配和审计查询 | `api.go` 注册入口，`scope.go` 权限链，`management.go` 租户管理，`operation_log.go` 审计查询 |
+| 工作空间数据分析 | `internal/analytics/{model,repository,service,report,insights,ads,sync,wechat,wechat_ads}.go`、`pkg/wxopen/{analytics,analytics_ads}.go`、`internal/oaclient/client.go` | `cmd/server/{main,tenant_auth}.go` 装配。按授权方、归属版本与日期同步，分开检查 `mp.analytics.view`、`oa.analytics.view` 和 `mp.ad_revenue.view` | `Service.Run`、`Service.Query`、`FetchWeChat`、`Client.Analytics` |
 | 图形验证码 | `internal/captcha/` | 生成 base64 PNG，校验时原子消费挑战 | `Verifier`、`Challenge`、`NewImage`、`ErrInvalid` |
 | 短信验证码 | `internal/sms/` | 发送限频与额度、按场景保存和消费验证码、按手机号在已启用供应商中轮换 | `Sender`、`ProviderStore`、`NewService`、`Send`/`Verify`、`NewAliyun` |
 | 租户会话 | `internal/usersession/` | Redis 原子续期，按账号和会话版本索引，鉴权核对数据库中的状态、版本和密码绑定。Cookie 为 `wxcp_user_session` | `NewStore`、`Create`/`Resolve`/`Destroy`/`DestroyVersion`、`MatchesCredential`、`SetCookie`/`ClearCookie` |
@@ -684,6 +692,7 @@ AppId 校验用**解密后**返回的 appid，而非外层未签名信封里的 
 | `storage_config` · `storage_file` | `internal/filestorage/repository.go` | 单例配置 `id=-1` 和加密凭据。统一文件记录按 `provider,storage_origin,file_key` 唯一，切换来源后禁止串读 |
 | `oa_ai_provider` · `oa_ai_agent` · `oa_ai_role` | `internal/oaedit/{provider_repository,agent_repository}.go` | 提供商连接与加密密钥、Agent 模型和配置引用、五个预置角色的启用指针。对话角色 ID 为 -5，默认停用。 |
 | `workspace_project` · `project_member` · `project_authorizer` | `internal/project/project.go` | 项目基础资料、工作空间成员行及微信账号关联。档案在 `workspace_project.profile` 可空 JSON 列。项目图标由 `icon_storage_id` 标识，原 `icon` 保留旧文字。 |
+| `workspace_analytics_day` | `internal/analytics/repository.go` | 按空间、AppID、归属版本、类别与统计日保存最近一次成功快照和本次状态。DDL 在 `sqls/develop/develop.sql` |
 | `project_node` | `internal/project/files.go` | 目录父子关系、名称、版本、文本或统一 `file_id`。可空 sort_order 记录同级顺序，SaveNode 在项目事务内调用 orderSiblings，未排序项按名称排列。 |
 | `project_mcp_token` | `internal/project/tokens.go` | 个人令牌摘要、指纹、成员、版本与吊销时间。`loadTokenGrants` 在同一快照批量读取功能及资源。 |
 | `mcp_tokens` | `internal/mcp/{token,token_service,token_repository,permissions}.go` | 平台令牌摘要、指纹、签发人、版本、到期及吊销状态。签发与编辑在令牌事务内按差量维护功能授权。 |
