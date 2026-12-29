@@ -368,6 +368,7 @@ token 字段时，直接序列化会静默泄露。同理 `authorizers/:appid` �
 | POST | /access-keys/:id/revoke | `internal/userapi/access_keys.go` | 同权限，永久吊销 |
 | GET | /open-accounts | `internal/userapi/open_accounts.go` | `registerOpenAccounts` 注册本组接口。列表按成员范围返回分组、账号及可用操作。`authorization.go`、`scan.go` 在认领后通过 `refreshClaim` 核实单个账号 |
 | PUT | /open-accounts/:id | `internal/userapi/open_accounts.go` | 所有者修改本空间名称 |
+| DELETE | /open-accounts/:id | `internal/userapi/open_accounts.go` | `deleteOpenAccount` 限所有者删除本空间空分组，有当前绑定或指向该组的待核实关系时拒绝，记录 `open_account.delete` |
 | POST | /authorizers/:appid/open-account/refresh | `internal/userapi/open_accounts.go` | `authorizer.authorize` 或 `open_account.manage`，核实目标账号 |
 | POST | /authorizers/:appid/open-account/{create,bind,unbind} | `internal/userapi/open_accounts.go` | 创建和绑定要求 `open_account.manage`，解绑限所有者并复核 `confirm_appid` 和 `open_appid` |
 | GET | /oplog | `internal/userapi/operation_log.go` | `oplog.view` 查看本租户操作审计 |
@@ -473,7 +474,7 @@ token 字段时，直接序列化会静默泄露。同理 `authorizers/:appid` �
 | 平台租户与账号 | `internal/adminapi/platform_tenants.go`、`platform_accounts.go` | 平台代建、租户详情、客户账号列表、需审计的手机号查看、状态和额度调整、全局设置 | `registerTenantOperations`、`revealAccountPhone`，平台租户查询用 `tenant.Repository.List` |
 | 平台授权方与模板项目 | `internal/adminapi/ownership.go`、`templates.go`、`template_projects.go`、`template_imports.go` | 平台强制迁移、项目配置、模板归属和入库确认 | `moveOwnership`、`platformTemplateProjects`、`platformAssignTemplateProject`、`platformResolveTemplateImport` |
 | 租户邀请 | `internal/tenant/invitations.go` | 查待办邀请、发出或撤回邀请、按手机号加入租户。个人邀请列表和接受操作仅适用于启用的租户 | `ListInvitations`/`ListPendingInvitations`、`Invite`/`RevokeInvitation`/`RespondInvitation` |
-| 开放平台账号 | `internal/openaccount/{service,repository,identity}.go` | `Scope` 标识租户、账号及归属版本，`Snapshot` 标识状态和绑定版本。按账号串行核实与写入，`Group`、`Relation` 供工作台展示 | `Service.Resolve/Current/Apply`、`Repository.List/Rename`、`Service.Capture/SaveMP/LookupMP/VerifyUnionID` |
+| 开放平台账号 | `internal/openaccount/{service,repository,identity}.go` | `Scope` 标识租户、账号及归属版本，`Snapshot` 标识状态和绑定版本。按账号串行核实与写入，`Group`、`Relation` 供工作台展示 | `Service.Resolve/Current/Apply`、`Repository.List/Rename/Delete`、`Service.Capture/SaveMP/LookupMP/VerifyUnionID` |
 | 工作空间访问密钥 | `internal/tenant/access_keys.go` | `AccessKey`、`AccessKeyConfig`，读写密钥与账号范围，取令牌前后检查有效性 | `ListAccessKeys`、`SaveAccessKey`、`RevokeAccessKey`、`CheckAccessKey`、`CheckUnionIDKey` |
 | 授权方分配 | `internal/tenant/assignments.go` | 查询 user 的授权方分配并整组替换 | `ListMemberAuthorizers`/`ReplaceMemberAuthorizers`/`HasMemberAuthorizer` |
 | 公众号服务调用 | `internal/oaclient/client.go`、`internal/bootstrap/assemble.go` | `Client.Handle` 交付公开发布与群发结果，`Delivery.HandleWithReply` 向 OA `/fans` 交付关注和取关事件，并为有效公众号请求规则匹配。消息加密回包和下游分发仍由服务商执行 | `OA_SERVICE_URL` |
