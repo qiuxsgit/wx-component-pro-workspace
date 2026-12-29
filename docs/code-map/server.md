@@ -194,6 +194,9 @@ ticket 每 10 分钟一推可自然补齐，**授权事件不会**。**窗口不
 |🔒| GET | /token-audit | 管理员会话 | 令牌申请审计流水分页。`caller`/`target_appid`/`token_kind`/`action`/`result`(**只收 `ok`/`failed`**)/`start`/`end` 过滤。**`start`/`end` 有默认值（最近 24 小时），不传不等于查全表**——与 `/platform/callback-events` 刻意不一致，那张表量级小两三个数量级，本表无时间下界的 offset 深翻页就是全表扫。响应回显生效的 `start`/`end` |
 |🔒| POST | /platform/reconcile | 管理员会话 | 授权方对账**并补齐账号信息**。三组结论分开出参，标签文案与 `admin-cli sync-authorizers` 同源（`internal/reconcile`）；另出 `backfill`（已刷新/失败逐条带原因/跳过）。**本端点会写库**——两侧都有的账号逐个拉 `api_get_authorizer_info` 覆盖成最新（含权限集与原文快照）。CLI 那条仍是只读，两条入口刻意不同 |
 |🔒| GET | /platform/drafts | 管理员会话 | 草稿箱列表（服务商级） |
+|🔒| GET+POST | /platform/domains/:kind | 管理员会话 | 服务商 `server`、`business` 的测试版和全网版。新增、移除、覆盖必须指定 `include_published`，覆盖另传 `expected` |
+|🔒| GET | /platform/domains/business/confirm-file | 管理员会话 | 业务域名校验文件原名和内容，不缓存 |
+|🔒| POST | /platform/domains/publish | 管理员会话 | 提交两类完整快照，校验后依次发布有差异的类别。分别返回 `status`、`snapshot`、`message`，调用方须检查逐类结果 |
 |🔒| GET+POST | /platform/templates | 管理员会话 | 列表附 `project`（未归项目为 null）。加入提交草稿 ID、上传时间、微信类型和项目 ID，返回已归属或待确认 |
 |🔒| GET+POST | /platform/template-projects | 管理员会话 | 项目、开发来源 `source_appids`、通用或专用范围、已分配租户和模板数 |
 |🔒| PUT | /platform/template-projects/:id/visibility | 管理员会话 | 替换项目范围及租户分配。可同时传 `source_appids`，省略保留，空数组清空 |
@@ -219,6 +222,7 @@ ticket 每 10 分钟一推可自然补齐，**授权事件不会**。**窗口不
 |🔒| GET | /authorizers/:appid/categories、/categories/options、/categories/audit | 管理员会话 | `internal/adminapi/mp_category.go` 的 `categoryRoutes`、`mpCategories`。已设类目和额度、主体可选类目及资质组、代码提审可选类目 |
 |🔒| POST | /authorizers/:appid/categories/{file,add,modify,delete} | 管理员会话 | `mpCategoryWrite`、`uploadCategoryFile`。上传资质图片、添加类目、补件与删除 |
 |🔒| GET+POST | /authorizers/:appid/domain | 管理员会话 | 服务器域名。GET 分别回 `configured` 和微信 `effective_domain`，POST 覆盖时保留 UDP/TCP 域名 |
+|🔒| GET+POST | /authorizers/:appid/business-domain | 管理员会话 | 小程序业务域名。分别读取第三方配置和生效列表，按 `add` 或 `delete` 批量修改 |
 |🔒| GET | /authorizers/:appid/privacy | 管理员会话 | `privacy_ver=1` 查现网版，`privacy_ver=2` 或省略查开发版。返回配置和标准类型 `privacy_desc` |
 |🔒| POST | /authorizers/:appid/privacy | 管理员会话 | 保存并回读开发版。保留 SDK 声明，`setting_list: null` 时沿用现有条目 |
 |🔒| POST | /authorizers/:appid/privacy/file | 管理员会话 | `mpUploadPrivacyFile` 接收 multipart `file`，转微信 `UploadPrivacyFile`，返回 `ext_file_media_id` |
@@ -510,6 +514,8 @@ token 字段时，直接序列化会静默泄露。同理 `authorizers/:appid` �
 | 小程序认证与备案 | `internal/mpfiling/{model,repository,draft}.go`、`internal/authorizer/ownership.go` | 按工作空间、AppID 和归属版本保存加密草稿。归属变更由 `guardFiling` 检查在途单，冲突返回 `ErrFilingActive` | `ScopeFor`、`SaveDraft`、`GetDraft`、`DeleteDraft`、`FinishPreparation`、`BeginSubmit` |
 | 认证备案流程 | `internal/mpfiling/{service,validation,progress,callbacks}.go`、`internal/bootstrap/{assemble,registry}.go` | `Components.MPFiling` 由 `NewService` 装配。`internal/platformsetting/kv.go` 的 `MPFilingPhone` 读取 `mp_filing_phone` | `Action`、`Application`、`Refresh`、`Options`、`Progress`（仅平台待核实操作返回 `resolve_evidence`）、`Overview` |
 | 小程序基本信息 | `internal/mpdev/profile.go`、`pkg/wxopen/mp_profile.go` | `profileToken` 检查小程序类型、授权状态和权限集。按 AppID 串行改名，刷新时按审核单查询 | `MPBasicInfo`、`CheckMPName`、`SetMPName`、`MPNameStatus`、`SetMPAvatar`、`SetMPSignature`、`MPSearchable`、`SetMPSearchable` |
+| 服务商域名 | `internal/adminapi/templates.go`、`internal/adminapi/component_domain.go`、`internal/mpdev/component_domain.go`、`pkg/wxopen/component_domain.go` | 两类微信调用共用锁，写后回读。统一发布跳过相同列表，失败或结果未知时停止。审计 `platform.domain.change`、`platform.domain.publish` | `ComponentDomains`、`DomainConfirmFile`、`PublishComponentDomains`、`ComponentDomainChange`、`PublishInput`、`PublishResult` |
+| 小程序业务域名 | `internal/adminapi/mp.go`、`internal/mpdev/settings.go`、`pkg/wxopen/wxadev.go` | 使用授权方令牌，区分 `third_webviewdomain` 与 `effective_webviewdomain` | `BusinessDomains`、`ChangeBusinessDomains`、`BusinessDomainSettings` |
 | 小程序服务类目 | `internal/mpdev/category.go`、`pkg/wxopen/category.go` | `categoryToken` 校验账号类型与授权，直接读写微信，不保存资质图片 | `Categories`、`CategoryOptions`、`AuditCategories`、`ChangeCategory`、`UploadCategoryFile`。类型 `CategoryList`、`CategoryOption`、`AuditCategory`、`CategoryInput` |
 | **代小程序开发** | `internal/mpdev/` | 四栏、commit/提审/撤回/发布/回退/校准，`auto_release.go` 负责账号锁、在审开关、发布和中断恢复（`bootstrap/assemble.go` 注入 `Deps.Cache`）、域名、隐私协议、代码模板库；三个代码审核回调处理器（幂等，重推和回放会再跑）；提审、撤回成功后经 `Deps.Events` 发 `wxc_audit_submit`/`wxc_audit_withdraw`（`events.go`） | `NewService(Deps)`、`Slots`/`ListVersions`/`Commit`/`QRCode`/`SubmitAudit`/`SetAutoRelease`/`WithdrawAudit`/`Release`/`HistoryVersions`/`Revert`/`SyncFromWeixin`/`Domains`/`SetDomains`/`Privacy`/`UploadPrivacyFile`/`SetPrivacy`/`Drafts`/`Templates`/`AddTemplate`/`DeleteTemplate`、`NewAuditSuccessHandler`/`NewAuditFailHandler`/`NewAuditDelayHandler`、`WxClient`/`VersionStore`/`ProfileStore`/**`EventSink`**/`ComponentTokenProvider`/`AuthorizerTokenProvider` 接口、`ErrNotMiniProgram`/`ErrNoTrialVersion`/`ErrAuditInProgress`/`ErrNoAuditing`/`ErrNoApprovedVersion`/`ErrMissingAppID`。版本仓储在 `mpversion`，模板可见性仓储在 `visibility.go` |
 | **小程序版本流水** | `internal/mpversion/` | `mp_version` 表读写 | `NewRepository`、`Insert`/`GetByID`/`Latest`/`LatestByStage`/`List`/`Count`/`Update`、`Stage*` 六个常量、`ErrNotFound`。无 handler/service |
