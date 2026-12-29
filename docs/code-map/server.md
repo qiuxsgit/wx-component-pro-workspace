@@ -378,7 +378,7 @@ token 字段时，直接序列化会静默泄露。同理 `authorizers/:appid` �
 | GET | /analytics/ads/{metrics/:metric,trend,insights,insights/:rule/evidence,contributions,accounts/:appid,units,efficiency} | `internal/analytics/{ads,insights,service}.go` | 仅收益权限可查账，访问效率和联动洞察另验访问权限 |
 | GET | /analytics/ads/{settlement-totals/:metric,settlements,settlements/:id} | `internal/analytics/ads.go` | 按半月账期去重。金额单位核实前仅返回状态和明细类型 |
 | GET | /analytics/publisher/{metrics/:metric,trend,insights,insights/:rule/evidence,contributions,accounts/:appid,units,efficiency,daily,inventory,settlement-totals/:metric,settlements,settlements/:id} | `internal/userapi/analytics.go`、`internal/analytics/{service,ads,wechat_ads}.go` | 自营广告收益及明细，独立使用 `publisher_*` 快照。同步状态传 `scope=publisher`。自营和代运营收入不合并。 |
-| GET / POST | GET /analytics/sync/{status,accounts}、POST /analytics/sync | `internal/analytics/{service,sync}.go` | 同步进度、账号状态和所有者补同步，审计 `analytics.sync` |
+| GET / POST | GET /analytics/sync/{status,accounts}、POST /analytics/sync | `internal/userapi/analytics.go`、`internal/analytics/{service,sync,model}.go` | 所有者补同步与定时任务共用 Redis 串行锁。`Accept: text/event-stream` 下 POST 逐账号推送类型、日期与结果，GET `status` 通过 `Service.Watch` 等待已有任务结束。JSON 状态区分已查询 `queried` 和数据齐全 `covered`，`accounts` 列出详情。审计 `analytics.sync` |
 | PUT | /open-accounts/:id | `internal/userapi/open_accounts.go` | 所有者修改本空间名称 |
 | DELETE | /open-accounts/:id | `internal/userapi/open_accounts.go` | `deleteOpenAccount` 限所有者删除本空间空分组，有当前绑定或指向该组的待核实关系时拒绝，记录 `open_account.delete` |
 | POST | /authorizers/:appid/open-account/refresh | `internal/userapi/open_accounts.go` | `authorizer.authorize` 或 `open_account.manage`，核实目标账号 |
