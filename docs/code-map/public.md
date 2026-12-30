@@ -13,7 +13,7 @@
 | `/products/official-account/`、`/products/mini-program/`、`/products/team/`、`/products/open-platform/` | `src/pages/products/[slug].astro` | 由 `products` 生成公众号运营、小程序管理、团队协作和开放能力四页 |
 | `/ai/`、`/developers/` | `src/pages/ai.astro`、`src/pages/developers.astro` | AI 创作详情、开发者中心。令牌文档 `#test` 直接显示在线测试表单 |
 | `/services/`、`/about/`、`/contact/` | `src/pages/{services,about,contact}.astro` | 产品索引兼容 `#authorization`、`#release` 和 `#events`，另有关于与联系信息 |
-| `/docs/`、`/docs/access-keys/`、`/docs/signature/`、`/docs/api/authorizer-access-token/` | `src/pages/docs/[...slug].astro` | `getStaticPaths` 按 JSON 生成接入指南、访问密钥、签名与鉴权及令牌接口独立页面。各页顶部由 `src/scripts/site.ts` 填入可复制的服务商接口地址（`integration_origin`），`src/scripts/docs.ts` 复制 Markdown 时同步带上该地址 |
+| `/docs/`、`/docs/access-keys/`、`/docs/signature/`、`/docs/api/authorizer-access-token/`、`/docs/api/code2session/` | `src/pages/docs/[...slug].astro` | `getStaticPaths` 按 JSON 生成接入指南、访问密钥、签名与鉴权、令牌接口和小程序登录换码独立页面。各页顶部由 `src/scripts/site.ts` 填入可复制的服务商接口地址（`integration_origin`），`src/scripts/docs.ts` 复制 Markdown 时同步带上该地址 |
 | 未知路径 | `src/pages/404.astro` | 构建为 `dist/404.html`，由 Nginx `error_page 404` 返回。**不是 SPA**，不回落 `index.html` |
 
 `build.format: 'directory'`：`/about` → `dist/about/index.html`（`astro.config.mjs`）。
@@ -27,8 +27,8 @@
 | `src/components/{ProductIllustration,ProductDetail,GuideLinks,Mark}.astro` | 静态工作台示意、产品详情、导航列表与线性图标 |
 | `src/components/{RegisterLink,StartSection}.astro` | 共用 `data-register` 操作及注册说明，工作台地址不可用时隐藏 |
 | `src/components/CustomerCases.astro`、`src/scripts/{cases,gallery}.ts` | `renderCases` 过滤不可用图片，按上架顺序生成案例，处理入口与锚点。`caseImageResolver` 在签名接近过期时按需刷新图集地址。`openGallery` 支持总览、单张环形切换和独立扫码弹层 |
-| `src/components/TokenExamples.astro` | 令牌接口示例、响应与测试表单。`src/scripts/site.ts` 更新 `integrationOrigin` 并通知示例和在线测试同步使用配置地址。交互由 `src/scripts/docs.ts` 的 `loadDocs` 和 `enableTester` 绑定 |
-| `src/scripts/document.ts`、`src/scripts/token.ts` | `requestExample` 为代码区和 `markdown` 填入实际根地址，`signingInput` 展示测试向量，`tokenRequest` 返回直连服务商的 Request，使用 Web Crypto 对路径与参数签名。测试见 `src/scripts/token.test.ts` |
+| `src/components/TokenExamples.astro` | 令牌与换码接口共用示例和响应。只有令牌接口提供在线测试表单。`src/scripts/site.ts` 更新 `integrationOrigin` 并通知示例和在线测试同步使用配置地址。交互由 `src/scripts/docs.ts` 的 `loadDocs` 和 `enableTester` 绑定 |
+| `src/scripts/document.ts`、`src/scripts/token.ts` | `endpointFor` 按文档路径选择签名向量、请求和响应示例，`requestExample` 为代码区和 `markdown` 填入实际根地址，`signingInput` 展示测试向量，`tokenRequest` 返回直连服务商的 Request，使用 Web Crypto 对路径与参数签名。测试见 `src/scripts/{token,code2session}.test.ts` |
 | `src/components/WechatFollow.astro` | `Footer.astro` 和 `pages/contact.astro` 共用的公众号二维码、名称与引导语。未配置时隐藏。 |
 | `src/components/Footer.astro` | `#foot` 共用页脚。公众号关注区、版权、居中 ICP 及公安图标与编号。先用构建值，接口返回有效 ICP 后由 `setFilings` 整组替换 |
 
@@ -53,6 +53,6 @@
 | `scripts/deploy.sh` | 自检 Node ≥ 24 → 校验目标路径 → `npm ci` + `npm run build`（含 `astro check`）→ `npm run test:dist` → 写 `dist/version.json` → 两趟 rsync（先传后删，`--delete`）→ 目标机校验 `index.html` 引用的 `/_astro/*` 齐全 |
 | `Dockerfile` / `docker/nginx.conf` | `node:24` 构建后为 `dist/` 补齐文件读取和目录遍历权限，供 `nginx:alpine` 的非特权工作进程读取。未知路径回 `404.html`。`/api/public/v1/site` 和 `/api/v1/integration/authorizer-access-token` 精确代理到 `API_UPSTREAM`。 |
 | `scripts/build.mjs`、`scripts/filing.mjs` | 素材清单 `src/config/site-assets.json`。严格构建必须设置 `SITE_PUBLIC_URL`，由 `loadFiling` 读取目标站点备案快照，检查编号和查询链接 |
-| `scripts/check-dist.mjs`、`scripts/filing.test.mjs`、`src/scripts/{site,cases,gallery}.test.ts` | 构建后执行 `npm run test:dist` 检查 15 个页面及站内深链。`npm run test` 覆盖备案预检、会话、图片失效和轮播 |
+| `scripts/check-dist.mjs`、`scripts/filing.test.mjs`、`src/scripts/{site,cases,gallery}.test.ts` | 构建后执行 `npm run test:dist` 检查 16 个页面及站内深链。`npm run test` 覆盖备案预检、会话、图片失效和轮播 |
 
 Nginx 片段（`try_files $uri $uri/ =404` + `error_page 404 /404.html`、`/_astro/` 长缓存）见 `README.md`。
