@@ -25,7 +25,7 @@
 
 控制台和 OA 必须位于同站不同 HTTPS 主机，不共享父域 Cookie。在管理端「平台设置 → 系统设置」维护微信工作台地址和公众号工作台地址。OA 服务按请求通过签名接口读取，读取失败时拒绝交接。控制台 `GET .../oa-entry` 校验入口并返回 `oa_origin`；`/oa-entry` 或 OA 深链发起 `GET /api/oa/v1/handoff/start`。OA 生成每次随机的 state 和浏览器证明，将证明与目标放入独立的 `__Host-` HttpOnly 临时 Cookie（10 分钟），只把挑战摘要、state、工作空间 ID、AppID 与栏目带回固定控制台。登录后保留该结构化目标，不接收外部回跳 URL。
 
-控制台同源 `POST .../oa-entry` 签发 60 秒一次性短码。浏览器表单将短码和 state POST 到 OA `/api/oa/v1/handoff/complete`；OA 校验来源和临时 Cookie 后通过 HMAC `POST /api/v1/internal/oa/handoff` 兑换。服务商原子消费、核对证明、原会话和当前归属，返回仅用于 OA 的会话引用。同一原会话和 OA 来源的多标签页共享一个有效代际；使用条件原子续期，过期后再次交接生成新随机代际，不恢复之前过期的引用。OA 以 `__Host-wxcp_oa_session` 保存引用，303 到 `/tenants/:tid/authorizers/:appid` 的概览、`access-keys`、`docs`、`fans`、`analytics`、`menu`、`auto-reply`、`editor` 或具体内容子页。交接的 `page` 使用完整标识 `content/drafts`、`content/wechat-drafts`、`content/materials`、`content/records` 或 `content/settings`。表单可另带白名单业务查询 `query`，发布记录仅允许 `job`，编辑器允许 `draft_id` 或 `media_id` 之一，平台稿还可携带成对的 `mcp_push` 与 `mcp_revision`。旧 `page=content` 和 `view` 无效。不把短码放到 URL、存储或日志。回跳标记仅用于避免 Cookie 不可用时的重定向循环，不参与鉴权。
+控制台同源 `POST .../oa-entry` 签发 60 秒一次性短码。浏览器表单将短码和 state POST 到 OA `/api/oa/v1/handoff/complete`；OA 校验来源和临时 Cookie 后通过 HMAC `POST /api/v1/internal/oa/handoff` 兑换。服务商原子消费、核对证明、原会话和当前归属，返回仅用于 OA 的会话引用。同一原会话和 OA 来源的多标签页共享一个有效代际；使用条件原子续期，过期后再次交接生成新随机代际，不恢复之前过期的引用。OA 以 `__Host-wxcp_oa_session` 保存引用，303 到 `/tenants/:tid/authorizers/:appid` 的概览、`access-keys`、`docs`、`fans`、`analytics`、`menu`、`auto-reply`、`subscription-notices`、`template-messages`、`editor` 或具体内容子页。交接的 `page` 使用完整标识 `content/drafts`、`content/wechat-drafts`、`content/materials`、`content/records` 或 `content/settings`。表单可另带白名单业务查询 `query`，发布记录仅允许 `job`，编辑器允许 `draft_id` 或 `media_id` 之一，平台稿还可携带成对的 `mcp_push` 与 `mcp_revision`。旧 `page=content` 和 `view` 无效。不把短码放到 URL、存储或日志。回跳标记仅用于避免 Cookie 不可用时的重定向循环，不参与鉴权。
 
 服务商 `/api/v1/internal/oa/{site,origins,session,handoff,account,authorizer-token,oauth-exchange}` 沿用独立签名。`site` 读取公开品牌，OA 通过 `GET /api/oa/v1/site` 对外提供平台名称、图标和公众号关注信息。`origins` 同时返回 `console_origin`、`oa_console_origin` 与 `oa_auth_origin`。网页授权按请求读取最后一项，用于生成授权链接、构建 H5 回跳和校验浏览器来源。`session` 仅接受 OA 引用，实时验证原会话、成员和账号，按确认的有效期续期。退出、修改密码或撤权后下次请求即拒绝；401 重新登录，403 说明无权访问，不自动跳转。缺少任一工作台地址时停用入口，OA 不接受控制台的 `wxcp_user_session`。接入密钥和在途授权继续绑定发放时的账号归属版本。
 
@@ -38,6 +38,21 @@
 服务商的 `/api/v1/internal/oa/operations` 只提供工作空间、已分配账号、转发设置、点数、项目只读数据和文本 Agent 调用。签名接口 `/storage` 按 `prepare`、`confirm` 签发直传表单并确认上传，按统一文件 ID 签发限时地址，`/audit` 记录成员操作。生图按 `/images/quote`、`/images/jobs`、`/images/jobs/query` 三个签名 POST 报价、创建和查询。提交时带回报价标识和确认点数，跨服务响应丢失时使用同一请求 ID 找回。成功结果只传文件引用和元数据。OA 使用登录会话对应的账号绑定版本隔离文章关联。申请草稿上传或读取凭证时携带 `tenant_id`、`appid`、`binding`。服务商复核当前归属并限定工作空间草稿目录。普通预览用 `preview`，需要前端读取图片内容时用 `fetch` 取得最终公网 OSS 签名地址，上传微信用 `wechat` 请求服务端地址。GFS 使用内网，OSS 按内网开关选择。运行时读取管理端模型和提示词配置。服务商不查询 OA 数据表。
 
 服务商经 `OA_SERVICE_URL` 将解密后的消息和发布结果交给 OA。微信消息匹配命中时服务商加密回包，未命中交下游。回放和不支持被动回复的事件直接下推。OA 处理失败沿用重推约定。生图无 Webhook。服务端之间使用既有服务凭据签名，两个方向路径及 Redis nonce 前缀分别独立。见[迁移和切换](oa-deployment.md#运营数据切换)。
+
+## 认证服务号通知
+
+微信工作台从账号页交接到公众号工作台，`page` 分别为 `subscription-notices`（订阅通知）和 `template-messages`（模板消息）。沿用上面的运营会话与写请求头，运营 API 在 `operations` 后追加 `/tenants/:tid/authorizers/:appid` 和对应栏目路径。管理端从服务商账号详情进入同名页签。接口见[公众号代码地图](code-map/oa.md#服务号通知)。
+
+- 已分配账号的成员可读模板。工作空间所有者默认可写，可在团队分别授予管理员或普通成员 `oa.subscribe.manage`、`oa.subscribe.send`、`oa.template.manage`、`oa.template.send`。管理控制添加和删除，发送控制可选目标与单人测试。小程序在微信工作台本地使用 `mp.subscribe.manage` 和 `mp.subscribe.send`。
+- 服务商把管理端操作和[签名代发](integration.md#单条微信通知代发)经签名 `POST /internal/oa/messages` 交给 OA，明确账号、空间、归属版本、调用者、通道和操作。OA 工作台直接在 OA 执行。OA 通过签名 `POST /api/v1/internal/oa/message-access` 向服务商复核 `session`、`admin` 或 `access_key` 身份及授权，密钥仅允许发送。OA 在取令牌前和实际调用微信前核对认证、权限集和账号范围。
+- 管理员和成员均从当前空间可访问的已授权小程序中选择目标，测试发送携带列表返回的 `ownership` 作为 `target_ownership`。代发由服务商取快照。目标撤权、转移后再转回均需重新选择。微信端关联另行核实。
+- 订阅通知从公共库按顺序选 2 至 5 个不同关键词并填写 1 至 15 字场景。传统模板从公众平台查编号，按编号与所需关键词原名顺序添加。模板实时读取微信。添加成功后若回读失败，复制已返回的私有模板 ID，单独刷新列表。增删结果未知先刷新核实。单人测试会真实发送，确认前核对账号、收件人、字段和跳转。受理、拒绝、结果未知分开记录，操作审计排除 OpenID、正文、链接参数、凭据和微信原始异常。
+
+### 通知发布与验收
+
+先核对双向服务地址和签名配置，建议先部署 OA Server，再部署服务商，双方实例全部更新后再开放管理端、微信工作台、公众号工作台及业务代发。服务商发版时归档 `sqls/develop/develop.sql`，由目标环境流水线先给 `tenant_access_key` 增加三个默认关闭的代发开关，成功后再滚动部署。禁止手工执行远程 SQL。OA 本次无新增表。
+
+本地模拟未覆盖真实发布和微信端行为。上线按流水线日志确认增量执行与旧密钥默认值。另获授权后用专用账号、模板和收件人分别验证模板增删、单人测试、签名代发、手机收信、网页与小程序跳转，重点核对订阅通知的 `page` 映射和关联限制。一次性模板每次发送前重新确认订阅机会。
 
 ## 工作空间统计同步
 

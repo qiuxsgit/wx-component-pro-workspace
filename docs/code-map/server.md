@@ -206,6 +206,10 @@ ticket 每 10 分钟一推可自然补齐，**授权事件不会**。**窗口不
 |🔒| POST | /platform/template-imports/:id/resolve | 管理员会话 | 重查微信列表，或明确选择候选模板并确认归属 |
 |🔒| DELETE | /platform/template-imports/:id | 管理员会话 | 重查后结束微信未确认且无候选的入库记录 |
 |🔒| DELETE | /platform/templates/:id | 管理员会话 | 拦截待确认版本；删除微信模板后清理本地归属和已完成入库记录 |
+|🔒| GET | /authorizers/:appid/{subscribe-messages,subscription-notices}/{categories,public-templates,keywords} | 管理员会话 | 两种订阅的类目、公共模板和关键词。所有通知路由带查询参数 `tenant_id`，校验当前账号绑定 |
+|🔒| GET | /authorizers/:appid/{subscribe-messages,subscription-notices,template-messages}/templates | 管理员会话 | 微信私有模板列表 |
+|🔒| GET | /authorizers/:appid/{subscription-notices,template-messages}/targets | 管理员会话 | 服务号可跳转的同空间小程序和归属版本 |
+|🔒| POST | /authorizers/:appid/{subscribe-messages,subscription-notices,template-messages}/{templates,templates/delete,test-send} | 管理员会话 | 选用、删除、单人测试。通道由路由指定 |
 |🔒| GET | /authorizers/:appid/slots | 管理员会话 | **四个并行区域** `{trial,auditing,approved,released}`，任一为 null 即该格为空 |
 |🔒| GET | /authorizers/:appid/versions | 管理员会话 | 版本流水分页 |
 |🔒| GET | /authorizers/:appid/audits | 管理员会话 | 只列提审过的行（`audit_id <> 0`） |
@@ -319,10 +323,12 @@ token 字段时，直接序列化会静默泄露。同理 `authorizers/:appid` �
 | HMAC | POST | /internal/oa/images/{quote,jobs,jobs/query} | `internal/userapi/oa_images.go` | 报价、按请求键创建任务、按任务或请求 ID 查询。交付文件引用，密钥留在服务商。 |
 | HMAC | POST | /internal/oa/site | `internal/userapi/oa_integration.go`、`cmd/server/tenant_auth.go` | `oaSite` 核验签名后调用 `settings.PublicSite`，为公众号工作台读取管理端配置的公开品牌。 |
 | HMAC | POST | /internal/oa/origins | `internal/userapi/oa_integration.go` | 请求体 `{}`，返回系统设置中的 `console_origin`、`oa_console_origin` 和 `oa_auth_origin`。 |
+| HMAC | POST | /internal/oa/message-access | `internal/userapi/oa_integration.go`、`internal/userapi/oa_message_access.go` | `oaMessageAccess` 核验服务号绑定，`checkMessageActor` 按成员、平台管理员、访问密钥复核权限与跳转目标 |
 | HMAC | POST | /internal/oa/handoff | `internal/userapi/oa_handoff.go` | 服务商一次性消费短码，核验浏览器绑定、原会话、账号归属和成员，返回 OA 专用引用；`oaSession` 每次回查原会话。 |
 | HMAC | POST | /internal/oa/mcp-access、/internal/oa/mcp-confirm | `internal/userapi/oa_mcp.go` | 按操作人、令牌版本、工具与账号归属核验权限。整组推送由 OA 登录会话核验用户并消费一次性确认请求。 |
 | HMAC | POST | /internal/oa/task-access、/internal/oa/sync-accounts | `internal/userapi/oa_integration.go`、`internal/authorizer/tenants.go` | `oaTaskAccess` 不依赖浏览器会话，重新核验创建人、角色、账号分配和绑定。 `SyncAccounts` 按 AppID 游标读取已授权账号的当前归属，供 OA 定时同步。 |
 | HMAC | POST | /internal/oa/{session,account,authorizer-token,oauth-exchange} | `internal/userapi/oa_integration.go` | 完整前缀 `/api/v1`，只供平台内部，独立 Redis nonce 命名空间；核验会话、权限和归属版本。`session` 同时返回昵称、脱敏手机号、空间名称和可访问账号的头像。网页能力另验权限集 4。operations 用于核对运营归属、获取或刷新授权方令牌。会话、任务核验与运营账号查询返回权限集、服务号及认证标识。`oaTokenError` 将微信 61004 映射为 `SubOAIPDenied`（50202），不透传原始报错。 |
+| HMAC | POST | /integration/messages/send | `internal/userapi/access_keys.go`、`internal/userapi/message_send.go` | `sendMessage` 校验 `sendInput`、开关、范围与签名，`sendMP` 本地发送，`sendOA` 交 OA。见[代发契约](../integration.md#单条微信通知代发) |
 | 🔒 | POST | /integration/authorizer-access-token | `internal/userapi/access_keys.go` | `exchangeAccessKey` 使用[公共库](common.md)的 `accesskey.Parse` 和 `Signature.Verify` 校验 HMAC-SHA256 签名（方法、路径、AccessKey、时间戳、随机数、原始 JSON 正文），`Cache.SetNX` 按密钥和随机数防重放，返回 `data.access_token`。由 `cmd/server/tenant_auth.go` 注入 `KeyBox`、缓存、授权方令牌提供器与令牌审计。 |
 | 🔒 | POST | /integration/code2session | `internal/userapi/{access_keys,mp_users}.go` | `exchangeLoginCode` 校验签名、换码开关和小程序范围，复用 `cmd/server/tenant_auth.go` 注入的 `registry.Code2Session`，复核后记录用户 |
 | 🔒 | POST | /integration/unionid | `internal/userapi/unionid.go` | `lookupUnionID` 校验签名、开关和账号范围，实时核实关系，按版本读取小程序映射或调用 `internal/oaclient/client.go` 的 `UnionID`，返回前复核。 |
@@ -408,6 +414,8 @@ token 字段时，直接序列化会静默泄露。同理 `authorizers/:appid` �
 
 | METHOD | 路径 | 权限 |
 |------|------|------|
+| GET | /subscribe-messages/{categories,public-templates,keywords,templates} | 已分配账号的成员。公共库按 `category_id`、`start`、`limit` 分页，关键词按 `tid` 查询 |
+| POST | /subscribe-messages/{templates,templates/delete,test-send} | 添加和删除需 `mp.subscribe.manage`，测试需 `mp.subscribe.send`。带 `X-Workspace-Request: 1`，执行前复核归属与权限。服务号成员请求走 [OA 运营接口](oa.md#服务号通知) |
 | GET | /、/funcinfo、/slots、/versions、/audits、/history-versions、/qrcode | 已通过归属及分配检查的成员 |
 | GET / POST | /oa/basic-info | 按归属与分配 GET 读取公众号、服务号资料。POST 子路径 /avatar、/signature 需 `oa.profile.manage` 和 `X-Workspace-Request: 1`，写前复核账号归属。头像仅接收 2 MB 以内方图，上传微信临时素材 |
 | GET | /basic-info、/basic-info/search | 按归属与分配查看。资料用权限集 30，微信搜索用 18。审核查询失败不影响资料 |
@@ -494,6 +502,9 @@ token 字段时，直接序列化会静默泄露。同理 `authorizers/:appid` �
 | 平台授权方与模板项目 | `internal/adminapi/ownership.go`、`templates.go`、`template_projects.go`、`template_imports.go` | 平台强制迁移、项目配置、模板归属和入库确认 | `moveOwnership`、`platformTemplateProjects`、`platformAssignTemplateProject`、`platformResolveTemplateImport` |
 | 租户邀请 | `internal/tenant/invitations.go` | 查待办邀请、发出或撤回邀请、按手机号加入租户。个人邀请列表和接受操作仅适用于启用的租户 | `ListInvitations`/`ListPendingInvitations`、`Invite`/`RevokeInvitation`/`RespondInvitation` |
 | 开放平台账号 | `internal/openaccount/{service,repository,identity}.go` | `Scope` 标识租户、账号及归属版本，`Snapshot` 标识状态和绑定版本。按账号串行核实与写入，`Group`、`Relation` 供工作台展示 | `Service.Resolve/Current/Apply`、`Repository.List/Rename/Delete`、`Service.Capture/SaveMP/LookupMP/VerifyUnionID` |
+| 小程序订阅消息 | `internal/adminapi/subscribe_message.go`、`internal/mpdev/subscribe_message.go`、`pkg/wxopen/subscribe_message.go` | `subscribeRoutes` 供管理端和工作台复用。`internal/bootstrap/assemble.go` 注入 `SubscribeClient`，`subscribeCall` 核验权限集 18 和令牌 | `AddSubscribeInput`、`SubscribeMessage`、`SendSubscribeMessage` |
+| 服务号通知 | `internal/adminapi/mp.go`、`internal/adminapi/oa_messages.go`、`internal/oaclient/messages.go` | `registerOAMessages` 注册两类服务号操作。`cmd/server/main.go`、`cmd/server/tenant_auth.go` 注入 `OAMessages`，签名调用 OA `POST /internal/oa/messages` | `MessageRequest`、`Client.Messages`、`MessageResult` |
+| 通知范围和审计 | `internal/tenant/message_targets.go`、`internal/tenantperm/perm.go`、`internal/oplog/model.go` | `MessageTarget` 按空间、授权和归属版本核对目标。`MessageAudit` 记录安全摘要，`internal/userapi/operation_log.go` 接受 `actor_type=3`。结果未知见 `internal/httpx/subcode.go` | `CheckMessageTarget`、`CheckPlatformMessageTarget`、`CheckKeyMessageTarget`、`ActorAccessKey`、`SubMessageResultUnknown` |
 | 工作空间访问密钥 | `internal/tenant/access_keys.go` | `AccessKey`、`AccessKeyConfig`，读写密钥与账号范围，取令牌前后检查有效性 | `ListAccessKeys`、`SaveAccessKey`、`RevokeAccessKey`、`CheckAccessKey`、`CheckUnionIDKey`、`CheckCode2SessionKey` |
 | 授权方分配 | `internal/tenant/assignments.go` | 查询 user 的授权方分配并整组替换 | `ListMemberAuthorizers`/`ReplaceMemberAuthorizers`/`HasMemberAuthorizer` |
 | 公众号服务调用 | `internal/oaclient/client.go`、`internal/bootstrap/assemble.go` | `Client.Handle` 交付公开发布与群发结果，`Delivery.HandleWithReply` 向 OA `/fans` 交付关注和取关事件，并为有效公众号请求规则匹配。消息加密回包和下游分发仍由服务商执行 | `OA_SERVICE_URL` |
@@ -731,7 +742,7 @@ AppId 校验用**解密后**返回的 appid，而非外层未签名信封里的 
 | `open_account`、`open_account_binding` | `internal/openaccount/repository.go` | 空间内按 OpenAppID 唯一的分组，按授权方保存归属、绑定版本与核实状态 |
 | `mp_login_user` | `internal/openaccount/{mp_login,mp_users}.go` | 内网和签名换码共用 `CollectMPLogin`，`RecordMPLogin` 按空间、小程序、归属版本和 OpenID 累计。`ListMPUsers` 仅关联当前有效绑定的无冲突 UnionID |
 | `mp_union_identity` | `internal/openaccount/identity.go` | 按 `(binding_id,openid)` 唯一，保存小程序 UnionID 及冲突标记 |
-| `tenant_access_key` | `internal/tenant/access_keys.go` | 工作空间 AccessKey、AES-GCM 加密的 `secret_enc`、有效期、吊销时间、版本及默认关闭的 `allow_unionid` |
+| `tenant_access_key` | `internal/tenant/access_keys.go` | 工作空间 AccessKey、AES-GCM 加密的 `secret_enc`、有效期、吊销时间、版本及默认关闭的 `allow_unionid`、`allow_code2session`。本次 `sqls/develop/develop.sql` 新增 `allow_subscribe_send`、`allow_oa_subscribe_send`、`allow_oa_template_send`，均默认关闭。由 `CheckMessageKey` 和 `CheckMessageKeyID` 核验 |
 | `access_key_authorizer` | `internal/tenant/access_keys.go` | 取令牌与开启 UnionID 查询共用的 AppID 范围 |
 | `member_authorizer` | `internal/tenant/assignments.go` | user 的授权方分配 |
 | `tenant_invitation` | `internal/tenant/invitations.go` | 手机号邀请和处理状态 |

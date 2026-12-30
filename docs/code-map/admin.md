@@ -47,6 +47,7 @@
 |🔒| `/customers/tenants/:tid/authorizers/:appid/versions` | 同上 | `features/account/AccountVersionsPage` | `/slots`、`/versions`、`/qrcode`、`/commit`、`/audit`、`/release`、`/revert`、`/sync` |
 |🔒| `/customers/tenants/:tid/authorizers/:appid/audits` | 同上 | `features/account/AccountAuditsPage` | `/audits` |
 |🔒| `/customers/tenants/:tid/authorizers/:appid/basic-info` | 同上 | `features/account/AccountProfilePage` → `ProfileEditDialog`、`AvatarCrop` | `src/lib/queries.ts` 的 `useMPProfile`、`useMPSaveProfile` 按账号类型选择资料接口。公众号和服务号走 `/oa/basic-info`，支持头像裁剪和简介修改。小程序走 `/basic-info`，另有名称检测与审核、`useMPSearch` 搜索设置。额度计算在 `src/lib/mpProfile.ts` |
+|🔒| `/customers/tenants/:tid/authorizers/:appid/{subscribe-messages,subscription-notices,template-messages}` | 同上 | `src/features/account/NotificationsPage.tsx` | `src/app/router.tsx` 指定 `mp_subscribe`、`oa_subscribe`、`oa_template`。模板管理、目标选择和单人测试 |
 |🔒| `/customers/tenants/:tid/authorizers/:appid/filing` | 同上 | `features/account/AccountFilingPage` → `FilingForm`、`FilingFields`、`useFilingDraft` | `src/lib/queries.ts` 的 `useFilingOverview`、`useFilingDetail`、`useFilingActions` 和 `useFilingDictionaries` 对接 `/authorizers/:appid/filing`，按页面 `tenant_id` 核对归属。与微信工作台共用申请及材料。 |
 |🔒| `/customers/tenants/:tid/authorizers/:appid/categories` | 同上 | `features/account/AccountSettingsPage` → `CategoryEditor` | `src/lib/categories.ts` 查询服务类目、额度、资质要求及提交变更。`features/account/CertificateUpload.tsx` 负责拖放、预览和更换资质图片。更换类目走新增申请，保留原类目。`AuditDialog` 用 `useAuditCategories` 读 `/categories/audit` 生成代码提审的 `item_list` |
 |🔒| `/customers/tenants/:tid/authorizers/:appid/domain` | 同上 | `features/account/AccountSettingsPage` → `DomainEditor`、`BusinessDomainEditor` | `/domain` 维护服务器域名，`/business-domain` 增删业务域名。两类分别显示已保存和生效列表。共用 `DomainPicker` 选择服务商域名或就地登记，保存小程序时单独提交 |
@@ -60,7 +61,7 @@
 `WorkspaceAccountLayout` 先按 `GET /tenants/:tid` 返回的完整列表确认账号归属，再挂载详情与子页面。
 
 **账号区页签按类型分**（`AccountLayout`）：`account_type === 2`（小程序）才渲染
-认证与备案、版本与发布、审核记录、服务类目、域名和隐私六页。
+认证与备案、版本与发布、审核记录、服务类目、域名、隐私和订阅消息。认证服务号通过 `isServiceAccount` 判断，显示订阅通知和模板消息。
 
 「概览」「基本信息」「权限集」「事件下推」适用于公众号和小程序。
 
@@ -103,6 +104,7 @@
 | 类名合并 | `src/lib/utils.ts` | shadcn 原语层的 `clsx` + `tailwind-merge` | `cn` |
 | 主题 | `src/lib/theme.ts`、`src/app/router.tsx`、`src/app/AppShell.tsx` | `index.html` 首帧读取 `localStorage`；`AppRoutes` 持有主题偏好并监听系统外观，`AppShell` 左栏底部提供亮色、跟随系统、暗色三档 | `useTheme` |
 | 装配 | `src/main.tsx`、`src/app/Providers.tsx` | `QueryClient`（`retry:false`、`staleTime` 30s）+ `createBrowserRouter` 和 `RouterProvider` | `Providers` |
+| 微信通知 | `src/lib/notifications.ts`、`src/lib/queries.ts`、`src/lib/types.ts` | `NotificationScope` 按空间、账号、通道区分请求和缓存，`notificationPath` 带 `tenant_id`，`templateFields` 解析占位符 | `useNotificationList`、`useNotificationWrite`、`NotificationKind`、`NotificationLists` |
 | 客户管理数据 | `src/lib/queries.ts`、`src/lib/types.ts` | 客户账号、租户及默认额度查询与编辑。手机号查看走独立 POST | `useCustomerAccounts`、`usePlatformTenants`、`usePlatformTenant`、`usePlatformSettings`、`requestAccountPhone` |
 | 模板项目 | `src/lib/queries.ts`、`src/lib/types.ts` | `CodeTemplate.project` 是范围来源，未归项目为 null。模板库分别读取普通、标准，平台上传保留原查询方式 | `TemplateProject`、`TemplateImport`、`useTemplateProjects`、`useSaveTemplateProject`、`useAssignTemplateProject`、`useResolveTemplateImport` |
 | 服务商域名 | `src/lib/queries.ts`、`src/lib/types.ts`、`src/features/platform/domainValues.ts` | `/platform/domains/:kind` 依次读取服务器、业务域名。发布前重读完整列表，`/platform/domains/publish` 返回逐类结果 | `useComponentDomains`、`useChangeComponentDomains`、`getDomainConfirmFile`、`usePublishComponentDomains`、`publishPreview` |

@@ -79,6 +79,20 @@
 
 下表路径均加前缀 `/api/oa/v1/tenants/:tid/authorizers/:appid/operations`。外层和内层账号必须一致，OA Server 在本地校验角色权限。微信调用在 `pkg/wxopen/{official_account,official_menu}.go`，`internal/httpapi/audit.go` 回传操作记录。
 
+### 服务号通知
+
+运营前缀后追加 `/tenants/:tid/authorizers/:appid`，再追加下表路径。`internal/httpapi/operations.go` 用 `internal/userapi/notifications.go` 的 `NotificationRoute` 核对白名单，`registerNotifications` 注册成员请求。
+
+| 方法 | 路径 | 操作 |
+| --- | --- | --- |
+| GET | /subscription-notices/{categories,public-templates,keywords} | 订阅通知类目、公共模板、关键词 |
+| GET | /{subscription-notices,template-messages}/{templates,targets} | 我的模板、可跳转小程序。目标列表要求对应发送权限 |
+| POST | /{subscription-notices,template-messages}/{templates,templates/delete,test-send} | 添加、删除、单人测试。权限前缀分别为 `oa.subscribe`、`oa.template`，管理用 `.manage`，测试用 `.send` |
+
+- OA Web 的 `src/routes.ts`、`src/router.tsx`、`src/Workbench.tsx` 和 OA Server 的 `internal/httpapi/handoff.go` 识别两个栏目。`src/pages/Operations.tsx` 的 `SubscriptionPage`、`TemplatePage` 加载 `src/pages/Notifications.tsx`，字段与接口见 `src/lib/notifications.ts`、`src/lib/api.ts`。
+- 服务商调用独立签名入口 `POST /internal/oa/messages`，见 `internal/httpapi/internal.go` 的 `RegisterInternal` 与 `internal/httpapi/notifications.go` 的 `messageHandler`。与成员操作共用 `internal/notification/service.go` 的 `Service.Run`、`Execute`。装配见 `cmd/server/main.go`。
+- `internal/provider/access.go` 的 `MessageGrant`、`Client.MessageAccess` 回查服务商的身份、归属及目标权限。`pkg/wxopen/notifications.go` 负责模板和 `SendNotification`，按通道选择 `subscribe/bizsend` 或 `template/send`。写结果未知由 `internal/httpx/subcode.go` 定义 `SubMessageResultUnknown`（50203）。[双向调用约定](../oa-integration.md#认证服务号通知)
+
 ### 公众号自动回复（`/tenants/:tid/authorizers/:appid`）
 
 `internal/userapi/official_reply.go` 的 `registerOfficialReply` 注册以下接口。`cmd/server/main.go` 注入 OA 配置仓库。PUT 和 POST 要求 `X-Workspace-Request: 1`，审计不保存请求正文。

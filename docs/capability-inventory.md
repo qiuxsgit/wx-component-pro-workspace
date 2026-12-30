@@ -30,6 +30,8 @@
 
 ## 最近完成
 
+- [x] **三类微信通知**（2026-12-30）。管理端、微信工作台和公众号工作台按账号类型支持模板管理及单人测试。工作空间密钥可分别开启[单条微信通知代发](integration.md#单条微信通知代发)，取令牌直发流程不变。受理不代表送达，结果未知不重发。本地模拟验证版本为服务商 `aaa126e`、OA Server `eade0b4`、管理端 `0.1.0 cf62c12`、微信工作台 `a65e3e3`、OA Web `3f36e0e`。待[流水线和真实微信验收](oa-integration.md#通知发布与验收)。
+
 - [x] **公众号和服务号基本信息**（2026-12-29）。微信工作台和管理端在账号详情查看资料、修改头像与简介。需微信账号服务权限集 3，工作台修改另需所有者或 `oa.profile.manage`，新空间管理员默认开启。修改后回读微信资料与额度，名称只读。已通过本地模拟验证，真实微信联调待完成。
 
 - [x] **小程序认证与备案**（2026-12-27）。微信工作台和管理端可接续办理微信认证、年审、备案和二合一申请，跟踪核身、商家支付、审核和补件。办理时上传的证件自动保存到工作空间资料库，客户可按权限删除。在办申请结束前暂缓移除账号和迁移。上线需配置[服务商电话与私有存储](deployment.md#小程序认证与备案)。真实微信和存储联调待完成。
@@ -237,6 +239,7 @@
 | 1.4.20 | 单独备案、查询备案状态和备案号、核身与材料上传 | `/wxa/icp/{apply_icp_filing,get_icp_entrance_info,get_online_icp_order,create_icp_verifytask,query_icp_verifytask,upload_icp_media}` 和备案字典 | 已实现，待微信及真实存储联调 |
 | 1.4.21 | 认证与备案二合一 | `/wxa/sec/{submit_auth_and_icp,query_auth_and_icp}` | 已实现，认证通过后继续跟踪备案，补件沿用原流程，待微信联调 |
 | 1.4.23 | 小程序业务域名设置和生效查询 | `POST /wxa/setwebviewdomain`、`POST /wxa/get_effective_webviewdomain` | 已实现。与服务器域名均支持从服务商选择和就地登记，待真实微信联调 |
+| 1.4.24 | 小程序订阅消息，公共库选用、查看、删除和发送 | `/wxaapi/newtmpl/*` · `/cgi-bin/message/subscribe/send` | 已实现，权限集 18，待微信联调 |
 
 ### 工作空间数据分析
 
@@ -259,7 +262,7 @@
 | 1.5.2 | 粉丝同步、备注、双向关联标签、关注与取关 | `/cgi-bin/user/{get,info,info/batchget,info/updateremark}` · `/cgi-bin/tags/*` · `subscribe`、`unsubscribe` | 已实现，真实微信联调待完成 |
 | 1.5.3 | 永久图片、视频、语音和历史图文，正文图片上传 | `POST /cgi-bin/media/uploadimg` · `POST /cgi-bin/material/{add_material,batchget_material,get_material,del_material}` | 服务端、工作台已实现，真实微信联调待完成 |
 | 1.5.4 | 多篇草稿组、独立编辑和实时预览 | `POST /cgi-bin/draft/{add,update,delete,batchget,get}` | 服务端、工作台已实现，真实微信联调待完成 |
-| 1.5.5 | 模板消息（模板列表、发送） | `/cgi-bin/template/get_all_private_template` · `/cgi-bin/message/template/send` | 计划 |
+| 1.5.5 | 认证服务号模板消息，按编号添加、查看、删除和发送 | `/cgi-bin/template/{api_add_template,get_all_private_template,del_private_template}` · `/cgi-bin/message/template/send` | 已实现，权限集 7、100、101 任一，待微信联调 |
 | 1.5.6 | 从微信草稿公开发布、定时、删除和记录 | `POST /cgi-bin/freepublish/{submit,get,batchget,getarticle,delete}` · `PUBLISHJOBFINISH` | 服务端、工作台已实现，真实微信联调待完成 |
 | 1.5.7 | 图文 AI 编辑、初稿编排、手工微调 | 工作台 `POST .../content/ai`，外接兼容模型 | 服务端、工作台已实现，本地模拟通过，真实模型联调待完成 |
 | 1.5.8 | 平台草稿暂存、版本化推送、发布后锁定及按篇复制 | 工作台平台稿接口与微信草稿、发布接口 | 服务端、工作台已实现，模拟微信和本地数据库流程通过，真实微信联调待完成 |
@@ -269,6 +272,7 @@
 | 1.5.12 | AI 模型访问记录 | 管理端按运行或请求编号查文本请求与回复。生图请求参数和完整提示词加密保存，图片调用保留状态和错误详情。平台 MCP 可独立授权按 ID 查看单条生图或查图详情 | 服务端、管理端已实现，新增生图详情已通过本地模拟测试，真实上游待验证 |
 | 1.5.13 | 微信稿手机预览、全量和标签群发、认证服务号名单分批群发、定时恢复、群发设置、删除 | `/cgi-bin/message/mass/{preview,sendall,send,get,delete,speed/get,speed/set}` · `MASSSENDJOBFINISH` | 已实现，模拟微信与本地集成测试通过，真实微信联调待完成 |
 | 1.5.14 | 公众号概览、图文阅读与分享、群发批次统计 | `/datacube/{getbizsummary,getarticletotaldetail,getarticleread,getarticleshare}` 及群发回执 | 已实现，真实微信联调待完成 |
+| 1.5.15 | 认证服务号订阅通知，公共库选用、查看、删除和发送 | `/wxaapi/newtmpl/*` · `/cgi-bin/message/subscribe/bizsend` | 已实现，权限集 89，待微信联调 |
 
 **几个微信接口的坑，实现时注意**：
 

@@ -322,6 +322,64 @@ HTTP 状态为 200，按响应体的 `code` 判断结果。成功时读取 `data
 - 先发布兼容可选字段的 OA，再发布服务商，最后开放工作台。OA 的 `sqls/union-identity.sql` 和服务商的 `sqls/develop/develop.sql` 随各自部署流水线执行。滚动期间缺少绑定版本时拒绝新查询。回滚前停用新操作，保留版本校验、关系及映射历史，禁止自动反向修改微信绑定。
 - 上线前核实公众号或服务号权限集 24、小程序 25、网页授权 4 和粉丝资料 2 或 100，以及实际授权状态和额度。只使用另获授权的测试主体进行真实操作。用同一用户完成两端登录和查询，核对两项标识及换绑后旧映射不可见。需要独立登录开放平台时，由绑定账号管理员按工作台指引在微信公众平台扫码完善邮箱。跳过不影响查询，工作台不收集凭据或判断完成状态。
 
+### 单条微信通知代发
+
+在「访问密钥」创建或编辑工作空间密钥，勾选发送账号和所需的代发开关。三项互相独立，新旧密钥默认全关。使用有效授权的小程序或认证服务号，按该账号当前授权核对下表。服务号还需在微信公众平台核对对应能力是否开通，开通状态未知时以微信实际响应为准。普通订阅号不在范围内。
+
+| kind | 代发开关 | 微信权限集 | 收件人条件 |
+| --- | --- | --- | --- |
+| `mp_subscribe` | `allow_subscribe_send` | 18 | 已订阅该小程序的消息 |
+| `oa_subscribe` | `allow_oa_subscribe_send` | 89 | 已主动订阅该服务号的通知 |
+| `oa_template` | `allow_oa_template_send` | 7、100、101 任一 | 已关注该服务号，仅限重要服务通知，禁止营销 |
+
+通过 HTTPS 请求 `POST /api/v1/integration/messages/send`，无查询参数，正文只接受 JSON（最多 2 MiB）。沿用[取令牌的请求头和签名](#获取微信账号令牌)，签名路径改为此接口，按最终发送的原始字节签名。使用服务商工作空间密钥，OA 网页授权密钥不能代发。
+
+下游自行触发业务和收集订阅意愿。每次必填 `kind`、发送账号 `appid`、该账号下单个 OpenID `touser`、私有模板 ID `template_id` 和非空 `data`。从「我的模板」复制 ID，按实际占位符替换示例字段，不能用公共模板标题 ID 或模板编号。字段名以英文字母开头，后续仅允许英文字母、数字和下划线，每项只含非空字符串 `value`。不要传重复键、null、额外字段或其他通道的参数。业务代发不预拉模板，字段匹配与订阅次数由微信校验。
+
+**小程序订阅消息**可选 `page`、`miniprogram_state`（默认 `formal`，另有 `trial`、`developer`）和 `lang`（默认 `zh_CN`，另有 `zh_HK`、`zh_TW`、`en_US`）。
+
+```json
+{
+  "kind": "mp_subscribe", "appid": "wxExampleMP",
+  "touser": "MP_OPENID", "template_id": "MP_PRIVATE_ID",
+  "data": {"thing1": {"value": "会议室预约"}, "date2": {"value": "2026年12月30日"}},
+  "page": "pages/detail/index?id=1", "miniprogram_state": "formal", "lang": "zh_CN"
+}
+```
+
+**服务号订阅通知**示例跳转至网页或图文。传完整 HTTP 或 HTTPS 链接，OA 调微信时将 `url` 映射为 `page`。
+
+```json
+{
+  "kind": "oa_subscribe", "appid": "wxExampleOA",
+  "touser": "OA_OPENID", "template_id": "OA_SUBSCRIBE_PRIVATE_ID",
+  "data": {"thing1": {"value": "预约确认"}, "phrase2": {"value": "已确认"}},
+  "url": "https://example.com/reservations/1"
+}
+```
+
+**服务号模板消息**示例跳转至小程序。传统模板的网页链接保持 `url`。两类服务号消息均可省略跳转，或在 `url` 和 `miniprogram` 中二选一。
+
+```json
+{
+  "kind": "oa_template", "appid": "wxExampleOA",
+  "touser": "OA_OPENID", "template_id": "OA_TEMPLATE_PRIVATE_ID",
+  "data": {"character_string1": {"value": "A1001"}, "thing2": {"value": "预约成功"}},
+  "miniprogram": {"appid": "wxExampleMP", "pagepath": "pages/detail/index?id=1"}
+}
+```
+
+`page` 和 `pagepath` 只填小程序内路径，可带查询参数，不含域名、片段或相对目录段。跳转小程序时同一密钥必须覆盖发送服务号和同空间已授权目标小程序，服务端获取归属版本并在发送前复核。请另行核对微信关联，平台不代办关联。
+
+#### 判断结果与避免重复发送
+
+按响应正文的 `code` 和 `subCode` 判断。复用上文 Python 示例时，在抛出异常前保留 `subCode` 和 `requestId`，不要记录请求正文。
+
+- `{"code":200,"data":{"accepted":true}}` 仅表示微信已受理。微信返回消息 ID 时，`data.msgid` 为字符串。一次性模板发送会消耗订阅机会，送达需另行核实。已有回调继续按[事件下推](#5-事件下推)规则处理。
+- 400 检查请求参数，401 检查签名、时间戳和 nonce，403 检查密钥有效期、开关、账号范围与权限，40910 提示需重新授权。子码 `40005` 表示微信明确拒绝，按提示核对微信错误码，如 43101 未订阅或次数用尽，45009、45011 限频。
+- **子码 `50203` 表示结果未知**。写请求超时、断连或回包无法判断时，先核实操作记录和实际结果，禁止自动重发。调用方未收到完整响应时也按未知处理。仅微信明确拒绝无效令牌时，服务端刷新令牌后重试一次。
+- nonce 只防重放，业务自行去重。同一条消息只选一种发送路径，不切换通道或改用直发补发。下游仍可按原流程取令牌自行调用微信，代发开关不改变取令牌权限，服务商无法跟踪直发结果。
+
 ## 内网接口与事件下推
 
 ## 1. 部署要求
