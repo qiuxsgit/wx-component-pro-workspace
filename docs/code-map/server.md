@@ -328,10 +328,10 @@ token 字段时，直接序列化会静默泄露。同理 `authorizers/:appid` �
 | HMAC | POST | /internal/oa/mcp-access、/internal/oa/mcp-confirm | `internal/userapi/oa_mcp.go` | 按操作人、令牌版本、工具与账号归属核验权限。整组推送由 OA 登录会话核验用户并消费一次性确认请求。 |
 | HMAC | POST | /internal/oa/task-access、/internal/oa/sync-accounts | `internal/userapi/oa_integration.go`、`internal/authorizer/tenants.go` | `oaTaskAccess` 不依赖浏览器会话，重新核验创建人、角色、账号分配和绑定。 `SyncAccounts` 按 AppID 游标读取已授权账号的当前归属，供 OA 定时同步。 |
 | HMAC | POST | /internal/oa/{session,account,authorizer-token,oauth-exchange} | `internal/userapi/oa_integration.go` | 完整前缀 `/api/v1`，只供平台内部，独立 Redis nonce 命名空间；核验会话、权限和归属版本。`session` 同时返回昵称、脱敏手机号、空间名称和可访问账号的头像。网页能力另验权限集 4。operations 用于核对运营归属、获取或刷新授权方令牌。会话、任务核验与运营账号查询返回权限集、服务号及认证标识。`oaTokenError` 将微信 61004 映射为 `SubOAIPDenied`（50202），不透传原始报错。 |
-| HMAC | POST | /integration/messages/send | `internal/userapi/access_keys.go`、`internal/userapi/message_send.go` | `sendMessage` 校验 `sendInput`、开关、范围与签名，`sendMP` 本地发送，`sendOA` 交 OA。见[代发契约](../integration.md#单条微信通知代发) |
-| 🔒 | POST | /integration/authorizer-access-token | `internal/userapi/access_keys.go` | `exchangeAccessKey` 使用[公共库](common.md)的 `accesskey.Parse` 和 `Signature.Verify` 校验 HMAC-SHA256 签名（方法、路径、AccessKey、时间戳、随机数、原始 JSON 正文），`Cache.SetNX` 按密钥和随机数防重放，返回 `data.access_token`。由 `cmd/server/tenant_auth.go` 注入 `KeyBox`、缓存、授权方令牌提供器与令牌审计。 |
-| 🔒 | POST | /integration/code2session | `internal/userapi/{access_keys,mp_users}.go` | `exchangeLoginCode` 校验签名、换码开关和小程序范围，复用 `cmd/server/tenant_auth.go` 注入的 `registry.Code2Session`，复核后记录用户 |
-| 🔒 | POST | /integration/unionid | `internal/userapi/unionid.go` | `lookupUnionID` 校验签名、开关和账号范围，实时核实关系，按版本读取小程序映射或调用 `internal/oaclient/client.go` 的 `UnionID`，返回前复核。 |
+| HMAC | POST | /integration/messages/send | `internal/userapi/access_keys.go`、`internal/userapi/message_send.go` | `sendMessage` 校验 `sendInput`、操作权限、范围与签名。`sendMP` 核对发送权限和归属，`sendOA` 跳小程序时还需 `mp:MessageTarget`，OA 发出前由 `checkMessageActor` 再核验。见[代发契约](../integration.md#单条微信通知代发) |
+| 🔒 | POST | /integration/authorizer-access-token | `internal/userapi/access_keys.go` | `exchangeAccessKey` 取令牌前后复核 `wechat:GetAccessToken`，使用[公共库](common.md)的 `accesskey.Parse` 和 `Signature.Verify` 校验 HMAC-SHA256 签名（方法、路径、AccessKey、时间戳、随机数、原始 JSON 正文），`Cache.SetNX` 按密钥和随机数防重放，返回 `data.access_token`。由 `cmd/server/tenant_auth.go` 注入 `KeyBox`、缓存、授权方令牌提供器与令牌审计。 |
+| 🔒 | POST | /integration/code2session | `internal/userapi/{access_keys,mp_users}.go` | `exchangeLoginCode` 校验签名、换码权限和小程序范围，复用 `cmd/server/tenant_auth.go` 注入的 `registry.Code2Session`，复核后记录用户 |
+| 🔒 | POST | /integration/unionid | `internal/userapi/unionid.go` | `lookupUnionID` 校验签名、查询权限和账号范围，实时核实关系，按版本读取小程序映射或调用 `internal/oaclient/client.go` 的 `UnionID`，返回前复核。 |
 | 🌐 | GET | /auth/captcha | `internal/userapi/auth.go` | 图形验证码挑战，按 IP 限频 |
 | 🌐 | GET | /auth/mini-program-registration/{launch,return} | `internal/userapi/mp_registration.go`、`internal/mpregistration/bridge.go` | 两端共用工作台域名打开微信确认页，服务端加密暂存回跳票据，原发起人在原端恢复 |
 | 🌐 | POST | /auth/sms-code | `internal/userapi/auth.go` | 消费挑战，发送注册或登录验证码，或统一受理重置验证码。登录、重置验证码绑定当时的账号和会话版本。三种场景互不通用 |
@@ -744,8 +744,8 @@ AppId 校验用**解密后**返回的 appid，而非外层未签名信封里的 
 | `open_account`、`open_account_binding` | `internal/openaccount/repository.go` | 空间内按 OpenAppID 唯一的分组，按授权方保存归属、绑定版本与核实状态 |
 | `mp_login_user` | `internal/openaccount/{mp_login,mp_users}.go` | 内网和签名换码共用 `CollectMPLogin`，`RecordMPLogin` 按空间、小程序、归属版本和 OpenID 累计。`ListMPUsers` 仅关联当前有效绑定的无冲突 UnionID |
 | `mp_union_identity` | `internal/openaccount/identity.go` | 按 `(binding_id,openid)` 唯一，保存小程序 UnionID 及冲突标记 |
-| `tenant_access_key` | `internal/tenant/access_keys.go` | 工作空间 AccessKey、AES-GCM 加密的 `secret_enc`、有效期、吊销时间、版本及默认关闭的 `allow_unionid`、`allow_code2session`。本次 `sqls/develop/develop.sql` 新增 `allow_subscribe_send`、`allow_oa_subscribe_send`、`allow_oa_template_send`，均默认关闭。由 `CheckMessageKey` 和 `CheckMessageKeyID` 核验 |
-| `access_key_authorizer` | `internal/tenant/access_keys.go` | 取令牌与开启 UnionID 查询共用的 AppID 范围 |
+| `tenant_access_key` | `internal/tenant/access_keys.go` | 工作空间 AccessKey、AES-GCM 加密的 `secret_enc`、有效期、吊销时间、版本与五项兼容期开关。`checkKey` 同一查询读取模式和账号范围，`CheckKeyAction` 按 ID 复核操作 |
+| `access_key_authorizer` | `internal/tenant/access_keys.go` | 兼容阶段的密钥 AppID 范围。切换后只查策略绑定，空绑定不回退 |
 | `access_key_policy_state`、`access_key_policy`、`access_key_policy_binding` | `internal/tenant/key_bindings.go`、`internal/authorizer/ownership.go` | 数据库切换状态，系统、旧版和自定义策略，按密钥、策略和 AppID 唯一的绑定。迁出账号时一并清理新旧授权 |
 | `member_authorizer` | `internal/tenant/assignments.go` | user 的授权方分配 |
 | `tenant_invitation` | `internal/tenant/invitations.go` | 手机号邀请和处理状态 |
