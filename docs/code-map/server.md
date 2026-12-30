@@ -378,8 +378,12 @@ token 字段时，直接序列化会静默泄露。同理 `authorizers/:appid` �
 | GET / POST | /mcp-confirmations/:ticket | `internal/userapi/{project_tokens,mcp_confirm}.go` | 当前空间的令牌本人预览或提交 `decision=approve/cancel`。经工作台会话复核身份、权限、账号绑定与版本。 |
 | PUT / POST | /mcp-tokens/:id、/mcp-tokens/:id/revoke | `internal/userapi/project_tokens.go` | 本人更新授权、吊销 |
 | POST | /authorizers/:appid/users/list | `internal/userapi/{authorizers,mp_users}.go` | `mp.users.view` 和账号范围，`listMPUsers` 按完整 OpenID 查询及分页 |
-| GET / POST | /access-keys | `internal/userapi/access_keys.go` | `access_key.manage` 列表与创建。所有者可授予管理员，创建时由公共库 `accesskey.Issue` 与浏览器交换临时公钥（`client_public_key`、`server_public_key`），各自派生 AccessSecret |
-| PUT | /access-keys/:id | `internal/userapi/access_keys.go` | 同权限，按 version 替换名称、到期时间、AppID 集合、`allow_unionid` 与 `allow_code2session` |
+| GET / POST | /access-keys | `internal/userapi/{access_keys,key_policies}.go` | `access_key.manage` 列表与创建。按模式返回原授权或 `policies_enabled`、绑定与生效权限。创建由 `accesskey.Issue` 与浏览器交换临时公钥，各自派生 AccessSecret |
+| PUT | /access-keys/:id | `internal/userapi/access_keys.go` | 同权限，按版本更新名称、有效期和全部绑定。切换后拒绝旧开关写入 |
+| GET / POST | /access-key-policies | `internal/userapi/key_policies.go` | 策略与动作目录、创建自定义策略 |
+| GET / PUT | /access-key-policies/:code | `internal/userapi/key_policies.go` | 按代码查策略及关联密钥、更新自定义策略 |
+| POST | /access-keys/preview | `internal/userapi/key_policies.go` | 预览新建、完整编辑、追加或共享策略变更，返回影响、风险确认和 `preview_version` |
+| POST | /access-keys/:id/bindings | `internal/userapi/key_policies.go` | 仅追加未绑定策略及各自账号，冲突整批拒绝 |
 | POST | /access-keys/:id/revoke | `internal/userapi/access_keys.go` | 同权限，永久吊销 |
 | GET | /open-accounts | `internal/userapi/open_accounts.go` | `registerOpenAccounts` 注册本组接口。列表限所有者或 `open_account.manage`，按账号范围返回分组、账号及可用操作。`authorization.go`、`scan.go` 在认领后通过 `refreshClaim` 核实单个账号 |
 | GET | /analytics/metrics/:metric、/analytics/trend、/analytics/accounts | `internal/userapi/analytics.go` | `registerAnalytics`。每张指标卡、趋势和账号对比分别查询，按工作空间、项目与账号过滤。`internal/analytics/{report,sync}.go` 的 `reading` 按 0 计入成功查询无记录的访问、来源、阅读和关注日，错误及未查询日期不补零 |
@@ -507,6 +511,7 @@ token 字段时，直接序列化会静默泄露。同理 `authorizers/:appid` �
 | 通知范围和审计 | `internal/tenant/message_targets.go`、`internal/tenantperm/perm.go`、`internal/oplog/model.go` | `MessageTarget` 按空间、授权和归属版本核对目标。`MessageAudit` 记录安全摘要，`internal/userapi/operation_log.go` 接受 `actor_type=3`。结果未知见 `internal/httpx/subcode.go` | `CheckMessageTarget`、`CheckPlatformMessageTarget`、`CheckKeyMessageTarget`、`ActorAccessKey`、`SubMessageResultUnknown` |
 | 工作空间访问密钥 | `internal/tenant/access_keys.go` | `AccessKey`、`AccessKeyConfig`，读写密钥与账号范围，取令牌前后检查有效性 | `ListAccessKeys`、`SaveAccessKey`、`RevokeAccessKey`、`CheckAccessKey`、`CheckUnionIDKey`、`CheckCode2SessionKey` |
 | 密钥权限策略 | `internal/tenant/key_policy.go` | 七项操作、策略语句和账号绑定。解析策略 JSON，按指定账号匹配的规则求值，显式拒绝优先并返回来源代码 | `KeyActions`、`ParseKeyDocument`、`DecideKeyAction` |
+| 密钥策略管理 | `internal/tenant/{key_policy_store,key_changes,key_impact}.go` | 核对成员和令牌范围，按策略代码和 AppID 管理绑定，核验预览版本、显式拒绝来源和权限恢复 | `KeyActor`、`KeyCatalog`、`ChangeKeyBindings`、`KeyImpact`、`KeyActionCatalog` |
 | 密钥策略切换 | `internal/tenant/key_bindings.go`、`cmd/admin-cli/key_policies.go` | 兼容期保留旧授权。全部节点升级后，由后续发布的增量 SQL 携带 `scripts/access-key-policies-activate.sql` 中的标记，流水线 execute-sql 迁移、核对并原子切换 | `MigrateKeyPolicies`、`KeyPoliciesEnabled`、`LegacyKeyRules` |
 | 授权方分配 | `internal/tenant/assignments.go` | 查询 user 的授权方分配并整组替换 | `ListMemberAuthorizers`/`ReplaceMemberAuthorizers`/`HasMemberAuthorizer` |
 | 公众号服务调用 | `internal/oaclient/client.go`、`internal/bootstrap/assemble.go` | `Client.Handle` 交付公开发布与群发结果，`Delivery.HandleWithReply` 向 OA `/fans` 交付关注和取关事件，并为有效公众号请求规则匹配。消息加密回包和下游分发仍由服务商执行 | `OA_SERVICE_URL` |
