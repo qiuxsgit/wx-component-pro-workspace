@@ -18,7 +18,7 @@
 |🔒| `/`（index） | `RequireSession` + `AppShell` | `features/platform/DashboardPage` | `GET /platform/dashboard?days=7/30`，默认 30 天 |
 |🔒| `/platform/status`、`/platform/authorize`（旧入口） | 同上 | 重定向 `/` | — |
 |🔒| `/platform/sms-providers` | 同上 | `features/platform/SmsProvidersPage` | `GET/PUT /platform/sms-providers`，管理启用顺序、凭据和模板。读取仅提供凭据是否已设置。 |
-|🔒| `/platform/settings` | 同上 | `features/platform/SystemSettingsPage` | `GET /platform/system-settings`、`PATCH /platform/system-settings/:key`，逐项编辑值和备注。管理端 MCP 使用平台对外访问地址。 |
+|🔒| `/platform/settings` | 同上 | `features/platform/SystemSettingsPage` | `GET /platform/system-settings`、`PATCH /platform/system-settings/:key`，逐项编辑值和备注。`features/platform/settingsSchema.ts` 校验服务商接口地址（`integration_origin`），供工作台和官网展示。管理端 MCP 使用平台对外访问地址。 |
 |🔒| `/platform/ai-models` | `RequireSession` + `AppShell` | 旧链接重定向 `/platform/ai-model-prices` | — |
 |🔒| `/platform/ai-providers` | 同上 | `features/platform/AIProvidersPage` | 名称、接口地址、协议、API Key 配置状态和引用数 |
 |🔒| `/platform/ai-assets/{persona,work,rule,skill,common,output,tool,scene}` | 同上 | `features/platform/AIAgentAssetPage` | `/platform/ai-assets/:kind`，从「AI 配置 → 提示词库」进入，页内切换八类提示词，分别管理正文和引用。公共指令、输出约定、工具说明、场景补充只展示编辑操作 |
@@ -36,6 +36,7 @@
 |🔒| `/customers/accounts` | 同上 | `features/customers/CustomerAccountsPage` | `/accounts`、`/accounts/:id`、`/platform/settings`，按手机号前缀查询，管理账号状态和自助建租户额度 |
 |🔒| `/customers/tenants` | 同上 | `features/customers/TenantsPage` | `/tenants`、`/tenants/:tid`，按名称、所有者手机号和状态查询、代建与启停 |
 |🔒| `/customers/tenants/:tid` | 同上 | `features/customers/TenantDetailPage` | `/tenants/:tid`，查看成员、授权方和角色权限（含 `access_key.manage`），管理租户状态。通过 `useSetDeveloperMode` 调用 `PUT /tenants/:tid/developer-mode` 切换开发者模式。AI 额度页签由 `TenantAICredits` 提供，对应 `/tenants/:tid/ai-credits` |
+|🔒| `/customers/tenants/:tid/mini-program-registration/:attemptId?` | 同上 | `features/customers/{MiniProgramRegistrationPage,RegistrationForm,RegistrationProgress}.tsx`、`registration.ts`、`registrationSchema.ts` | 客户工作空间代注册、历史及异常核实。`lib/queries.ts` 的 `useRegistrationSources`、`useRegistrations`、`useRegistration`、`useStartRegistration`、`useRegistrationAction` |
 |🔒| `/customers/tenants/:tid/filing-materials` | 同上 | `features/customers/TenantDetailPage` → `TenantMaterials` | `/tenants/:tid/filing-materials`，工作空间主体、负责人、证明材料查询、预览和新增。平台不提供资料删除操作。 |
 |🔒| `/platform/callback-events` | 同上 | `features/platform/CallbackEventsPage` | `/platform/callback-events`（+ 详情、重放） |
 |🔒| `/platform/token-audit` | 同上 | `features/platform/TokenAuditPage` | `/token-audit`（谁在什么时候申请了哪个账号的 access_token） |
