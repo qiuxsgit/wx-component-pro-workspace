@@ -13,7 +13,7 @@
 | `/products/official-account/`、`/products/mini-program/`、`/products/team/`、`/products/open-platform/` | `src/pages/products/[slug].astro` | 由 `products` 生成公众号运营、小程序管理、团队协作和开放能力四页 |
 | `/ai/`、`/developers/` | `src/pages/ai.astro`、`src/pages/developers.astro` | AI 创作详情、开发者中心。令牌文档 `#test` 直接显示在线测试表单 |
 | `/services/`、`/about/`、`/contact/` | `src/pages/{services,about,contact}.astro` | 产品索引兼容 `#authorization`、`#release` 和 `#events`，另有关于与联系信息 |
-| `/docs/`、`/docs/access-keys/`、`/docs/signature/`、`/docs/api/authorizer-access-token/` | `src/pages/docs/[...slug].astro` | `getStaticPaths` 按 JSON 生成接入指南、访问密钥、签名与鉴权及令牌接口独立页面 |
+| `/docs/`、`/docs/access-keys/`、`/docs/signature/`、`/docs/api/authorizer-access-token/` | `src/pages/docs/[...slug].astro` | `getStaticPaths` 按 JSON 生成接入指南、访问密钥、签名与鉴权及令牌接口独立页面。各页顶部由 `src/scripts/site.ts` 填入可复制的服务商接口地址（`integration_origin`），`src/scripts/docs.ts` 复制 Markdown 时同步带上该地址 |
 | 未知路径 | `src/pages/404.astro` | 构建为 `dist/404.html`，由 Nginx `error_page 404` 返回。**不是 SPA**，不回落 `index.html` |
 
 `build.format: 'directory'`：`/about` → `dist/about/index.html`（`astro.config.mjs`）。
@@ -27,7 +27,7 @@
 | `src/components/{ProductIllustration,ProductDetail,GuideLinks,Mark}.astro` | 静态工作台示意、产品详情、导航列表与线性图标 |
 | `src/components/{RegisterLink,StartSection}.astro` | 共用 `data-register` 操作及注册说明，工作台地址不可用时隐藏 |
 | `src/components/CustomerCases.astro`、`src/scripts/{cases,gallery}.ts` | `renderCases` 过滤不可用图片，按上架顺序生成案例，处理入口与锚点。`caseImageResolver` 在签名接近过期时按需刷新图集地址。`openGallery` 支持总览、单张环形切换和独立扫码弹层 |
-| `src/components/TokenExamples.astro` | 令牌接口示例、响应与测试表单。`src/pages/docs/[...slug].astro` 与 `src/scripts/site.ts` 展示可复制的 `integration_origin`，示例使用 `WXCP_API_BASE`。交互由 `src/scripts/docs.ts` 的 `loadDocs` 和 `enableTester` 绑定 |
+| `src/components/TokenExamples.astro` | 令牌接口示例、响应与测试表单。示例使用 `WXCP_API_BASE`。交互由 `src/scripts/docs.ts` 的 `loadDocs` 和 `enableTester` 绑定 |
 | `src/scripts/document.ts`、`src/scripts/token.ts` | `markdown` 生成所选语言的 AI 接入说明，`signingInput` 展示测试向量，`tokenRequest` 使用 Web Crypto 签名。测试见 `src/scripts/token.test.ts` |
 | `src/components/WechatFollow.astro` | `Footer.astro` 和 `pages/contact.astro` 共用的公众号二维码、名称与引导语。未配置时隐藏。 |
 | `src/components/Footer.astro` | `#foot` 共用页脚。公众号关注区、版权、居中 ICP 及公安图标与编号。先用构建值，接口返回有效 ICP 后由 `setFilings` 整组替换 |
