@@ -46,6 +46,10 @@ Markdown 是开发期基线，YAML 保存名称组装关系；服务端运行时
 WXCP_WORKSPACE_ROOT="$(cd .. && pwd)" go test -tags 'acceptance integration' ./internal/oaedit -run '^TestMCPDocumentInventory$'
 ```
 
+[工作空间统计查询](../integration.md#工作空间统计查询)的 11 项说明与参数含义均保存在对应工具正文中。`go test ./internal/oaedit -run '^TestWorkspaceAnalyticsToolSeed$'` 可离线核对每项在 `project_mcp` 阶段的种子是否唯一。
+
+在测试环境验收时，先用有小程序数据分析权限的个人令牌调用 `tools/list`。在管理端「AI 配置 → 提示词库 → 工具说明」编辑 `project_get_mp_analytics`，重新请求 `tools/list`，核对 `get_mp_analytics` 的说明随保存生效，参数结构和授权保持不变。验收后恢复原文。可见工具缺少配置时应提示联系管理员补齐，不使用本地文档兜底。
+
 ## 平台 MCP 模型定价
 
 使用管理端签发的平台令牌。模型定价与全局生图选择分别授权读取和修改。工作空间个人 MCP 不提供这些操作。工具说明在管理端「AI 配置 → 提示词库 → 工具说明」维护，部署流水线只补缺失记录。

@@ -15,6 +15,74 @@
 
 个人令牌接口使用 `grants`、`project_ids`、`appids` 字符串数组。`all` 控制全部项目，`all_appids` 控制全部微信账号。选全部微信账号时传 `all_appids: true` 和空 `appids`，选指定账号时传 `all_appids: false` 和具体 AppID。平台令牌接口使用 `permissions` 字符串数组，取值来自 `permission_options[].key`，前置权限见 `requires`。空数组表示无权限。授权编辑通过版本校验后，只增删发生变化的授权行。
 
+### 工作空间统计查询
+
+个人 MCP 只读工作台已同步的统计，不触发微信请求、补同步、模型调用或点数消耗。在签发页选择微信账号，按需勾选以下操作。旧令牌不自动扩权，原有 `mp.read`、`oa.analytics` 和 `project.read` 均不能代替这些授权。
+
+| 令牌操作 | 成员权限 | 可查询内容 |
+| --- | --- | --- |
+| 小程序数据分析 `mp.analytics` | `mp.analytics.view` | 访问、来源、留存、页面、画像 |
+| 公众号数据分析 `oa.workspace_analytics` | `oa.analytics.view` | 阅读、分享、图文、关注及来源 |
+| 广告收益查询 `mp.ad_revenue` | `mp.ad_revenue.view` | 自营及已开启的代运营广告 |
+| 按项目筛选统计数据 `analytics.project_filter` | 项目读取权限与分配 | 须搭配至少一项统计授权，提供项目目录和 `project_id` 筛选 |
+
+**如需限制可查账号，签发时请选择指定微信账号。** 省略 `project_id` 时查询全部获准账号，选择项目不会缩小该范围。传入项目时只统计已关联且获准的账号，可用账号视图查看这些账号的名称和 AppID。合法项目没有匹配账号会返回空结果。显式指定无权目标或项目与账号不匹配会被拒绝。
+
+筛选授权本身不开放项目档案、文件或成员列表。筛选与资料读取共用同一份项目选择，若同时授权，扩大范围也会扩大资料读取范围。「全部」包含以后新增且可访问的项目。管理员也要获分配，所有者仍受令牌范围限制。
+
+#### 发现工具和视图
+
+先看 `tools/list`，再用 `get_analytics_sync_status` 的 `accounts` 视图查询本域账号。只开统计时无需 `workspace.read`。状态工具在多个统计域间共用，每次只查一个域。工具、视图、指标和账号按当前授权展示，实际组合仍会重新校验。例如只有关注权限的公众号可查关注数据，不能查阅读。
+
+下表括号内是该视图必须另传的参数。多视图工具每次传一个 `view`，单视图工具省略 `view`。仅使用当前视图适用的参数，所有编号均传字符串。
+
+| 工具 | 视图与用途 |
+| --- | --- |
+| `get_analytics_sync_status` | 必传 `scope=mp\|oa\|publisher\|ads`。`summary` 核心覆盖与更新时间，`accounts` 逐账号缺口，`projects` 可筛选项目编号和名称。项目目录除 `scope`、`view` 外只接受分页参数 |
+| `get_mp_analytics` | `metric(metric)` 本期、上期及变化，`trend(metric)` 两期逐日趋势，`accounts` 账号对比，`engagement` 停留与深度 |
+| `get_mp_traffic_sources` | `distribution` 打开次数分布，`comparison` 两期对比，`trend(source)` 单来源趋势，`accounts(source)` 单来源账号贡献 |
+| `get_mp_retention` | 新增用户和活跃用户留存 |
+| `get_mp_pages` | 页面排行 |
+| `get_mp_portrait` | 截止日聚合画像 |
+| `get_oa_analytics` | `metric(metric)`、`trend(metric)`、`accounts` 同小程序。`articles` 按发表日筛选图文，显示截至统计日的累计值。`follow_sources` 查关注来源 |
+| `get_oa_read_sources` | 按阅读人次统计，视图同小程序访问来源 |
+| `get_ad_revenue` | `metric(metric)`、`trend(metric)`、`contributions(group)` 贡献、`account(appid)` 账号明细、`efficiency(appid)` 访问效率、`daily` 每日明细 |
+| `get_ad_units` | `units` 广告单元，可按 `slot` 筛选。`inventory` 截止日广告位清单 |
+| `get_ad_settlements` | `list` 相交的完整半月账期、更新日和付款状态，`detail(appid,id)` 该账号该账单可用的明细类型。结算金额单位未核实，不返回金额 |
+
+除项目目录外，可按授权用 `appid`、`project_id` 缩小范围。`end` 按北京时间传 `YYYY-MM-DD`，包含当日，默认且最晚为昨天。`days` 可选 7、14、30，默认 14，上期为紧邻本期的等长时段。画像和广告位清单只查截止日，不传 `days`。列表按 `page`（1 至 100 万，默认 1）、`limit`（1 至 50，默认 20）分页。总数和份额在分页前计算，翻页期间快照可能更新。
+
+广告工具必传 `scope=publisher`（自营）或 `scope=ads`（代运营）。`daily` 和 `inventory` 仅限自营。`efficiency` 要求同一个账号同时有访问和对应收益权限。查询广告位贡献时传 `group=slot`，不传 `slot`。查账号贡献时改用 `group=account`，可传同范围同周期广告位分组返回的标识作为 `slot`。
+
+#### 按项目查询小程序来源示例
+
+只开「小程序数据分析」和「按项目筛选统计数据」。以下依次给出三个调用的 `arguments`，请用实际返回的编号替换示例值。
+
+1. 调用 `get_analytics_sync_status` 查项目目录。
+
+   ```json
+   {"scope":"mp","view":"projects"}
+   ```
+
+2. 调用 `get_mp_traffic_sources`，对比项目 `42` 连续两周的访问来源。
+
+   ```json
+   {"project_id":"42","days":7,"end":"2026-12-29","view":"comparison"}
+   ```
+
+3. 再次调用 `get_mp_traffic_sources`，保持范围和日期不变，将结果行的 `id` 原样传给 `source`。小程序用数字字符串，公众号阅读来源的编号可能是名称。
+
+   ```json
+   {"project_id":"42","days":7,"end":"2026-12-29","view":"trend","source":"2"}
+   ```
+
+#### 核对统计结果
+
+- 结果为可解析的 JSON 文本。`units` 给出数值字段的单位，`samples` 按指标列出本期和上期实际参与的账号数、账号日数，连续日期用 `begin/end` 表示，有缺口时给出 `dates`。未提供样本时不要假设两期覆盖相同。同步概览的 `target_total` 是本域授权目标数，`total` 是实际纳入统计的账号数。
+- 先核对两期样本、单位和状态。缺测或未返回的字段不能当作零。上期为零、缺测或样本不可比时，不计算变化率。变化率、来源占比、点击率的 5 表示 5%，图文完成率 `finish` 则用 0 至 1 的比值。日收入和千次曝光收益以元计。
+- 来源份额按本范围全部可用来源计算，排除「全部」行。分布可能只覆盖部分日期，趋势优先使用本期完整的账号，两者合计可能不同。上期独有来源可能未列出。阅读趋势按发生日统计，不能直接与发表图文的累计值比较。
+- `summary` 区分获授权目标数和实际纳入数，`accounts` 可能多列出无权或最近被拒的账号。`ok` 仅表示已检查的可读类别正常。核心覆盖检查小程序访问和来源、公众号可读的内容和关注、对应广告日报。留存、页面、画像、图文等专题以各自结果为准。状态工具不判断同步任务是否正在运行。
+
 ### 公众号写作与改稿
 
 选择目标公众号和「读取平台草稿」。可按需加开新建、向已有稿增篇、修改单篇和确认后推送。写入还需要该账号的成员内容管理权限。查询微信草稿箱和推送至微信分别授权。以下为参数示例，实际使用时将编号、版本和 AppID 换成当前工具返回值。
