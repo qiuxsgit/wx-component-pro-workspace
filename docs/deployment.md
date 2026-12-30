@@ -9,6 +9,7 @@
 | 管理端与微信回调的域名 | `wxcp.example.com` |
 | 公开站域名 | `www.example.com` |
 | 微信工作台域名 | `console.example.com` |
+| 服务商开放接口域名 | `api.example.com` |
 | 服务端部署目录（下文记作 `$APP_DIR`） | `/web/deploy/wx-component-pro-server` |
 | 管理端静态目录 | `/web/deploy/wx-component-pro-admin` |
 | 公开站静态目录 | `/web/deploy/wx-component-pro-public` |
@@ -95,7 +96,9 @@
 
 微信工作台独立托管。参照工作台的 `docker/nginx.conf.template` 同源反代 `/api/v1/` 并配置 SPA 回落。在「平台设置 → 系统设置」填写微信工作台地址。授权回跳主机和个人 MCP 来源留空时跟随工作台地址。需要允许多个主机时，填写完整的逗号分隔列表，第一项用于生成微信扫码回调。电脑授权回跳 `/tenants/:tid/authorizers/return` 和扫码回调 `/api/v1/auth/wechat/scan/callback` 的反代访问日志须省略查询字符串。生产切换微信授权发起域名前先确认管理端及 `/inner/auth-url` 的在用调用方已适配。
 
-代注册回跳 `/tenants/:tid/mini-program-registration/:attempt_id` 由工作台以 HTTPS 提供，工作台主机须在系统设置的有效回跳范围内。工作台 Nginx 对此路径关闭访问日志并发送 `Referrer-Policy: no-referrer`。前置网关也应省略该回跳的查询串和 Referer，确认接口的读取超时设为 75 秒或更长。
+代注册使用登记的微信工作台 HTTPS 域名，工作台主机须在系统设置的有效回跳范围内。两端复用公众号主体时经工作台 `/api/v1/auth/mini-program-registration/launch` 发起，`/api/v1/auth/mini-program-registration/return` 接收微信回跳。两处均反代至服务商，禁用缓存。沿途各层关闭这两处及旧回跳 `/tenants/:tid/mini-program-registration/:attempt_id` 的访问日志，错误日志也不得记录查询串、票据和 Referer。保留发起页的 `strict-origin` 和回跳页的 `no-referrer`。确认及接续接口（`confirm`、`resume`）读取超时设为 75 秒或更长。
+
+升级时由流水线先执行注册表增量。已有工作空间需由所有者在团队权限里为管理员单独开启「注册小程序」，补授权还需要账号授权权限。开放平台账号的列表和入口需单独授权。企业及个人直注册使用原有授权事件接收 URL，核对 `notify_third_fasteregister` 事件流水、注册详情和最终绑定空间。只用已获明确许可的主体进行真实注册。
 
 碰到注册结果待确认时，请先由公众号管理员在微信公众平台的「小程序管理」核对是否已创建。平台可按尝试编号查询只读摘要。需要按来源核对时，使用 `source_appid` 和发起时间筛选。
 
@@ -441,6 +444,27 @@ server {
     }
 }
 ```
+
+#### 下游服务调用入口
+
+官网的精确代理仅供令牌在线测试使用。在开放接口域名的 HTTPS `server` 中按前缀转发工作空间密钥请求。保留完整路径供签名校验。新增该前缀下的接口时，服务端必须校验访问密钥和业务权限。
+
+```nginx
+location ^~ /api/v1/integration/ {
+    if ($request_method != POST) { return 405; }
+    client_max_body_size 4k;
+    proxy_set_header Host $host;
+    proxy_set_header Cookie "";
+    proxy_hide_header Set-Cookie;
+    proxy_cache off;
+    proxy_hide_header Cache-Control;
+    add_header Cache-Control "no-store" always;
+    proxy_pass http://wx_component_pro;
+}
+location / { return 404; }
+```
+
+在管理端「平台设置 → 系统设置 → 服务商接口地址」填写 `https://api.example.com`（`integration_origin`），不含接口路径。保存后刷新工作台「访问密钥」和官网令牌文档，核对两处复制的根地址。留空时不推断地址。用空 JSON 向已部署的签名接口发送未签名 POST，应收到业务码 401。正式联调按[下游接入说明](integration.md#工作空间访问密钥)验证签名请求。
 
 ### 6.2 发布管理端与公开站的静态文件
 
