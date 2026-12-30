@@ -423,6 +423,7 @@ server {
         proxy_pass http://wx_component_pro;
     }
 
+    # 仅在服务商接口地址与官网同源时需要。
     location = /api/v1/integration/authorizer-access-token {
         proxy_set_header Cookie "";
         proxy_cache off;
@@ -447,10 +448,14 @@ server {
 
 #### 下游服务调用入口
 
-官网的精确代理仅供令牌在线测试使用。在开放接口域名的 HTTPS `server` 中按前缀转发工作空间密钥请求。保留完整路径供签名校验。新增该前缀下的接口时，服务端必须校验访问密钥和业务权限。
+官网请求示例和在线测试均使用系统设置中的服务商接口地址。跨域时请将下方允许的来源替换为实际官网根地址，允许浏览器预检和读取 POST 响应。在开放接口域名的 HTTPS `server` 中按前缀转发工作空间密钥请求。保留完整路径供签名校验。新增该前缀下的接口时，服务端必须校验访问密钥和业务权限。
 
 ```nginx
 location ^~ /api/v1/integration/ {
+    add_header Access-Control-Allow-Origin "https://www.example.com" always;
+    add_header Access-Control-Allow-Methods "POST" always;
+    add_header Access-Control-Allow-Headers "Content-Type, X-Access-Key, X-Timestamp, X-Nonce, X-Signature" always;
+    if ($request_method = OPTIONS) { return 204; }
     if ($request_method != POST) { return 405; }
     client_max_body_size 4k;
     proxy_set_header Host $host;
