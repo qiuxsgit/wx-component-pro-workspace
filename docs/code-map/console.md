@@ -41,7 +41,7 @@
 | 完善邮箱 | `src/pages/OpenAccountEmail.tsx` | `emailAccounts` 筛选当前可见且已核实的绑定，`OpenAccountEmail` 按账号类型展示微信官方操作路径。 |
 | 访问密钥 | `src/workspace.tsx`、`src/pages/{AccessKeys,Team}.tsx`、`src/lib/{accessKeys,api}.ts` | `/tenants/:tid/access-keys` 按 `access_key.manage` 展示列表、创建、编辑、吊销和一次性凭据。`createAccessKey` 通过 Web Crypto 的 P-256 ECDH 和 HKDF-SHA256 在本地派生 AccessSecret。未切换时展示原有账号和用途开关。切换后使用策略绑定。写入带工作台请求头。通过 `src/ui.tsx` 的 `useBrand` 读取 `integration_origin`，列表和一次性凭据弹窗可复制服务商接口地址。`public_url` 用于打开官网令牌接口文档。 |
 | 密钥策略编辑 | `src/pages/access-keys/{PolicyPage,PolicyEditor,PermissionTree,ScriptEditor,ImpactTable}.tsx`、`src/pages/access-keys/editor.css`、`src/lib/keyPolicies.ts` | `policies_enabled` 开启后显示密钥管理与权限策略。按语句选择允许或拒绝，脚本与权限树双向转换。动态目录和关联范围取自 `/access-key-policies`，`previewKeys` 获取变更影响，`parseDocument`、`parseBindings` 按 JSON 字段和范围校验 |
-| 密钥策略绑定 | `src/pages/access-keys/{BindingEditor,BindingChoices,PolicyPage}.tsx`、`src/lib/keyPolicies.ts` | 创建、完整编辑和独立追加共用可视化及 JSON 编辑器。每条策略单独选账号，编辑时带入原绑定，独立追加只提交新增策略。按预览版本提交，展示生效权限及拒绝来源 |
+| 密钥策略绑定 | `src/pages/access-keys/{BindingEditor,BindingChoices,PolicyPage}.tsx`、`src/lib/keyPolicies.ts` | 创建、完整编辑和独立追加共用可视化及 JSON 编辑器。每条策略单独选账号，编辑时带入原绑定，独立追加只提交新增策略。按预览版本提交，展示生效权限及拒绝来源。`src/pages/access-keys/useDialogTrigger.ts` 的 `useDialogTrigger` 在当前弹窗关闭后恢复触发控件焦点 |
 | 团队和工作空间设置 | `src/pages/Team.tsx`、`src/pages/WorkspaceSettings.tsx` | `/team`、`/team/invitations`、`/team/roles`、`/settings`。设置页展示只读标识和备注。 |
 | 模板和操作日志 | `src/pages/Records.tsx` | `/templates`、`/oplog`，日志入口按有效权限显示。 |
 | API 客户端 | `src/lib/api.ts`、`src/lib/useRequest.ts` | 同源 Cookie，读取业务信封及二进制二维码。路径变化取消前一次读取，业务子码 `40101` 触发会话恢复提示。 |

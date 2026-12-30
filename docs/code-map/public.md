@@ -36,7 +36,7 @@
 
 | 文件 | 职责 |
 |------|------|
-| `src/config/docs.json`、`src/styles/docs.css` | 文档数据和专属样式。构建时生成正文，页面加载同一份带内容哈希的 JSON 用于示例和复制 |
+| `src/config/docs.json`、`src/styles/docs.css` | 文档数据和专属样式。访问密钥、获取令牌和小程序换码页说明策略及账号范围。构建时生成正文，页面加载同一份带内容哈希的 JSON 用于示例和复制 |
 | `src/config/{site,site-url}.ts`、`src/config/{products,services}.ts` | `SITE` 提供构建时的品牌、备案及联系信息，`parseSiteURL` 由构建和运行时共用。产品路由、说明、示意数据和旧服务索引 |
 | `src/styles/{navigation,products,cases}.css` | 页头与页脚、产品与引导、案例和图集样式 |
 | `src/styles/global.css` | `@import 'tailwindcss'` + `@theme` 颜色变量（`bg` / `surface` / `border` / `fg` / `muted` / `faint` / `accent` / `accent-fg`）与字体。颜色只走这里 |
@@ -53,6 +53,6 @@
 | `scripts/deploy.sh` | 自检 Node ≥ 24 → 校验目标路径 → `npm ci` + `npm run build`（含 `astro check`）→ `npm run test:dist` → 写 `dist/version.json` → 两趟 rsync（先传后删，`--delete`）→ 目标机校验 `index.html` 引用的 `/_astro/*` 齐全 |
 | `Dockerfile` / `docker/nginx.conf` | `node:24` 构建后为 `dist/` 补齐文件读取和目录遍历权限，供 `nginx:alpine` 的非特权工作进程读取。未知路径回 `404.html`。`/api/public/v1/site` 和 `/api/v1/integration/authorizer-access-token` 精确代理到 `API_UPSTREAM`。 |
 | `scripts/build.mjs`、`scripts/filing.mjs` | 素材清单 `src/config/site-assets.json`。严格构建必须设置 `SITE_PUBLIC_URL`，由 `loadFiling` 读取目标站点备案快照，检查编号和查询链接 |
-| `scripts/check-dist.mjs`、`scripts/filing.test.mjs`、`src/scripts/{site,cases,gallery}.test.ts` | 构建后执行 `npm run test:dist` 检查 16 个页面及站内深链。`npm run test` 覆盖备案预检、会话、图片失效和轮播 |
+| `scripts/check-dist.mjs`、`scripts/filing.test.mjs`、`src/scripts/{site,cases,gallery}.test.ts` | 构建后执行 `npm run test:dist` 检查 16 个页面、站内深链、策略入口及操作代码。`src/scripts/code2session.test.ts` 核对换码 Markdown 和签名示例。`npm run test` 覆盖备案预检、会话、图片失效和轮播 |
 
 Nginx 片段（`try_files $uri $uri/ =404` + `error_page 404 /404.html`、`/_astro/` 长缓存）见 `README.md`。

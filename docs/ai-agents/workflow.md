@@ -46,6 +46,8 @@ Markdown 是开发期基线，YAML 保存名称组装关系；服务端运行时
 WXCP_WORKSPACE_ROOT="$(cd .. && pwd)" go test -tags 'acceptance integration' ./internal/oaedit -run '^TestMCPDocumentInventory$'
 ```
 
+[个人 MCP 管理访问密钥策略](../integration.md#个人-mcp-管理访问密钥策略)对应七项 `project_mcp` 工具说明，包括[create_key_policy](tools/project_create_key_policy.md)、[get_key_permissions](tools/project_get_key_permissions.md)、[list_access_keys](tools/project_list_access_keys.md)、[list_key_policies](tools/project_list_key_policies.md)、[patch_key_bindings](tools/project_patch_key_bindings.md)、[preview_key_change](tools/project_preview_key_change.md)、[update_key_policy](tools/project_update_key_policy.md)。首次兼容发布的种子只补缺失项，策略启用后再按授权注册。可在测试环境编辑 `project_preview_key_change`，用带 `key.read` 和账号范围的个人令牌重新请求 `tools/list`，核对说明生效且参数和授权不变，验收后恢复。
+
 [工作空间统计查询](../integration.md#工作空间统计查询)的 11 项说明与参数含义均保存在对应工具正文中。`go test ./internal/oaedit -run '^TestWorkspaceAnalyticsToolSeed$'` 可离线核对每项在 `project_mcp` 阶段的种子是否唯一。
 
 在测试环境验收时，先用有小程序数据分析权限的个人令牌调用 `tools/list`。在管理端「AI 配置 → 提示词库 → 工具说明」编辑 `project_get_mp_analytics`，重新请求 `tools/list`，核对 `get_mp_analytics` 的说明随保存生效，参数结构和授权保持不变。验收后恢复原文。可见工具缺少配置时应提示联系管理员补齐，不使用本地文档兜底。
