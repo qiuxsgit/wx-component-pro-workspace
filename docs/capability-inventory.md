@@ -162,7 +162,7 @@
 **服务商全局回调按 `InfoType` 路由**。凭据和授权事件包括 `component_verify_ticket`、`authorized`、`updateauthorized`、`unauthorized`。
 `authorized` 与 `updateauthorized` 共用同一处理器——不处理后者的话，授权方在微信侧变更权限集时本服务是感知不到的。
 
-认证、年审、二合一、核身和单独备案结果由 `internal/mpfiling` 接收，按原任务或账号向微信查单。具体事件和处理入口见[回调处理器清单](code-map/server.md)。这些通知不下推给客户业务服务。
+认证、年审、二合一、核身和单独备案结果由 `internal/mpfiling` 接收，按原任务或账号向微信查单。具体事件和处理入口见[回调处理器清单](code-map/server.md)。这些通知不下推给客户业务服务。单独认证、年审查单失败时，仅使用与原账号、任务和提交时间匹配的微信支付完成通知恢复已支付、审核中。最终结果仍需查单核实。平台 MCP 可独立授权 [单条回调脱敏解码](integration.md#平台管理-mcp)。
 
 **全网发布检测**已在服务商侧实现。五组专用号的授权事件保留流水，跳过正式授权和对账。按 AppID 和原始 ID 匹配后，直接处理公众号加密被动回复以及两类账号的客服消息。详见[全网发布接入说明](wechat-platform-setup.md#6-全网发布)。
 
