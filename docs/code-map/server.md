@@ -507,6 +507,7 @@ token 字段时，直接序列化会静默泄露。同理 `authorizers/:appid` �
 | 通知范围和审计 | `internal/tenant/message_targets.go`、`internal/tenantperm/perm.go`、`internal/oplog/model.go` | `MessageTarget` 按空间、授权和归属版本核对目标。`MessageAudit` 记录安全摘要，`internal/userapi/operation_log.go` 接受 `actor_type=3`。结果未知见 `internal/httpx/subcode.go` | `CheckMessageTarget`、`CheckPlatformMessageTarget`、`CheckKeyMessageTarget`、`ActorAccessKey`、`SubMessageResultUnknown` |
 | 工作空间访问密钥 | `internal/tenant/access_keys.go` | `AccessKey`、`AccessKeyConfig`，读写密钥与账号范围，取令牌前后检查有效性 | `ListAccessKeys`、`SaveAccessKey`、`RevokeAccessKey`、`CheckAccessKey`、`CheckUnionIDKey`、`CheckCode2SessionKey` |
 | 密钥权限策略 | `internal/tenant/key_policy.go` | 七项操作、策略语句和账号绑定。解析策略 JSON，按指定账号匹配的规则求值，显式拒绝优先并返回来源代码 | `KeyActions`、`ParseKeyDocument`、`DecideKeyAction` |
+| 密钥策略切换 | `internal/tenant/key_bindings.go`、`cmd/admin-cli/key_policies.go` | 兼容期保留旧授权。全部节点升级后，由后续发布的增量 SQL 携带 `scripts/access-key-policies-activate.sql` 中的标记，流水线 execute-sql 迁移、核对并原子切换 | `MigrateKeyPolicies`、`KeyPoliciesEnabled`、`LegacyKeyRules` |
 | 授权方分配 | `internal/tenant/assignments.go` | 查询 user 的授权方分配并整组替换 | `ListMemberAuthorizers`/`ReplaceMemberAuthorizers`/`HasMemberAuthorizer` |
 | 公众号服务调用 | `internal/oaclient/client.go`、`internal/bootstrap/assemble.go` | `Client.Handle` 交付公开发布与群发结果，`Delivery.HandleWithReply` 向 OA `/fans` 交付关注和取关事件，并为有效公众号请求规则匹配。消息加密回包和下游分发仍由服务商执行 | `OA_SERVICE_URL` |
 | 公众号 AI 编辑 | `internal/oaedit/{model,client,agent,prompts,agent_repository,compose}.go`、`internal/userapi/official_ai.go` | 写文案、排版、续写、审稿各按角色取一个运行快照，包含 Agent、正文、连接和计费配置。`ModelDelta` 单独传递提供商正文和 `reasoning_content`，支持思考的 SSE 客户端在正文开始前接收思考事件。写文案和续写按正文增量推送，旧客户端使用 NDJSON。AI 成稿组合写文案、排版并提供独立建议字段。审计记录 Agent、提供商和模型。 | `RoleForOperation`、`AgentRepository.Resolve` / `Available`、`Agent.Run` / `RunText`。旧 `draft` 在开流前返回不可用。 |
@@ -745,6 +746,7 @@ AppId 校验用**解密后**返回的 appid，而非外层未签名信封里的 
 | `mp_union_identity` | `internal/openaccount/identity.go` | 按 `(binding_id,openid)` 唯一，保存小程序 UnionID 及冲突标记 |
 | `tenant_access_key` | `internal/tenant/access_keys.go` | 工作空间 AccessKey、AES-GCM 加密的 `secret_enc`、有效期、吊销时间、版本及默认关闭的 `allow_unionid`、`allow_code2session`。本次 `sqls/develop/develop.sql` 新增 `allow_subscribe_send`、`allow_oa_subscribe_send`、`allow_oa_template_send`，均默认关闭。由 `CheckMessageKey` 和 `CheckMessageKeyID` 核验 |
 | `access_key_authorizer` | `internal/tenant/access_keys.go` | 取令牌与开启 UnionID 查询共用的 AppID 范围 |
+| `access_key_policy_state`、`access_key_policy`、`access_key_policy_binding` | `internal/tenant/key_bindings.go`、`internal/authorizer/ownership.go` | 数据库切换状态，系统、旧版和自定义策略，按密钥、策略和 AppID 唯一的绑定。迁出账号时一并清理新旧授权 |
 | `member_authorizer` | `internal/tenant/assignments.go` | user 的授权方分配 |
 | `tenant_invitation` | `internal/tenant/invitations.go` | 手机号邀请和处理状态 |
 | `template_project`、`template_project_tenant`、`template_project_source`、`template_project_assignment`、`template_import` | `sqls/develop/develop.sql` | 项目范围、租户分配、项目与开发 AppID 的多对多关联、模板归属与入库记录 |
