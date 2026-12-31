@@ -682,3 +682,15 @@ WHERE process_status = 0 AND received_at < NOW() - INTERVAL 5 MINUTE;
 2. 加 `--execute` 后，命令归档本次待发布 SQL，创建并推送注解 tag，再同步父仓指针。纯代码版也打 tag。
 3. 在 Jenkins 构建参数中填写输出的 `RELEASE_TAG`。流水线使用本版 `admin-cli` 执行对应增量，再部署服务。`ONLY_ADMIN` 从指定 tag 只部署 CLI。首次补历史增量见 2.2 节。
 4. 每台执行 `server.sh status`，确认健康且「已初始化」，再发布管理端与公开站的静态文件。
+
+### 8.7 公众号定时发布与群发
+
+未设置 `OA_PUBLISH_SCHEDULER` 或设为 `internal` 时，OA 每 10 秒检查到期任务，运维接口只报告状态。设为 `external` 时，仅首次定时提交由外部触发。立即执行、提前执行、恢复、已开始的批次、微信明确拒绝后的既有重试、回执核对、超时处理及粉丝和统计同步仍走原流程。存量非整档任务保留原时间，在不早于该时间的首次扫描处理。
+
+**仅在生产上线时按以下顺序切换。**
+
+1. 先核对存量未执行任务。部署 OA 与服务商，全部 OA 实例保留 `internal`，等旧版本退出。核对服务商 `OPS_TOKEN`、OA 地址和双方签名配置。只允许内网访问。由服务商签名调用 `POST /internal/oa/publish/run-due`，OA 校验签名和防重放凭据。运维入口未就绪时不建任务。
+2. 在 Tickd 查重后只建一个 `publish-due-official-articles`，仅选 `only_envs: ["prod"]`，测试环境不创建。设置 `Asia/Shanghai`、`*/5 * * * *`、`overlap_policy=SKIP`、`catchup_mode=ONCE`。由运维内网向服务商发送 `POST /ops/official-publish-jobs/run-due`，使用环境中已有的 `X-Ops-Token` 头，正文为空或 `{}`。不在任务参数中保存稿件、受众或凭据。OA 在 180 秒后停止开启新批次，扫描超时 240 秒，服务商等待最多 250 秒。上线前核对链路超时，建议调用方设置 260 秒。
+3. 新建即启用。确认只展开生产环境，未来三次执行间隔五分钟，首次调用响应体 `code=200`、`data.mode=internal`、`claimed=0`。鉴权失败可能返回 HTTP 200 且信封 `code=401`，必须检查响应体。验收通过后，将生产 OA 全部实例切到 `OA_PUBLISH_SCHEDULER=external` 并重启，核对旧实例退出、返回 `mode=external`，仅 Tickd 触发首次定时提交。切换期间两个模式可能并存，同一版本仅可领取一次。验收不新增真实群发。
+4. 结合执行记录核对 `data.due`（本轮开始时到期）、`claimed`（已进入提交）、`failed`（复核或执行异常，含暂停、待重试和结果未知）、`backlog`（扫描截止时间内仍待领取）。每页 40 项，按到期时间和 ID 翻页，每组最多并发 4 项。已领取后结果未知可同时计入失败，最终结果以 OA 任务为准。积压在下一轮继续扫描。
+5. 异常时先恢复 OA 全部实例为 `internal` 并确认内部扫描恢复，再暂停 Tickd。核对在途任务和微信回执，禁止直接重发已提交、部分成功或结果不明的批次。
