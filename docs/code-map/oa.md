@@ -37,7 +37,7 @@
 
 ## 公众号运营
 
-`src/pages/Operations.tsx` 根据当前账号和权限加载内容管理 `/content`、图文编辑器 `/editor`、自定义菜单 `/menu`、自动回复 `/auto-reply`、粉丝管理 `/fans`、数据分析 `/analytics`。`src/routes.ts` 处理栏目和登录恢复。`src/lib/api.ts` 的 `operationURL` 生成同源运营地址。`src/lib/{projects,workspaceCredits}.ts` 读取项目和点数。
+`src/pages/Operations.tsx` 根据当前账号和权限加载内容管理 `/content`、图文编辑器 `/editor`、自定义菜单 `/menu`、关联小程序 `/mini-links`、自动回复 `/auto-reply`、粉丝管理 `/fans`、数据分析 `/analytics`。`src/routes.ts` 处理栏目和登录恢复。`src/lib/api.ts` 的 `operationURL` 生成同源运营地址。`src/lib/{projects,workspaceCredits}.ts` 读取项目和点数。
 
 下表路径分别相对 `wx-component-pro-oa-server` 和 `wx-component-pro-oa-web`。
 
@@ -48,6 +48,7 @@
 | 粉丝和关联标签 | `internal/userapi/official_fans.go`、`internal/officialcontent/{fans,fan_sync,fan_tags}.go`、`pkg/wxopen/official_fans.go` | `src/pages/{Fans,FansIdentity,FansTags}.tsx`、`src/lib/fans.ts`。有效关注为默认筛选，去群发先选微信草稿。 |
 | 图文和群发分析 | `internal/userapi/official_analytics.go`、`internal/officialcontent/{analytics,analytics_sync}.go`、`pkg/wxopen/analytics.go` | `src/pages/{Analytics,AnalyticsGraph}.tsx`、`src/lib/analytics.ts` |
 | 图文写作助手 | `internal/httpapi/writing.go`、`internal/userapi/official_images.go`、`internal/officialcontent/image*.go` | `src/pages/officialContent/AiWriting.tsx`、`src/lib/officialAi.ts` |
+| 关联小程序 | `internal/userapi/mini_links.go`、`pkg/wxopen/mini_links.go` | `src/lib/miniLinks.ts`、`src/pages/miniLinks/{MiniLinks,LinkDialog}.tsx` |
 | 自定义菜单 | `internal/userapi/official_menu.go`、`internal/officialmenu/` | `src/pages/officialMenu/` |
 | 自动回复 | `internal/userapi/official_reply.go`、`internal/officialreply/` | `src/pages/AutoReply.tsx` |
 
@@ -104,6 +105,18 @@
 | GET | /auto-reply | 账号可见的成员读取总开关、规则和版本 |
 | PUT | /auto-reply | `oa.reply.manage`。按版本保存完整有序列表，冲突返回业务码 409 |
 | POST | /auto-reply/match | 账号可见的成员按版本测试已保存规则，返回从 0 开始的 index，未命中为 -1 |
+
+### 公众号关联小程序（`/tenants/:tid/authorizers/:appid/mini-links`）
+
+`internal/httpapi/operations.go` 使用 `MiniLinkRoute` 限定路径和方法。`registerMiniLinks` 检查账号范围和公众号权限集 33，写入使用 `oa.miniprogram.manage` 和工作台请求头。微信返回的关联状态和本次申请回执分开显示。
+
+| 方法 | 路径 | 功能 |
+| --- | --- | --- |
+| GET | /mini-links | `MiniLinks` 查询微信关联与确认状态，按当前公众号返回列表 |
+| POST | /mini-links/link | `LinkMiniProgram` 发起关联，可选择主页展示和通知粉丝 |
+| POST | /mini-links/unlink | `UnlinkMiniProgram` 申请解除已有关联，等待公众号管理员确认 |
+
+菜单的 `ActionFields` 复用 `LinkDialog`。微信 45064 对应 OA 子码 50204，`MenuPage` 使用 `unlinkedButtons` 核对最新状态，`MenuEditor.focusAppID` 定位菜单按钮。关联写入结果未知使用 50205，刷新核对。
 
 ### 公众号自定义菜单（`/tenants/:tid/authorizers/:appid/menu`）
 
