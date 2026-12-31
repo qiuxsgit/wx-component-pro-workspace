@@ -32,7 +32,8 @@
 | OA 数据 | `sqls/init.sql` | `oa_access_key` 存加密凭据和配置；`oa_wechat_identity` 按二进制 `(appid,openid)` 唯一，存历史 UnionID；主键由 `wxcp:oa:idseq:` 分配。 |
 | OA Web 桌面布局 | `src/main.tsx`、`src/style.css`、`src/Workbench.tsx`、`src/ui.tsx`、`src/Workbench.test.tsx`、`src/navigation.test.tsx` | `AccountLayout` 校验参数，`AccountWorkspace` 按空间和 AppID 复用，切栏目使用站内路由，恢复焦点时后台核验。`WorkbenchLayout` 顶栏显示公众号头像、切换菜单和可复制的 AppID。`UserActions` 复用 `src/WorkspaceCredits.tsx` 的点数余额和流水，`src/routes.ts` 的 `consoleUserPath` 将通知、个人设置和退出确认交给微信工作台。侧栏和概览按 `can_manage_keys` 显示密钥入口，无权限深链回到概览。 |
 | OA Web 路由与页面 | `src/router.tsx`、`src/Workbench.tsx`、`src/routes.ts`、`src/pages/{AccessKeys,Docs}.tsx`、`src/lib/{api,accessKeys}.ts` | `routes` 定义独立站 `/tenants/:tid/authorizers/:appid` 嵌套路由、概览索引、`/access-keys`、`/docs` 和 404。`parseRoute` 通过 `matchRoutes` 复用路由树。`vite.config.ts`、`docker/nginx.conf.template` 和 `docker/standalone.conf` 从根目录提供静态资源及深链接入口。 |
-| OA H5 | `h5/oauth/callback/index.html`、`src/{callback,complete,main}.ts` | 微信回跳先清理地址栏，再同源提交并由 H5 跳转固定登记回调。 |
+| OA H5 授权回跳 | `h5/oauth/callback/index.html`、`src/main.tsx`、`src/{callback,complete}.ts` | 授权域 `/oauth/callback` 由 React 共用入口处理回跳，先清理地址栏，再同源提交并跳转固定登记回调。 |
+| OA H5 小程序备用网页 | `h5/wechat-upgrade/index.html`、`src/WeChatUpgrade.tsx`、`src/main.tsx`、`vite.config.ts`、`docker/nginx.conf.template` | 公众号 H5 域的 `/wechat-upgrade` 预渲染升级提示并由 React 接管，无需授权。与授权回跳[分域部署](../oa-deployment.md)。 |
 
 ## 公众号运营
 

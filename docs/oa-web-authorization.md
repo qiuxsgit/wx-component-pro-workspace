@@ -25,7 +25,7 @@
 | --- | --- | --- | --- |
 | 1 | 接入方后端 | `POST /oauth/authorize` | 签名创建授权请求，返回短时一次性启动链接 |
 | 2 | 微信浏览器 | `GET /oauth/authorize?ticket=…` | OA 绑定浏览器并 302 跳转微信 |
-| 3 | 微信授权回跳 | `GET /h5/oauth/callback?code=…&state=…` | 由 `oa-h5` 加载统一落地页 |
+| 3 | 微信授权回跳 | `GET /oauth/callback?code=…&state=…` | 由 `oa-h5` 加载统一落地页 |
 | 4 | H5 页面 | `POST /oauth/wechat/complete` | 同源异步提交，OA 校验、换码并返回完整跳转地址，由 H5 执行跳转 |
 | 5 | 接入方后端 | `POST /oauth/exchange` | 签名兑换一次性业务码，返回本次微信身份 |
 

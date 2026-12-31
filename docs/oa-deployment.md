@@ -5,7 +5,7 @@
 ## 构建顺序
 
 1. 确认公共库 `c90caee` 对应的伪版本 `v0.0.0-20261218080437-c90caeeb6139` 已在远端可下载，再构建服务商与 OA Server。维护者授权发布前不得推送。若仅本地联编，在仓外新建临时目录，在其中运行 `go work init /路径/wx-component-pro-common /路径/wx-component-pro-server /路径/wx-component-pro-oa-server`；进入相应子目录时以 `GOWORK=/临时目录/go.work` 指定它，不改 `go.mod`。
-2. 分别在 OA Web、OA H5 子仓运行 `pnpm install --frozen-lockfile && pnpm build`，或使用各自 `Dockerfile`。OA Web 仅支持独立域根路径 `/`，静态资源使用 `/assets/`，H5 固定页面为 `/h5/oauth/callback`。
+2. 分别在 OA Web、OA H5 子仓运行 `pnpm install --frozen-lockfile && pnpm build`，或使用各自 `Dockerfile`。OA Web 仅支持独立域根路径 `/`，静态资源使用 `/assets/`。H5 提供授权回跳页 `/oauth/callback` 和小程序备用网页 `/wechat-upgrade`。
 3. 新库由初始化流水线在独立 MySQL 8 实例或库空间执行 `wx-component-pro-oa-server/sqls/init.sql`。OA 数据库账号仅访问 `wxcp_oa`，具备业务读写和流水线所需的 DDL 权限。配置启用持久化的 Redis；避免逐出计数器 `wxcp:oa:idseq:*`；不要用共享实例的 `FLUSHDB` 清 OA 临时状态。
 
 ## 独立工作台域名
@@ -35,12 +35,13 @@
 | --- | --- |
 | 服务商 | `MC_TYPE=redis`；`OA_INBOUND_ACCESS_KEY=ak_…` 和 `OA_INBOUND_ACCESS_SECRET` 同时设置；独立生成至少 32 字符高熵密钥。留空时不挂服务间接口，工作台不显示 OA 入口。 |
 | OA Server | `PROVIDER_URL` 指向服务商内网 HTTPS 来源，`PROVIDER_ACCESS_KEY`/`PROVIDER_ACCESS_SECRET` 与服务商入站值对应；`OA_ENCRYPTION_KEY` 用独立 32 字节 hex 主密钥，不得和服务商共用；其余见子仓 `.env.example`。 |
-| 统一授权域 | `/h5/oauth/callback` 和 H5 `/assets/` 到 OA H5；`/oauth/authorize`、`/oauth/wechat/complete`、`/oauth/exchange` 与 `/jssdk/sign` 到 OA Server。勿开放运营管理接口。 |
+| 统一授权域 | `/oauth/callback` 和 H5 `/assets/` 到 OA H5；`/oauth/authorize`、`/oauth/wechat/complete`、`/oauth/exchange` 与 `/jssdk/sign` 到 OA Server。勿开放运营管理接口。 |
+| 公众号 H5 域 | 提供小程序备用网页 `/wechat-upgrade` 和同源 `/assets/`。与授权域共用 OA H5 构建产物，分别配置入口。 |
 
-微信工作台容器内的 Nginx 仍负责 `/oa-entry` SPA fallback。若部署在上层反代，`proxy_pass` 不附 URI，保留签名路径。只把运营 Cookie 转发到运营入口，授权域上不使用该 Cookie。授权回跳、OAuth、JS-SDK 和服务间路由不记录请求查询串、签名头、Cookie、请求/响应正文或带参数的 Location；包括最外层访问日志、错误日志、APM 和调试代理。不要在授权域重写 `/h5/oauth/callback` 的路径或触发二次跳转；部署边缘与 H5 服务都设置 `Referrer-Policy: no-referrer` 和 `Cache-Control: no-store`。示例（放在授权域 HTTPS `server` 块；按本地 DNS 改后端名）：
+微信工作台容器内的 Nginx 仍负责 `/oa-entry` SPA fallback。若部署在上层反代，`proxy_pass` 不附 URI，保留签名路径。只把运营 Cookie 转发到运营入口，授权域上不使用该 Cookie。授权回跳、OAuth、JS-SDK 和服务间路由不记录请求查询串、签名头、Cookie、请求/响应正文或带参数的 Location；包括最外层访问日志、错误日志、APM 和调试代理。不要在授权域重写 `/oauth/callback` 的路径或触发二次跳转；部署边缘与 H5 服务都设置 `Referrer-Policy: no-referrer` 和 `Cache-Control: no-store`。示例（放在授权域 HTTPS `server` 块；按本地 DNS 改后端名）：
 
 ```nginx
-location = /h5/oauth/callback {
+location = /oauth/callback {
     access_log off;
     error_log /dev/null crit;
     proxy_pass http://oa-h5;
@@ -54,6 +55,18 @@ location ~ ^/(oauth/(authorize|wechat/complete|exchange)|jssdk/sign)$ {
 }
 location / { return 404; }
 ```
+
+直接托管时，授权域用 `location = /oauth/callback { try_files /h5/oauth/callback/index.html =503; }` 提供回跳页。保留原有回跳日志和响应头限制。构建目录中的 `h5/` 不属于公开路径。
+
+公众号 H5 域直接托管 OA H5 的 `dist/` 时，在该域独立的 HTTPS `server` 块中保留微信校验文件规则，将 `root` 指向构建产物目录，并配置以下入口。若与小程序 H5 域共用配置，先拆分域名，避免同时开放页面。
+
+```nginx
+location = /wechat-upgrade { try_files /h5/wechat-upgrade/index.html =404; }
+location /assets/ { try_files $uri =404; }
+location / { return 404; }
+```
+
+确认公众号 H5 域能直接显示升级提示、加载同源脚本和样式，再手动填写小程序备用网页。保留原有授权域和回跳地址。
 
 ## 二进制滚动部署
 
