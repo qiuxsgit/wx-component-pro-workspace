@@ -685,6 +685,8 @@ WHERE process_status = 0 AND received_at < NOW() - INTERVAL 5 MINUTE;
 
 ### 8.7 公众号定时发布与群发
 
+上线运营工作空间时，OA 镜像内的 `cmd/execute-sql` 已包含 `sqls/operations.sql`。由 OA 部署流水线在滚动更新前创建 `official_topic` 和 `official_content_plan`，失败时保留旧版。核对流水线结果和服务启动时的 Redis 取号初始化。无需手动导入 SQL。服务商与 OA 实例全部更新后再开放两个工作台的新入口。
+
 未设置 `OA_PUBLISH_SCHEDULER` 或设为 `internal` 时，OA 每 10 秒检查到期任务，运维接口只报告状态。设为 `external` 时，仅首次定时提交由外部触发。立即执行、提前执行、恢复、已开始的批次、微信明确拒绝后的既有重试、回执核对、超时处理及粉丝和统计同步仍走原流程。存量非整档任务保留原时间，在不早于该时间的首次扫描处理。
 
 **仅在生产上线时按以下顺序切换。**

@@ -17,19 +17,31 @@
 
 微信工作台是用户端总入口，公众号平台是从工作台进入的运营模块。`oa-web` 不提供独立登录或注册页面。服务商统一管理用户、登录会话、工作空间、成员和权限。
 
-1. 成员在微信工作台登录，选择工作空间和公众号或服务号，从账号详情进入公众号工作台。已有有效会话时直接打开对应账号，无需再次登录或选择账号。
+1. 成员登录微信工作台后，可从侧栏「公众号运营」进入当前工作空间，也可从公众号或服务号详情直接进入对应账号。
 2. 公众号服务通过已签名的 HTTP 请求向服务商核验会话、成员权限和账号归属。跳转中的工作空间 ID 和 AppID 只用于定位，服务间密钥也不能代替成员权限。
-3. 未登录直接打开公众号工作台链接，或使用中会话失效时，保留目标工作空间、公众号 AppID 和站内页面，再跳转到微信工作台登录。只允许回到预先配置的公众号工作台地址和有效站内路由。
+3. 未登录直接打开公众号工作台链接，或使用中会话失效时，保留目标工作空间、站内页面和单号入口的 AppID，再跳转到微信工作台登录。只允许回到预先配置的公众号工作台地址和有效站内路由。
 4. 登录成功后，按本次登录身份重新核验访问权限。校验通过后自动回到公众号工作台的原页面，无需重新选择工作空间或公众号。只恢复页面，不自动重提交登录前的写操作。若已无权访问，留在微信工作台说明原因，避免循环登录。
 5. 公众号服务按服务商确认的身份执行业务并记录操作人。工作台退出登录、账号停用、成员移除或权限撤销后，后续操作以服务商的最新判定为准。无法核验时拒绝受保护操作。
 
-控制台和 OA 必须位于同站不同 HTTPS 主机，不共享父域 Cookie。在管理端「平台设置 → 系统设置」维护微信工作台地址和公众号工作台地址。OA 服务按请求通过签名接口读取，读取失败时拒绝交接。控制台 `GET .../oa-entry` 校验入口并返回 `oa_origin`；`/oa-entry` 或 OA 深链发起 `GET /api/oa/v1/handoff/start`。OA 生成每次随机的 state 和浏览器证明，将证明与目标放入独立的 `__Host-` HttpOnly 临时 Cookie（10 分钟），只把挑战摘要、state、工作空间 ID、AppID 与栏目带回固定控制台。登录后保留该结构化目标，不接收外部回跳 URL。
+控制台和 OA 必须位于同站不同 HTTPS 主机，不共享父域 Cookie。在管理端「平台设置 → 系统设置」维护微信工作台地址和公众号工作台地址。OA 服务按请求通过签名接口读取，读取失败时拒绝交接。控制台 `GET .../oa-entry` 校验入口并返回 `oa_origin`；`/oa-entry` 或 OA 深链发起 `GET /api/oa/v1/handoff/start`。OA 生成每次随机的 state 和浏览器证明，将证明与目标放入独立的 `__Host-` HttpOnly 临时 Cookie（10 分钟），只把挑战摘要、state、工作空间 ID、栏目及单号入口的 AppID 带回固定控制台。登录后保留该结构化目标，不接收外部回跳 URL。
 
 控制台同源 `POST .../oa-entry` 签发 60 秒一次性短码。浏览器表单将短码和 state POST 到 OA `/api/oa/v1/handoff/complete`；OA 校验来源和临时 Cookie 后通过 HMAC `POST /api/v1/internal/oa/handoff` 兑换。服务商原子消费、核对证明、原会话和当前归属，返回仅用于 OA 的会话引用。同一原会话和 OA 来源的多标签页共享一个有效代际；使用条件原子续期，过期后再次交接生成新随机代际，不恢复之前过期的引用。OA 以 `__Host-wxcp_oa_session` 保存引用，303 到 `/tenants/:tid/authorizers/:appid` 的概览、`access-keys`、`docs`、`fans`、`analytics`、`menu`、`auto-reply`、`subscription-notices`、`template-messages`、`editor` 或具体内容子页。交接的 `page` 使用完整标识 `content/drafts`、`content/wechat-drafts`、`content/materials`、`content/records` 或 `content/settings`。表单可另带白名单业务查询 `query`，发布记录仅允许 `job`，编辑器允许 `draft_id` 或 `media_id` 之一，平台稿还可携带成对的 `mcp_push` 与 `mcp_revision`。旧 `page=content` 和 `view` 无效。不把短码放到 URL、存储或日志。回跳标记仅用于避免 Cookie 不可用时的重定向循环，不参与鉴权。
 
 服务商 `/api/v1/internal/oa/{site,origins,session,handoff,account,authorizer-token,oauth-exchange}` 沿用独立签名。`site` 读取公开品牌，OA 通过 `GET /api/oa/v1/site` 对外提供平台名称、图标和公众号关注信息。`origins` 同时返回 `console_origin`、`oa_console_origin` 与 `oa_auth_origin`。网页授权按请求读取最后一项，用于生成授权链接、构建 H5 回跳和校验浏览器来源。`session` 仅接受 OA 引用，实时验证原会话、成员和账号，按确认的有效期续期。退出、修改密码或撤权后下次请求即拒绝；401 重新登录，403 说明无权访问，不自动跳转。缺少任一工作台地址时停用入口，OA 不接受控制台的 `wxcp_user_session`。接入密钥和在途授权继续绑定发放时的账号归属版本。
 
 浏览器不接触服务间密钥，公众号服务不直接读写服务商的用户表或会话存储。OA 密钥管理采用独立权限 `oa.access_key.manage`，不复用工作空间机器密钥的权限；沿用所有者授予管理员的策略。
+
+## 运营工作空间
+
+微信工作台通过 `GET /api/v1/tenants/:tid/oa-entry` 检查入口，向同一路径 POST 签发短码。目标页限定为 `workspace`、`workspace/topics`、`workspace/calendar`，不传 AppID。交接、登录恢复和单号入口共用同一套来源、会话及短码校验。
+
+OA 对空间请求调用签名 `POST /api/v1/internal/oa/workspace-session`，提交 `tenant_id` 和 `session`。服务商返回当前角色、权限、可见公众号及服务号和各自的归属版本。普通成员只见已分配账号，账号列表允许为空。OA 按空间、AppID 和归属版本隔离各号的选题分配和稿件，解绑重绑不会恢复旧分配。
+
+[空间 API](code-map/oa.md#运营工作空间) 以 `/api/oa/v1/tenants/:tid/workspace` 为前缀，写请求带 `X-Workspace-Request: 1`。ID 和版本均为十进制字符串。
+
+- 未分配的选题只有创建者可见。共享后编辑者只见自己有权访问的分配。创建者失去编辑资格时，有内容管理权的所有者或管理员可接管有可见分配的选题。OA 用已保存的 `creator_id` 向上述签名接口复核，须明确返回 `can_take_over=true`。
+- 更新选题时带 `version`，撤回未开稿分配要显式提交 `id`、`appid` 和 `withdraw: true`。改计划日提交分配版本，旧稿首次安排用 `draft_id` 和版本 `"0"`。计划日可超出一个月，只用于排期和预填日期，不触发发送。
+- 手机预览、发布与群发仍走单号接口。平台稿直达时须核对微信整组与推送基线。新增定时和改期均须选北京时间严格晚于当前时刻的五分钟整档，最晚为下月同日同一时刻，短月取月末。确认时重新校验，以服务端时间为准。调度切换见[部署说明](deployment.md#87-公众号定时发布与群发)。
 
 ## 运营请求
 

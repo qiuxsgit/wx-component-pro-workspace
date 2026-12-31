@@ -12,7 +12,7 @@
 
 | 能力 | 位置 | 接口与约定 |
 | --- | --- | --- |
-| OA 数据库升级 | `cmd/execute-sql/main.go`、`Dockerfile`、`sqls/{publication,fans,analytics,image-link,file-storage,draft-push}.sql` | 生产 Jenkins 在首台执行本版增量 SQL，全部成功后才滚动部署。 |
+| OA 数据库升级 | `cmd/execute-sql/main.go`、`Dockerfile`、`sqls/{publication,fans,analytics,image-link,file-storage,draft-push,union-identity,operations}.sql` | 生产 Jenkins 在首台执行本版增量 SQL，全部成功后才滚动部署。 |
 | OA Server 装配 | `cmd/server/main.go`、`internal/httpapi/router.go` | `GET /health`；配置服务商才启用运营路由，同时配置 OA 主密钥启用密钥管理、OAuth 及 JS-SDK。网页授权地址由服务商按请求提供。 |
 | MCP 运营写入 | `internal/httpapi/mcp_actions.go`、`internal/officialcontent/{text_edit,fans,delivery,schedule,worker}.go`、`internal/officialreply/service.go` | `mcpAction` 提供直传、单篇封面及插图、生图、粉丝汇总、菜单、回复、发布、群发及任务管理。高影响操作只接受服务商签名信封中的 `approved`。队列在执行前使用 `provider.MCPGrant.Check` 复核签发人权限。 |
 | MCP 运营工具 | `internal/httpapi/{internal,mcp,mcp_operations}.go`、`internal/provider/access.go` | 服务商签名 POST `/internal/oa/mcp`。核验归属、成员和令牌权限，复用单篇服务和 `internal/officialcontent/text_edit.go`，提供运营查询、Markdown 编写和原文定位改稿。推送只生成确认预览，页面提交 `mcp_push` 时 `ConfirmMCPPush` 向服务商复核。 |
@@ -35,6 +35,24 @@
 | OA H5 授权回跳 | `h5/oauth/callback/index.html`、`src/main.tsx`、`src/{callback,complete}.ts` | 授权域 `/oauth/callback` 由 React 共用入口处理回跳，先清理地址栏，再同源提交并跳转固定登记回调。 |
 | OA H5 小程序备用网页 | `h5/wechat-upgrade/index.html`、`src/WeChatUpgrade.tsx`、`src/main.tsx`、`vite.config.ts`、`docker/nginx.conf.template` | 公众号 H5 域的 `/wechat-upgrade` 预渲染升级提示并由 React 接管，无需授权。与授权回跳[分域部署](../oa-deployment.md)。 |
 
+## 运营工作空间
+
+`src/router.tsx`、`src/routes.ts` 和 `src/Workbench.tsx` 的 `WorkspaceLayout` 处理 `/tenants/:tid/workspace` 及其 `/topics`、`/calendar` 子页。`src/pages/operations/{Workspace,Home,Board,Calendar,Details,TopicForm}.tsx` 和 `src/lib/operations.ts` 负责账号筛选、待处理、选题看板、周月历和详情。选定具体账号后进入原编辑器或发布流程。
+
+`cmd/server/main.go` 通过 `RegisterConsole` 装配 `WorkspaceRoutes`。前缀为 `/api/oa/v1/tenants/:tid/workspace`。`internal/httpapi/operator.go` 经 `internal/provider/client.go` 的 `WorkspaceSession` 复核成员及账号归属。除上下文外，业务路由在 `internal/httpapi/workspace.go`，调用 `internal/officialcontent/{topics,operations}.go`。
+
+| 方法 | 路径 | 实现与范围 |
+| --- | --- | --- |
+| GET | `/context` | `operator.go` 返回成员、空间、角色、权限和可见账号，归属版本仅在服务间使用。 |
+| GET | `/overview` | `operations.go` 的 `Overview` 汇总可见账号任务。有 `oa.content.manage` 时同时返回选题、计划和平台稿。 |
+| GET | `/performance` | `Performance` 要求 `oa.analytics.view`，只读近 30 个统计日缓存，延迟和缺失值保留为空。 |
+| GET | `/topics/:id`、`/drafts/:id/topic?appid=…` | `topics.go` 的 `GetTopic` 和 `operations.go` 的 `DraftTopic` 要求内容管理权，只返回可见分配。 |
+| POST / PATCH | `/topics`、`/topics/:id` | `topics.go` 的 `SaveTopic` 新建或按版本更新选题。未列出的分配保留，已开稿分配不可撤回。 |
+| POST | `/plans/:id/start` | `StartPlan` 在事务中锁定分配，重复开稿返回已有稿件。 |
+| PUT | `/plans/date` | `SetPlanDate` 更新计划日，也可为旧稿首次排期。空日期取消安排。 |
+
+写操作要求 `oa.content.manage`，由 `internal/httpapi/audit.go` 记录审计。接管条件和日期语义见[服务协作](../oa-integration.md#运营工作空间)。
+
 ## 公众号运营
 
 `src/pages/Operations.tsx` 根据当前账号和权限加载内容管理 `/content`、图文编辑器 `/editor`、自定义菜单 `/menu`、关联小程序 `/mini-links`、自动回复 `/auto-reply`、粉丝管理 `/fans`、数据分析 `/analytics`。`src/routes.ts` 处理栏目和登录恢复。`src/lib/api.ts` 的 `operationURL` 生成同源运营地址。`src/lib/{projects,workspaceCredits}.ts` 读取项目和点数。
@@ -53,6 +71,10 @@
 | 自动回复 | `internal/userapi/official_reply.go`、`internal/officialreply/` | `src/pages/AutoReply.tsx` |
 
 服务商保留用户管理、会话（`internal/usersession/`）、账号授权、令牌、权限校验、微信回调验签解密和事件转发。匹配在 OA 执行，未命中转发见服务商 `internal/bootstrap/assemble.go`。工作台保留登录、工作空间、成员及账号管理。模型配置和工作空间点数等共享能力按原入口维护，见[管理端地图](admin.md)。
+
+平台稿直达手机预览或发布时，`src/pages/officialContent/{DraftEditor,DraftPushDialog,Drafts}.tsx` 复核整组版本及微信稿。`internal/officialcontent/{draft,schedule}.go` 的 `DraftStatus` 仅在微信回读与推送基线一致时标记 `push_matched`。
+
+`internal/officialcontent/schedule.go` 的 `validSchedule` 校验新增定时和改期，前端共用 `Schedule.tsx` 和 `publishing.ts`。`internal/httpapi/internal.go` 注册签名 `POST /internal/oa/publish/run-due`，由 `internal/officialcontent/worker.go` 的 `RunPublishDue` 按调度模式计数或领取首次定时任务。见[部署与回滚](../deployment.md#87-公众号定时发布与群发)。
 
 ## 公众号工作台编辑功能
 
@@ -172,6 +194,8 @@
 
 | 表 | 实现 | 用途 |
 | --- | --- | --- |
+| `official_topic` | `internal/officialcontent/topics.go`、`sqls/operations.sql` | 按空间和创建者保存选题、笔记、参考链接与版本。 |
+| `official_content_plan` | `internal/officialcontent/{topics,operations}.go`、`sqls/operations.sql` | 同空间、选题、AppID 和归属版本唯一，稿件最多关联一条计划。选题、稿件和计划日均可为空。 |
 | `official_reply` | `internal/officialreply/repository.go` | 按 AppID 和 ownership_binding 唯一保存空间、版本、开关和规则。重新绑定后旧规则不参与匹配。DDL 在 `sqls/init.sql`。 |
 | `official_menu_workspace`、`official_menu_pending` | `internal/officialmenu/repository.go` | 前者按工作空间与 AppID 保存各套菜单草稿。后者按 AppID 唯一占用尚未确认的线上操作。DDL 在 `sqls/init.sql`。 |
 | `official_mass_batch`、`official_mass_settings` | `internal/officialcontent/{mass_result,mass_settings}.go` | 群发回执按 AppID 和消息号归并。账号设置按归属版本隔离。升级脚本 `sqls/publication.sql`。 |

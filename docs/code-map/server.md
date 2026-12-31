@@ -316,10 +316,12 @@ token 字段时，直接序列化会静默泄露。同理 `authorizers/:appid` �
 
 | | METHOD | 路径 | 文件 | 说明 |
 |--|--------|------|------|------|
+| 🔒 | GET / POST | /tenants/:tid/oa-entry | `internal/userapi/{oa_integration,oa_handoff}.go` | `oaEntry` 检查成员与独立站配置，`issueOA` 为不带 AppID 的工作空间目标签发一次性短码。 |
+| HMAC | POST | /internal/oa/workspace-session | `internal/userapi/oa_integration.go`、`internal/authorizer/tenants.go` | `oaWorkspaceSession` 复核角色、权限与可见账号，`ListOAProfiles` 提供归属版本。指定创建者时由 `oaCreatorCanEdit` 核验共享选题接管资格。 |
 | 🔒 | GET | /tenants/:tid/authorizers/:appid/oa-entry | `internal/userapi/oa_integration.go` | 供工作台中转。检查成员、归属和 OA 是否启用，`internal/platformsetting/console.go` 的 `ConsoleOrigins.ValidForOA` 校验两个工作台地址。配置有效时返回 `oa_origin`，缺少独立域时返回 `enabled: false`。 |
 | 🔒 | POST | /tenants/:tid/authorizers/:appid/oa-entry | `internal/userapi/oa_handoff.go` | `validOAPage` 校验完整子页标识。登录控制台同源 POST 签发绑定该目标的一次性短码。 |
 | HMAC | POST | /internal/oa/operations | `internal/userapi/{oa_operations,oa_integration,scope}.go` | `oaOperationRoute` 仅挂载工作空间、账号、点数、项目只读依赖。`registerTextAI` 在内部路由表单独提供文本 Agent 流及追问取消。 |
-| HMAC | POST | /internal/oa/{storage,audit} | `internal/userapi/oa_shared.go` | 按账号绑定和工作空间核验上传操作人、草稿目录。上传使用 `prepare` 和 `confirm`，统一文件 ID 按 `preview`（展示）、`fetch`（公网 OSS 直读）或 `wechat`（服务端读取）换取限时地址。审计按会话与绑定版本记录。 |
+| HMAC | POST | /internal/oa/{storage,audit} | `internal/userapi/oa_shared.go` | 按账号绑定和工作空间核验上传操作人、草稿目录。上传使用 `prepare` 和 `confirm`，统一文件 ID 按 `preview`（展示）、`fetch`（公网 OSS 直读）或 `wechat`（服务端读取）换取限时地址。账号审计核验会话和绑定版本。空间审计仅接受选题创建、更新及拒绝记录。 |
 | HMAC | POST | /internal/oa/images/{quote,jobs,jobs/query} | `internal/userapi/oa_images.go` | 报价、按请求键创建任务、按任务或请求 ID 查询。交付文件引用，密钥留在服务商。 |
 | HMAC | POST | /internal/oa/site | `internal/userapi/oa_integration.go`、`cmd/server/tenant_auth.go` | `oaSite` 核验签名后调用 `settings.PublicSite`，为公众号工作台读取管理端配置的公开品牌。 |
 | HMAC | POST | /internal/oa/origins | `internal/userapi/oa_integration.go` | 请求体 `{}`，返回系统设置中的 `console_origin`、`oa_console_origin` 和 `oa_auth_origin`。 |
@@ -454,6 +456,7 @@ token 字段时，直接序列化会静默泄露。同理 `authorizers/:appid` �
 | | METHOD | 路径 | 说明 |
 |--|--------|------|------|
 | | POST | /ops/token-audit/prune | 删除 `days` 天前的令牌审计流水。`days` **必传、无默认值**，范围 1–3650。回 `{deleted, truncated, before}` |
+| | POST | /ops/official-publish-jobs/run-due | `cmd/server/main.go` 在配置运维令牌与 OA 客户端时接入 `internal/oaclient/client.go` 的 `RunPublishDue`。核验 `X-Ops-Token` 后签名调用 OA，返回模式、到期、领取、失败和积压数。 |
 | | POST | /ops/official-image-jobs/reconcile | `internal/opsapi/official_images.go`，需 `X-Ops-Token`，提交 `{"limit":10}`（1–100）。由 `imagejob.Service.Reconcile` 领取异常任务，恢复查询或结算。 |
 
 标准信封 `code:200`（不是 `/inner` 的 `code:0`——它是运维口，不是给下游业务服务的契约）。
