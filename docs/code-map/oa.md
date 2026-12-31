@@ -30,14 +30,14 @@
 | JS-SDK | `internal/httpapi/jssdk.go`、`internal/jssdk/` | `POST /jssdk/sign`；按 AppID 和归属版本缓存票据，Redis 并发合并刷新，保留 URL 原文计算签名。 |
 | 绑定版本迁移 | `sqls/init.sql`、`sqls/union-identity.sql` | `oa_union_identity` 按 `(binding_id,openid)` 唯一，`official_fan.binding_id` 可空。`Dockerfile` 打包，`cmd/execute-sql/main.go` 执行增量，`internal/migration/sequences.go` 恢复序列。 |
 | OA 数据 | `sqls/init.sql` | `oa_access_key` 存加密凭据和配置；`oa_wechat_identity` 按二进制 `(appid,openid)` 唯一，存历史 UnionID；主键由 `wxcp:oa:idseq:` 分配。 |
-| OA Web 桌面布局 | `src/main.tsx`、`src/style.css`、`src/Workbench.tsx`、`src/ui.tsx`、`src/Workbench.test.tsx`、`src/navigation.test.tsx` | `AccountLayout` 校验参数，`AccountWorkspace` 按空间和 AppID 复用，切栏目使用站内路由，恢复焦点时后台核验。`WorkbenchLayout` 顶栏显示公众号头像、切换菜单和可复制的 AppID。`UserActions` 复用 `src/WorkspaceCredits.tsx` 的点数余额和流水，`src/routes.ts` 的 `consoleUserPath` 将通知、个人设置和退出确认交给微信工作台。侧栏和概览按 `can_manage_keys` 显示密钥入口，无权限深链回到概览。 |
-| OA Web 路由与页面 | `src/router.tsx`、`src/Workbench.tsx`、`src/routes.ts`、`src/pages/{AccessKeys,Docs}.tsx`、`src/lib/{api,accessKeys}.ts` | `routes` 定义独立站 `/tenants/:tid/authorizers/:appid` 嵌套路由、概览索引、`/access-keys`、`/docs` 和 404。`parseRoute` 通过 `matchRoutes` 复用路由树。`vite.config.ts`、`docker/nginx.conf.template` 和 `docker/standalone.conf` 从根目录提供静态资源及深链接入口。 |
+| OA Web 桌面布局 | `src/main.tsx`、`src/style.css`、`src/Workbench.tsx`、`src/ui.tsx`、`src/Workbench.test.tsx`、`src/navigation.test.tsx` | `AccountLayout` 校验参数，`AccountWorkspace` 按空间和 AppID 复用，切栏目使用站内路由，恢复焦点时后台核验。`WorkbenchLayout` 顶栏显示公众号头像、切换菜单和可复制的 AppID。`UserActions` 复用 `src/WorkspaceCredits.tsx` 的点数余额和流水，`src/routes.ts` 的 `consoleUserPath` 将通知、个人设置和退出确认交给微信工作台。侧栏按 `can_manage_keys` 显示密钥入口，无权限深链展示运营首页和权限提示。 |
+| OA Web 路由与页面 | `src/router.tsx`、`src/Workbench.tsx`、`src/routes.ts`、`src/pages/{AccessKeys,Docs}.tsx`、`src/lib/{api,accessKeys}.ts` | `routes` 定义独立站 `/tenants/:tid/authorizers/:appid` 嵌套路由、运营首页索引、`/access-keys`、`/docs` 和 404。`parseRoute` 通过 `matchRoutes` 复用路由树。`vite.config.ts`、`docker/nginx.conf.template` 和 `docker/standalone.conf` 从根目录提供静态资源及深链接入口。 |
 | OA H5 授权回跳 | `h5/oauth/callback/index.html`、`src/main.tsx`、`src/{callback,complete}.ts` | 授权域 `/oauth/callback` 由 React 共用入口处理回跳，先清理地址栏，再同源提交并跳转固定登记回调。 |
 | OA H5 小程序备用网页 | `h5/wechat-upgrade/index.html`、`src/WeChatUpgrade.tsx`、`src/main.tsx`、`vite.config.ts`、`docker/nginx.conf.template` | 公众号 H5 域的 `/wechat-upgrade` 预渲染升级提示并由 React 接管，无需授权。与授权回跳[分域部署](../oa-deployment.md)。 |
 
 ## 运营工作空间
 
-`src/router.tsx`、`src/routes.ts` 和 `src/Workbench.tsx` 的 `WorkspaceLayout` 处理 `/tenants/:tid/workspace` 及其 `/topics`、`/calendar` 子页。`src/pages/operations/{Workspace,Home,Board,Calendar,Details,TopicForm}.tsx` 和 `src/lib/operations.ts` 负责账号筛选、待处理、选题看板、周月历和详情。选定具体账号后进入原编辑器或发布流程。
+`src/Workbench.tsx` 的 `Overview` 在账号根页挂载 `OperationsWorkspace`。侧栏切换运营首页、选题库和运营日历，`src/routes.ts` 的 `operationsPage`、`operationsPath` 在账号路径上处理 `?view=topics` 与 `?view=calendar`，登录交接后恢复视图。`src/router.tsx` 和 `WorkspaceLayout` 仍处理 `/tenants/:tid/workspace` 及其 `/topics`、`/calendar` 子页。`src/pages/operations/{Workspace,Home,Board,Calendar,Details,TopicForm}.tsx` 和 `src/lib/operations.ts` 负责账号筛选、待处理、选题看板、周月历和详情。选定具体账号后进入原编辑器或发布流程。
 
 `cmd/server/main.go` 通过 `RegisterConsole` 装配 `WorkspaceRoutes`。前缀为 `/api/oa/v1/tenants/:tid/workspace`。`internal/httpapi/operator.go` 经 `internal/provider/client.go` 的 `WorkspaceSession` 复核成员及账号归属。除上下文外，业务路由在 `internal/httpapi/workspace.go`，调用 `internal/officialcontent/{topics,operations}.go`。
 
