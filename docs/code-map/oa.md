@@ -59,6 +59,7 @@
 
 | 功能 | 路径 | 行为 |
 | --- | --- | --- |
+| 小程序备用网页 | `src/pages/MiniProgramFallback.tsx`、`src/pages/officialMenu/ActionFields.tsx`、`src/pages/officialContent/CardDialog.tsx` | 自定义菜单的跳转小程序动作和文章中的小卡片、图片、文字共用 `MiniProgramFallback`，可手填或点击「填入微信升级页」。菜单保存到 `url`，正文链接保存到 `href`。 |
 | 公众号内容管理 | `src/pages/officialContent/{ContentPage,Materials,Drafts,PlatformDrafts,Publications,ArticleDetail}.tsx` | `ContentLayout` 共享页签及能力请求，`CapabilityLayout` 处理依赖微信能力的页面。账号下 `/content/drafts`、`/content/wechat-drafts`、`/content/materials`、`/content/records`、`/content/settings` 分别进入平台草稿、微信草稿、素材库、发布记录及群发设置。仅发布记录通过 `job` 定位任务。微信草稿、历史图文和发布详情通过 `ArticleDetail` 共用逐篇手机预览，`ArticlePreview` 读取账号头像和昵称，`content.css` 限定手机比例与正文滚动区域。 |
 | 公众号正文卡片 | `src/lib/articleCards.ts`、`src/pages/officialContent/{CardDialog.tsx,ArticleCardNode.ts,ArticleDetail.tsx,RichText.tsx,DraftEditor.tsx,chatEditing.ts}` | 两类草稿共用双栏弹窗，选工作空间已授权账号或手填。小程序支持卡片、小卡片、图片、文字。小卡片（`compact`）只显示头像、名称和简介。公众号名片接受标识或含 `__biz` 的文章链接。`readCard`、`cardHTML` 处理正文往返，`previewArticle` 兼容微信回读的名称标签与嵌套样式，和编辑器共用 `cardView`。`PreviewBody` 在手机预览和只读正文中处理卡片点击，仅提示在微信内跳转。改写跳过含卡片的选区。微信稿保存返回 `card_warning` 时保留输入并提示核对。 |
 | 单篇保存与推送确认 | `src/pages/officialContent/{DraftEditor.tsx,draftEditing.ts,DraftPushDialog.tsx}`、`src/lib/officialContent.ts`、`src/{routes.ts,Workbench.tsx}` | `savePlatformArticle` 按篇保存及回填，保留其他篇编辑状态。整组推送前重读版本及差异，`mcpPushRequest` 解析确认参数。令牌设置经 `page=tokens` 回工作台。 |
