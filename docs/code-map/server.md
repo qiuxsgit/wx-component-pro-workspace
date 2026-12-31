@@ -379,7 +379,7 @@ token 字段时，直接序列化会静默泄露。同理 `authorizers/:appid` �
 | PUT / POST | /mcp-tokens/:id、/mcp-tokens/:id/revoke | `internal/userapi/project_tokens.go` | 本人更新授权、吊销 |
 | POST | /authorizers/:appid/users/list | `internal/userapi/{authorizers,mp_users}.go` | `mp.users.view` 和账号范围，`listMPUsers` 按完整 OpenID 查询及分页 |
 | GET / POST | /access-keys | `internal/userapi/{access_keys,key_policies}.go` | `access_key.manage` 列表与创建。按模式返回原授权或 `policies_enabled`、绑定与生效权限。创建由 `accesskey.Issue` 与浏览器交换临时公钥，各自派生 AccessSecret |
-| PUT | /access-keys/:id | `internal/userapi/access_keys.go` | 同权限，按版本更新名称、有效期和全部绑定。切换后拒绝旧开关写入 |
+| PUT | /access-keys/:id | `internal/userapi/access_keys.go`、`internal/tenant/key_changes.go` | 同权限，按版本更新名称、有效期和全部绑定。只调整绑定时可保留原名和已过期时间。切换后拒绝旧开关写入 |
 | GET / POST | /access-key-policies | `internal/userapi/key_policies.go` | 策略与动作目录、创建自定义策略 |
 | GET / PUT | /access-key-policies/:code | `internal/userapi/key_policies.go` | 按代码查策略及关联密钥、更新自定义策略 |
 | POST | /access-keys/preview | `internal/userapi/key_policies.go` | 预览新建、完整编辑、追加或共享策略变更，返回影响、风险确认和 `preview_version` |
