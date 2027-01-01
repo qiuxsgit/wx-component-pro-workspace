@@ -120,6 +120,7 @@
 | POST | /{subscription-notices,template-messages}/{templates,templates/delete,test-send} | 添加、删除、单人测试。权限前缀分别为 `oa.subscribe`、`oa.template`，管理用 `.manage`，测试用 `.send` |
 
 - OA Web 的 `src/routes.ts`、`src/router.tsx`、`src/Workbench.tsx` 和 OA Server 的 `internal/httpapi/handoff.go` 识别两个栏目。`src/pages/Operations.tsx` 的 `SubscriptionPage`、`TemplatePage` 加载 `src/pages/Notifications.tsx`，字段与接口见 `src/lib/notifications.ts`、`src/lib/api.ts`。
+- 订阅通知的 `Keywords`、`TestSend` 共用 `src/pages/SubscriptionPreview.tsx` 和 `src/style.css` 的手机预览。`src/lib/notifications.ts` 的 `exampleRows` 按标签匹配示例。有 `oa.fans.view` 时 `src/pages/FanRecipientPicker.tsx` 经 `src/lib/fans.ts` 查询当前账号有效粉丝，单选回填可编辑的 OpenID。
 - 服务商调用独立签名入口 `POST /internal/oa/messages`，见 `internal/httpapi/internal.go` 的 `RegisterInternal` 与 `internal/httpapi/notifications.go` 的 `messageHandler`。与成员操作共用 `internal/notification/service.go` 的 `Service.Run`、`Execute`。装配见 `cmd/server/main.go`。
 - `internal/provider/access.go` 的 `MessageGrant`、`Client.MessageAccess` 回查服务商的身份、归属及目标权限。`pkg/wxopen/notifications.go` 负责模板和 `SendNotification`，按通道选择 `subscribe/bizsend` 或 `template/send`。写结果未知由 `internal/httpx/subcode.go` 定义 `SubMessageResultUnknown`（50203）。[双向调用约定](../oa-integration.md#认证服务号通知)
 

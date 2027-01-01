@@ -105,6 +105,7 @@
 | 主题 | `src/lib/theme.ts`、`src/app/router.tsx`、`src/app/AppShell.tsx` | `index.html` 首帧读取 `localStorage`；`AppRoutes` 持有主题偏好并监听系统外观，`AppShell` 左栏底部提供亮色、跟随系统、暗色三档 | `useTheme` |
 | 装配 | `src/main.tsx`、`src/app/Providers.tsx` | `QueryClient`（`retry:false`、`staleTime` 30s）+ `createBrowserRouter` 和 `RouterProvider` | `Providers` |
 | 微信通知 | `src/lib/notifications.ts`、`src/lib/queries.ts`、`src/lib/types.ts` | `NotificationScope` 按空间、账号、通道区分请求和缓存，`notificationPath` 带 `tenant_id`，`templateFields` 解析占位符 | `useNotificationList`、`useNotificationWrite`、`NotificationKind`、`NotificationLists` |
+| 订阅模板手机预览 | `src/features/account/{NotificationsPage.tsx,SubscriptionPreview.tsx,subscriptionPreview.css}`、`src/styles/tokens.css` | 小程序和服务号订阅模板选用、测试输入和确认共用浅色手机预览。管理端仅手输 OpenID | `Add`、`Send`、`SubscriptionPreview`、`exampleRows` |
 | 客户管理数据 | `src/lib/queries.ts`、`src/lib/types.ts` | 客户账号、租户及默认额度查询与编辑。手机号查看走独立 POST | `useCustomerAccounts`、`usePlatformTenants`、`usePlatformTenant`、`usePlatformSettings`、`requestAccountPhone` |
 | 模板项目 | `src/lib/queries.ts`、`src/lib/types.ts` | `CodeTemplate.project` 是范围来源，未归项目为 null。模板库分别读取普通、标准，平台上传保留原查询方式 | `TemplateProject`、`TemplateImport`、`useTemplateProjects`、`useSaveTemplateProject`、`useAssignTemplateProject`、`useResolveTemplateImport` |
 | 服务商域名 | `src/lib/queries.ts`、`src/lib/types.ts`、`src/features/platform/domainValues.ts` | `/platform/domains/:kind` 依次读取服务器、业务域名。发布前重读完整列表，`/platform/domains/publish` 返回逐类结果 | `useComponentDomains`、`useChangeComponentDomains`、`getDomainConfirmFile`、`usePublishComponentDomains`、`publishPreview` |
