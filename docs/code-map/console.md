@@ -46,7 +46,7 @@
 | 密钥策略编辑 | `src/pages/access-keys/{PolicyPage,PolicyEditor,PermissionTree,ScriptEditor,ImpactTable}.tsx`、`src/pages/access-keys/editor.css`、`src/lib/keyPolicies.ts` | `policies_enabled` 开启后显示密钥管理与权限策略。按语句选择允许或拒绝，脚本与权限树双向转换。动态目录和关联范围取自 `/access-key-policies`，`previewKeys` 获取变更影响，`parseDocument`、`parseBindings` 按 JSON 字段和范围校验 |
 | 密钥策略绑定 | `src/pages/access-keys/{BindingEditor,BindingChoices,PolicyPage}.tsx`、`src/lib/keyPolicies.ts` | 创建、编辑和「绑定策略」共用可视化及 JSON 编辑器。「绑定策略」展示全部策略，回显已有绑定，保留原名称与有效期，按 `replace` 预览后 PUT 完整绑定。展示生效权限及拒绝来源。`src/pages/access-keys/useDialogTrigger.ts` 的 `useDialogTrigger` 在当前弹窗关闭后恢复触发控件焦点 |
 | 团队和工作空间设置 | `src/pages/Team.tsx`、`src/pages/WorkspaceSettings.tsx` | `/team`、`/team/invitations`、`/team/roles`、`/settings`。设置页展示只读标识和备注。 |
-| 模板和操作日志 | `src/pages/Records.tsx` | `/templates`、`/oplog`，日志入口按有效权限显示。 |
+| 模板和操作日志 | `src/pages/Records.tsx` | `/templates`、`/oplog`，日志入口按有效权限显示。`OperationLogs` 用 RangePicker 筛选本地日期，起止两端可独立留空。 |
 | API 客户端 | `src/lib/api.ts`、`src/lib/useRequest.ts` | 同源 Cookie，读取业务信封及二进制二维码。路径变化取消前一次读取，业务子码 `40101` 触发会话恢复提示。 |
 | 本地预览 | `package.json`、`vite.config.ts` | `pnpm preview` 在 `localhost:4173` 运行本地源码，将 `/api/v1` 与 `/api/public/v1/site` 代理至生产工作台，目标来自 `.env.preview.local` 的 `CONSOLE_API_ORIGIN`。`dev` 使用本地后端或 `CONSOLE_API_ORIGIN`。 |
 | 样式和部署 | `src/styles.css`、`Dockerfile`、`docker/nginx.conf.template` | 1120px 桌面起步，224px 可折叠侧栏与 54px 顶栏，内容区左右各 24px。Nginx 同源代理和 SPA fallback。授权回跳使用独立的访问日志设置。代注册回跳使用无 Referer 响应，确认请求的代理读取超时为 75 秒。 |

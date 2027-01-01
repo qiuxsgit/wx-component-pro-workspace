@@ -122,6 +122,7 @@
 
 | 组件 | 文件 | 说明 |
 |------|------|------|
+| 日期与时间 | `src/components/ui/date-picker.tsx` | `DateRangeField` 用 Ant Design RangePicker 处理 AI 用量与模型访问记录的起止日期。`DateField`、`TimeField` 用于模型定价和 MCP 令牌，`PickerDialogContent` 处理弹窗内的主题、浮层与 Esc。 |
 | 小程序驳回截图 | `src/features/account/{AccountVersionsPage,VersionTable,AuditScreenshots}.tsx`、`src/lib/{queries,types,api}.ts` | 卡片与列表按 `audit_screenshot_count` 展示 `AuditScreenshots`。`useMPAuditScreenshots` 按账号、版本及审核单读取 `MPAuditScreenshot`，按需补建和重试。居中预览支持切图、缩放；`downloadImage` 不携带会话下载。 |
 | 代小程序各页组件 | `src/features/account/` | `VersionTable`（版本与发布、审核记录共用）· `AutoRelease`（在审开关、历史执行结果，版本与审核记录共用，`PUT /authorizers/:appid/versions/:id/auto-release`）· `QRCodeCard`（点击后在居中弹窗读取体验版二维码，图片由微信返回；白色衬底走 `QRFrame`）· `CommitDialog`（体验版卡片的上传入口，使用 `DialogTrigger` 恢复焦点，私有 `CommitForm` 随弹窗关闭卸载；选中模板带出版本号和多行说明；扩展配置始终可见，提交时按当前账号注入 `extAppid`；页脚标明将覆盖的体验版）· `AuditDialog`（同样拆出挂在 `DialogContent` 里的私有 `AuditForm` 随关闭卸载 —— 版本说明默认带出**当时那个体验版**的 `user_desc`，state 提到外层的话，撤回重传之后带出的还是上一版的说明）· `RevertDialog` · `DomainEditor` · `PrivacyEditor` · **`EndpointEditor`**（事件下推：接收地址 + 签名密钥 + 删除三块。明文密钥**内联展开在卡片里**配复制按钮与「关闭后无法再次查看」，不用 toast —— 那条规则的底层理由是「重要信息不能自己跑掉」，而这个还要留时间给人复制。`http://` 挂橙色提示但**不阻止保存**，下游大概率在内网）。域名和隐私在弹窗打开时初始化草稿，事件下推用 **key 重挂**初始化表单 |
 | `QRFrame` | `src/components/QRFrame.tsx` | 二维码的白色衬底（`rounded-[4px]` + `p-[3px]`，设计 §7 的深色补偿）。用于体验版二维码（微信返图） |
