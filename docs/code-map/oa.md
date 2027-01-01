@@ -37,7 +37,7 @@
 
 ## 运营工作空间
 
-`src/Workbench.tsx` 的 `Overview` 在账号根页挂载 `OperationsWorkspace`。侧栏切换运营首页、选题库和运营日历，`src/routes.ts` 的 `operationsPage`、`operationsPath` 在账号路径上处理 `?view=topics` 与 `?view=calendar`，登录交接后恢复视图。`src/router.tsx` 和 `WorkspaceLayout` 仍处理 `/tenants/:tid/workspace` 及其 `/topics`、`/calendar` 子页。`src/pages/operations/{Workspace,Home,Board,Calendar,Details,TopicForm}.tsx` 和 `src/lib/operations.ts` 负责账号筛选、待处理、选题看板、周月历和详情。选定具体账号后进入原编辑器或发布流程。
+`src/Workbench.tsx` 的 `Overview` 在账号根页挂载 `OperationsWorkspace`。单号侧栏切换运营首页、内容管理和运营日历，旧 `?view=topics` 转到当前账号 `/content/drafts?view=board`，`src/routes.ts` 的 `operationsPage`、`operationsPath` 在账号路径上处理 `?view=topics` 与 `?view=calendar`，登录交接后恢复视图。`src/router.tsx` 和 `WorkspaceLayout` 仍处理 `/tenants/:tid/workspace` 及其 `/topics`、`/calendar` 子页。`src/pages/operations/{Workspace,Home,Board,Calendar,Details,TopicForm}.tsx` 和 `src/lib/operations.ts` 负责账号筛选、待处理、选题看板、周月历和详情。选定具体账号后进入原编辑器或发布流程。
 
 `cmd/server/main.go` 通过 `RegisterConsole` 装配 `WorkspaceRoutes`。前缀为 `/api/oa/v1/tenants/:tid/workspace`。`internal/httpapi/operator.go` 经 `internal/provider/client.go` 的 `WorkspaceSession` 复核成员及账号归属。除上下文外，业务路由在 `internal/httpapi/workspace.go`，调用 `internal/officialcontent/{topics,operations}.go`。
 
@@ -47,7 +47,7 @@
 | GET | `/overview` | `operations.go` 的 `Overview` 汇总可见账号任务。有 `oa.content.manage` 时同时返回选题、计划和平台稿。 |
 | GET | `/performance` | `Performance` 要求 `oa.analytics.view`，只读近 30 个统计日缓存，延迟和缺失值保留为空。 |
 | GET | `/topics/:id`、`/drafts/:id/topic?appid=…` | `topics.go` 的 `GetTopic` 和 `operations.go` 的 `DraftTopic` 要求内容管理权，只返回可见分配。 |
-| POST / PATCH | `/topics`、`/topics/:id` | `topics.go` 的 `SaveTopic` 新建或按版本更新选题。未列出的分配保留，已开稿分配不可撤回。 |
+| POST / PATCH | `/topics`、`/topics/:id` | `topics.go` 的 `SaveTopic` 新建或按版本更新选题。选题最多分配给一个号。`?appid=…` 将选题与计划访问限定到当前号。存量多号选题编辑时复制当前分支并迁移该计划，不改其他号。 |
 | POST | `/plans/:id/start` | `StartPlan` 在事务中锁定分配，重复开稿返回已有稿件。 |
 | PUT | `/plans/date` | `SetPlanDate` 更新计划日，也可为旧稿首次排期。空日期取消安排。 |
 
@@ -83,7 +83,9 @@
 | 功能 | 路径 | 行为 |
 | --- | --- | --- |
 | 小程序备用网页 | `src/pages/MiniProgramFallback.tsx`、`src/pages/officialMenu/ActionFields.tsx`、`src/pages/officialContent/CardDialog.tsx` | 自定义菜单的跳转小程序动作和文章中的小卡片、图片、文字共用 `MiniProgramFallback`，可手填或点击「填入微信升级页」。菜单保存到 `url`，正文链接保存到 `href`。 |
-| 公众号内容管理 | `src/pages/officialContent/{ContentPage,Materials,Drafts,PlatformDrafts,Publications,ArticleDetail}.tsx` | `ContentLayout` 共享页签及能力请求，`CapabilityLayout` 处理依赖微信能力的页面。账号下 `/content/drafts`、`/content/wechat-drafts`、`/content/materials`、`/content/records`、`/content/settings` 分别进入平台草稿、微信草稿、素材库、发布记录及群发设置。仅发布记录通过 `job` 定位任务。微信草稿、历史图文和发布详情通过 `ArticleDetail` 共用逐篇手机预览，`ArticlePreview` 读取账号头像和昵称，`content.css` 限定手机比例与正文滚动区域。 |
+| 公众号内容管理 | `src/pages/officialContent/{ContentPage,Materials,Drafts,PlatformDrafts,Publications,ArticleDetail}.tsx` | `ContentLayout` 共享页签及能力请求，`CapabilityLayout` 处理依赖微信能力的页面。账号下 `/content/drafts`、`/content/wechat-drafts`、`/content/materials`、`/content/records`、`/content/settings` 分别进入文章库、微信草稿、素材库、发布记录及群发设置。仅发布记录通过 `job` 定位任务。微信草稿、历史图文和发布详情通过 `ArticleDetail` 共用逐篇手机预览，`ArticlePreview` 读取账号头像和昵称，`content.css` 限定手机比例与正文滚动区域。 |
+| 文章库与分组 | `src/pages/officialContent/{ArticleLibrary,ArticleRows}.tsx`、`articleLibrary.css`、`src/lib/articleLibrary.ts` | 当前账号 `/content/drafts` 按篇检索和整理，按组分页。与微信草稿共用首篇行、列头收展和封面预览。`/editor?draft_id=…&article_id=…` 由 `routes.ts` 与 `DraftEditor.tsx` 恢复到目标篇目。 |
+| 创作看板 | `src/pages/operations/{AccountBoard,TopicForm}.tsx`、`accountBoard.css` | `/content/drafts?view=board` 按当前号独立加载选题、创作中、已定时、已完成，逐列滚动、游标分页，发布任务指向原任务记录。 |
 | 公众号正文卡片 | `src/lib/articleCards.ts`、`src/pages/officialContent/{CardDialog.tsx,ArticleCardNode.ts,ArticleDetail.tsx,RichText.tsx,DraftEditor.tsx,chatEditing.ts}` | 两类草稿共用双栏弹窗，选工作空间已授权账号或手填。小程序支持卡片、小卡片、图片、文字。小卡片（`compact`）只显示头像、名称和简介。公众号名片接受标识或含 `__biz` 的文章链接。`readCard`、`cardHTML` 处理正文往返，`previewArticle` 兼容微信回读的名称标签与嵌套样式，和编辑器共用 `cardView`。`PreviewBody` 在手机预览和只读正文中处理卡片点击，仅提示在微信内跳转。改写跳过含卡片的选区。微信稿保存返回 `card_warning` 时保留输入并提示核对。 |
 | 单篇保存与推送确认 | `src/pages/officialContent/{DraftEditor.tsx,draftEditing.ts,DraftPushDialog.tsx}`、`src/lib/officialContent.ts`、`src/{routes.ts,Workbench.tsx}` | `savePlatformArticle` 按篇保存及回填，保留其他篇编辑状态。整组推送前重读版本及差异，`mcpPushRequest` 解析确认参数。令牌设置经 `page=tokens` 回工作台。 |
 | 公众号正文 Markdown | `src/pages/officialContent/{RichText.tsx,articleMarkdown.ts,MarkdownPaste.tsx,articleTypography.ts,QuickToolbar.tsx,content.css}` | 两类草稿共用 `ArticleMarkdown` 和列表快捷输入。代码块启用 Tab 缩进，平台稿的 `BlockAppearance` 处理预设段落回车退出，`QuickToolbar` 在光标上方定位加号。`markdownArticle` 解析粘贴内容，`useMarkdownPaste` 预览排版与原文，按原选区一次写入或取消。OA 服务端 `internal/officialcontent/platform_html.go` 仅为 ol 保留合法的 start 起始编号。 |
@@ -166,7 +168,10 @@
 | GET | /capabilities | 已通过账号范围检查的成员，读取素材、草稿、发布和 AI 编辑能力。AI 未配置时返回 `ai.available=false` |
 | DELETE | /ai/questions/:task | `internal/httpapi/writing.go` 经签名调用服务商文本 Agent 取消当前用户在该空间及账号下的待回答任务。 |
 | 📡 POST | /ai | `internal/httpapi/writing.go` 经签名调用服务商文本 Agent，`oa.content.manage`、账号范围和同源请求头。旧微信稿调用还检查草稿权限，平台调用携带 `platform: true`。成功后根据 `Accept` 返回 SSE 或兼容 NDJSON。SSE 客户端通过 `X-AI-Reasoning: 1` 接收思考事件，通过 `X-AI-Credits: 1` 订阅 `credit_estimate`、`credit_result`。`X-AI-Run-ID` 标识一次运行。`chat` 携带 `assistant` 时支持 `material` 查阅进度、`questions` 反问组和 `action.images` 选图。常规对话返回 `reply`、`clarify`、`action`、`image_edit` 或 `settings`。仅携带当前文章设置的请求可收到 `settings`。文本技能另起一次运行。`compose` 依次调用写文案和排版，独立事件提供标题、摘要和配图建议。旧 `draft` 不可用。 |
-| GET | /materials、/materials/detail、/materials/file | 读取永久素材及历史图文分组。文件同源读取，支持 Range |
+| GET | /article-library | `internal/userapi/article_library.go`、`internal/officialcontent/article_library.go`。成员按篇检索当前号平台稿和可用的原文链接，分页单位为组。 |
+| POST | /article-library/organize | 当前成员收藏，`oa.content.manage` 才可批量设置分类、标签或归档。按 ID 排序锁定草稿，整批事务提交。 |
+| GET | /board | `internal/officialcontent/board.go` 的 `Board` 按归属版本、lane、q 和 cursor 取最多 15 条摘要。选题和创作稿要求 `oa.content.manage`。 |
+| GET | /materials、/materials/detail、/materials/file | 读取永久素材及历史图文分组，`SearchMaterials` 按 query 匹配文件名和历史标题。文件同源读取，支持 Range |
 | POST | /materials、/article-images | `oa.content.manage`，分别上传永久素材与正文图片 |
 | DELETE | /materials | `oa.content.manage`，图片、视频、语音支持删除 |
 | GET | /drafts、/drafts/detail | 分组读取，详情返回组版本及各篇版本。关联稿通过 `PlatformDraftLink` 返回 `platform_draft_id`，`platform_current=true` 表示当前关联，其他关联为历史稿。 |
@@ -208,7 +213,7 @@
 | `official_fan`、`official_fan_tag`、`official_fan_log` | `internal/officialcontent/{fans,fan_tags,fan_sync}.go` | 有效粉丝、标签及差异、匿名取关事件和同步日志。升级脚本 `sqls/fans.sql`。 |
 | `official_analytics_day` | `internal/officialcontent/analytics_sync.go` | 按账号归属和统计日缓存，升级脚本 `sqls/analytics.sql`。 |
 | `official_publish_job` | `internal/officialcontent/repository.go` | 按空间和账号读取发布快照。MCP 发起的任务在私有任务 JSON 保留令牌 ID、版本、工具和归属范围，供发出前复核。微信任务 ID 在账号内唯一，草稿在账号内只能有一个活动槽位，按递增版本更新。DDL 在 `sqls/init.sql`。 |
-| `official_platform_draft` | `internal/officialcontent/platform_draft.go` | 工作空间和公众号内的图文组、整组版本和推送版本。`currentWechatMedia` 兼容旧稿回读未确认时的关联。发布状态及原稿锁随发布任务更新。 |
+| `official_platform_draft` | `internal/officialcontent/platform_draft.go` | 工作空间和公众号内的图文组、整组版本和推送版本。`currentWechatMedia` 兼容旧稿回读未确认时的关联。发布状态及原稿锁随发布任务更新。`sqls/article-library.sql` 补充 `library_meta`，独立保存每篇的分类、标签、归档、本篇编辑时间和个人收藏，不参与推送版本。 |
 | `official_draft_asset` · `official_draft_media` | `internal/officialcontent/{draft_asset,draft_push_repository}.go`、`sqls/file-storage.sql` | 资产关联平台 `file_id`，素材按账号、统一文件 ID 和文章标识复用。单篇封面回执存入 `official_platform_draft.storage_cover_uploads`。 |
 | `official_draft_push` · `official_draft_push_link` | `internal/officialcontent/draft_push_repository.go` | `sqls/draft-push.sql` 增加 `platform_articles` 原稿快照，按成功版本比对。推送尝试保留发送快照、核对基准和状态。`attachPushMedia` 在创建成功时记录微信媒体 ID。历史关联阻止从旧入口发布过期稿。 |
 | `official_image_link` | `internal/officialcontent/{image_job,image_async_store,image_result,image_reconcile}.go`、`sqls/image-link.sql` | 按账号归属版本关联文章、请求、服务商任务和资产，查询完成后在事务中复用或创建草稿资产。旧任务不迁移。 |
