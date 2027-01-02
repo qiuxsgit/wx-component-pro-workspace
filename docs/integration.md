@@ -166,6 +166,26 @@
 
 在公众号写作助手输入 `@` 选择项目，用 `/` 进入目录或选择文件。一条消息可以引用多个项目的资料。选择整个项目会附带非空档案项，并允许查阅资料库。只选目录或文件时，助手只能查阅授权范围内的内容，无法读取项目档案。权限申请需明确选择，取消或拒绝不会扩权。授权在当前对话内有效，可逐项撤销。插入正文的图片由草稿独立保存。
 
+### 小程序发版
+
+在「管理 → MCP 令牌」选择目标微信账号。勾选「版本、审核与配置」可查询模板和版本。按需授予「上传体验版」「提交审核」「设置自动发布」。要由客户端直接执行，再单独勾选「小程序发版免确认」并核对授权范围。所有账号共用同一套功能权限，勾选全部时也包含未来新增的可访问账号。旧令牌不会自动开启。
+
+| 令牌授权 | 工具 | 条件 |
+| --- | --- | --- |
+| `mp.read` | `list_templates`、`get_mp_version_status`、`list_mp_versions`、`list_mp_audits` | 仅查看可见模板和获授权的账号 |
+| `mp.commit` | `commit_mp_code` | 成员有 `mp.code.commit`，使用本空间可见的模板 |
+| `mp.draft` + `mp.commit` | `list_mp_drafts`、`import_and_commit_mp_code` | 开发者模式且有提交权限，模板项目关联草稿来源 AppID |
+| `mp.audit` | `submit_mp_audit` | 成员有 `mp.audit`，开启自动发布还需下一行权限 |
+| `mp.auto_release` | `set_mp_auto_release` | 成员有 `mp.release`，仅限当前在审单 |
+| `mp.direct` | 不增加工具 | 上述四个写操作按已授予的范围直接执行，手动正式发布和回退仍需本人确认 |
+
+1. 用 `list_templates` 选择模板，向 `commit_mp_code` 传 `{"appid":"wxTarget","template_id":"42","user_version":"1.2.0","user_desc":"修复同步问题"}`。扩展配置 `ext_json` 为可选 JSON 对象字符串，服务端写入目标 `extAppid`。
+2. 也可向 `list_mp_drafts` 传 `{"appid":"wxTarget"}`，从所选草稿的 `projects` 确定模板项目，向 `import_and_commit_mp_code` 传 `{"appid":"wxTarget","draft_id":"0","draft_created_at":1798905600,"project_id":"3","user_version":"1.2.0"}`。上传时间取草稿的 `create_time`，项目与资料库项目无关。共享项目入库后即使提交失败，其他获授权工作空间仍可使用该模板。
+3. 直接执行返回业务结果。收到 `confirmation_required` 时按下节确认并查询回执。连续发版仅在 `status=committed` 时取本次返回的 `version_id`。向 `submit_mp_audit` 传 `{"appid":"wxTarget","version_id":"123","auto_release":true}` 可在审核通过时自动上线。省略开关默认关闭，可选 `version_desc`、`feedback_info`、最多五项的 `item_list`。
+4. 在审期间可调用 `set_mp_auto_release`，例如 `{"appid":"wxTarget","version_id":"123","audit_id":"456","auto_release":false}`。撤销免确认授权不会取消已设置的自动发布。提审成功后用版本或审核记录核实最终结果。
+
+`pending` 表示入库结果或归属待核实。草稿已入库且 `commit_failed` 时可修正后用返回的 `template_id` 提交。出现 `unknown`、`unrecorded`、超时或回执丢失时先核实微信实际版本，禁止自动重试或改用本地旧记录续办。版本或单号冲突时重新核对目标。
+
 ### 工作台操作确认
 
 个人令牌可单独授予创建项目权限，无需同时开放已有项目。令牌编辑页按模块预览工具。以实际 `tools/list` 和各工具 `appid` 可选值为准，既有令牌不会自动获得新动作。
@@ -174,7 +194,7 @@
 | --- | --- | --- |
 | 项目维护 | `create_project`、`update_project`、`set_project_authorizers`、`assign_project_members` | 关联账号和分配成员由本人确认。仅替换授权范围内的关联，成员名单为完整替换 |
 | 账号与团队 | `refresh_authorizer_profile`、`update_dispatch_config`、`invite_member` | 工作台确认。首次下推密钥只在登录者弹窗显示一次 |
-| 小程序 | `get_mp_trial_qrcode`、`commit_mp_code`、`submit_mp_audit`、`set_mp_auto_release`、`release_mp_version`、`revert_mp_version` | 二维码可直接读取，其他操作分别确认。提审同时开启自动发布需独立授权 |
+| 小程序 | `get_mp_trial_qrcode`、`commit_mp_code`、`submit_mp_audit`、`set_mp_auto_release`、`release_mp_version`、`revert_mp_version` | 二维码可直接读取。提交代码、提审和自动发布设置支持[独立免确认授权](#小程序发版)，手动发布、回退分别确认 |
 | 配图 | `prepare_draft_asset`、`confirm_draft_asset`、`set_draft_cover`、`insert_article_image` | 客户端向返回的存储表单直传，确认上传后按资产 ID 和单篇版本写入 |
 | AI | `quote_image_generation`、`create_image_job`、`get_image_job`、`run_writing_assistant` | 生图按报价确认，写作按工作空间用量计费。写作结果需另行保存 |
 | 粉丝与配置 | `get_fan_summary`、`list_fan_tags`、`get_fan_sync_status`、`save_menu_draft`、`publish_menu`、`update_auto_reply` | 本地菜单草稿可直接保存。发布菜单、修改生效的自动回复需确认 |
